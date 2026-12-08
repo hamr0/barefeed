@@ -223,11 +223,25 @@ export function readShape(find, read, opts = {}) {
     return squash(els.map((e) => e.textContent).join(' ')).slice(0, 300) + '|' + hrefs.join('|');
   };
   out.learned = top.ids != null ? { ids: top.ids, how: top.how } : null;
-  out.found = top.groups.length;
   out.container = top.path;
   out.layout = top.layout;
+  // lead items: siblings of the container (outside it) that look like its items: same tag, a class most items carry, a link,
+  // some text. A featured card above the list is one (dev.to's cover story sits next to the list, not in it).
+  const sideItems = () => {
+    const c = top.container, p = c && c.parentElement, items = top.groups.flat();
+    if (!p) return { before: [], after: [] };
+    const tally = new Map();
+    for (const it of items) for (const t of it.classList) tally.set(t, (tally.get(t) || 0) + 1);
+    const common = [...tally].filter(([, n]) => n >= items.length * 0.8).map(([t]) => t);
+    const like = Array.from(p.children).filter((e) => e !== c && e.tagName === items[0].tagName && common.some((t) => e.classList.contains(t))
+      && e.querySelector('a[href]') && squash(e.innerText || e.textContent).length >= 12 && e.getBoundingClientRect().height > 0);
+    return { before: like.filter((e) => c.compareDocumentPosition(e) & 2), after: like.filter((e) => c.compareDocumentPosition(e) & 4) };
+  };
+  const side = sideItems();
+  const groups = [...side.before.map((e) => [e]), ...top.groups, ...side.after.map((e) => [e])];
+  out.found = groups.length;
   const fresh = [];
-  for (const els of top.groups.slice(0, opts.max || 200)) { const key = keyOf(els); if (!seen.has(key)) { seen.add(key); fresh.push({ key, els }); } }
+  for (const els of groups.slice(0, opts.max || 200)) { const key = keyOf(els); if (!seen.has(key)) { seen.add(key); fresh.push({ key, els }); } }
   const fields = fresh.length ? read(fresh.map((f) => ({ els: f.els, facts: true })), { base: opts.base }) : [];
   out.items = fresh.map((f, i) => ({ key: f.key, fields: fields[i] }));
   return out;

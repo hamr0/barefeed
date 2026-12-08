@@ -21,11 +21,27 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Use
 
 1. Open a page, click the barefeed button (or press Alt+Shift+B). Firefox may ask for no permission; it only touches the tab you clicked.
-2. The layer covers the page: a stats strip on top, one column of cards below (author, time, text, pictures up to 320 px wide, "video" still with a link, Original / Discussion links).
+2. The layer covers the page: a caption and a stats strip on top, one column of cards below (author, time, text, pictures up to 320 px wide, "video" still with a link, Original / Discussion links).
 3. Esc, the Close button, or clicking the barefeed button again removes the layer. The page underneath is untouched.
-4. "Load more" (bottom of the column) scrolls the page underneath, waits briefly and adds only the posts it has not shown yet, with the count and time in the strip.
-5. If the site advertises a feed, "Use this site's feed" appears in the strip and redraws from that feed. "Read the page again" goes back. Page reading is the default so you see the extractor itself.
-6. If nothing passes, you get a "Can't read this page cleanly" panel with the same stats instead of an empty layer.
+4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip. Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
+5. If the site advertises a feed, "Use this site's feed" appears in the strip and redraws from that feed. "Read the page again" goes back.
+6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with the caption saying why and a "Show page reading anyway" button. Without a feed the page reading stays, with a warning in the caption.
+7. If nothing passes, you get a "Can't read this page cleanly" panel with the same stats instead of an empty layer.
+8. A page that is one post or article (a Reddit post page, a blog post) is read as one card: the title, the main text, the pictures and video still.
+
+## The caption
+
+The first line under the title says what was drawn and from where:
+
+- "Read from this site's RSS feed": the site's own feed.
+- "Read from the page — labelled feed (tree finder)": route 3, a page that labels its posts.
+- "Read from the page — repeated blocks (DOM shape)": route 4, found from the page's repeated blocks.
+- "Read from the page — a single post or article (main text)": one post page.
+- "Open protocol detected: Bluesky (not read in preview)": the page is on an open protocol (Bluesky, Mastodon); the preview does not use it and shows the page reading, said in front of the caption.
+- "This page is many sections (...); showing its RSS feed. [Show page reading anyway]": the page reading failed the self-check and the feed took over.
+- "...Warning: this reading may be unreliable (...)": the page reading failed the self-check and there is no feed to fall back to.
+
+The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (one post far longer than the rest, made of many headline-sized lines).
 
 ## The stats strip
 
@@ -41,7 +57,8 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 - Time is not a focus: relative times ("3 hours ago") are shown as the page gives them.
 - X and LinkedIn: set the chronological view by hand first (X "Following", LinkedIn "Recent"). The preview reads the view you are on and does not switch it.
 - Pictures are fetched by the browser from the site's own servers, like on the page.
-- Load more waits about a second per try (up to three); slow sites may need a second press.
+- Load more waits about a second per round; a slow site may need another press of "Load 50 more".
+- A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge.
 - The preview was tested on saved pages in Chromium; this is its first run in Firefox.
 

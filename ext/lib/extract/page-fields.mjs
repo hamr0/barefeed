@@ -47,7 +47,7 @@ export function readFields(reqs, opts = {}) {
   };
   const readImages = (el) => {
     const out = [];
-    for (const i of el.querySelectorAll('img')) { if (small(i)) continue; const u = abs(imgUrl(i)); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }
+    for (const i of el.querySelectorAll('img')) { if (small(i)) continue; const raw = imgUrl(i), u = raw && abs(raw); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }
     return out;
   };
   // video stills: any element with a poster-ish attribute (custom players), plus <video> without poster -> nearest <img> in its parent

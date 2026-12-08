@@ -52,12 +52,13 @@ test('bundle: one classic script that parses and does not load modules', { skip:
 // ---- in the browser ----
 const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
 // one browser run: inject the bundle, run the reader, look at the layer, Esc, compare the page
-const scenario = (steps) => `(async () => {
+const scenario = (steps, { pre = '', runOpts = '' } = {}) => `(async () => {
   globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
   const body0 = document.body.outerHTML;
   const layerOf = () => { const h = document.getElementById('barefeed-layer'); return h && h.shadowRoot; };
   const out = {};
-  await globalThis.__barefeed.run({ settleMs: 20 });
+  ${pre}
+  await globalThis.__barefeed.run({ settleMs: 20${runOpts} });
   ${steps}
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   out.closed = !document.getElementById('barefeed-layer');
@@ -65,13 +66,14 @@ const scenario = (steps) => `(async () => {
   return out;
 })()`;
 const describe = `const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.strip = r.querySelector('.strip').textContent; out.heads = [...r.querySelectorAll('.head')].slice(0, 3).map((e) => e.textContent);
-  out.hasMore = !r.querySelector('.more').hidden; out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
+  out.hasMore = !r.querySelector('.more').hidden; out.caption = r.querySelector('.caption').textContent; out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
 // pages saved by the M0 run still carry its tree marks; a live page does not, and the page-unchanged check needs it clean
 const clean = (f) => fs.readFileSync(f, 'utf8').replace(/ data-bb-ref="\d+"/g, '');
 const need = (p) => (fs.existsSync(p) ? false : `fixture missing: ${path.relative(EXT, p)} (private, gitignored)`);
 const survey = (name) => { const d = path.join(FIX, 'survey', 'dev'); const f = fs.existsSync(d) && fs.readdirSync(d).find((x) => x.startsWith(name)); return f ? path.join(d, f) : path.join(d, name); };
 const STRIP_PARTS = [/route \d \w+/, /why /, /found \d+/, /kept \d+/, /author \d+/, /picture \d+/, /dropped /, /injection \d+ ms/, /finding the feed \d+ ms/, /reading posts \d+ ms/, /drawing \d+ ms/];
 
+const CAPTION = { 3: /^Read from the page — labelled feed \(tree finder\)$/, 4: /^Read from the page — repeated blocks \(DOM shape\)$/ };
 for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'page.html'), 'https://www.reddit.com/', 3], ['ycombinator', path.join(FIX, 'ycombinator', 'page.html'), 'https://news.ycombinator.com/', 4]]) {
   test(`layer on saved ${name}: cards and stats strip in a shadow root, Esc restores the page`, { skip: skipChromium || skipBuild || need(file) }, () => {
     const o = runInPage(clean(file), scenario(`${describe}
@@ -79,9 +81,11 @@ for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'pa
     assert.ok(o.cards >= 5, `cards ${o.cards}`);
     for (const re of STRIP_PARTS) assert.match(o.strip, re);
     assert.match(o.strip, new RegExp(`route ${route} `));
+    assert.match(o.caption, CAPTION[route]);
+    assert.match(o.strip, /Load 50 more|Load more/);
     assert.equal(o.badLinks, 0);
     assert.ok(o.hasMore);
-    assert.match(o.noteAfter, /Load more/);
+    assert.match(o.noteAfter, /Load more: \+\d+ posts/);
     assert.ok(o.cardsAfter >= o.cards);
     assert.equal(o.closed, true);
     assert.equal(o.pageSame, true, 'document.body must be exactly as before (tree marks removed)');
@@ -99,11 +103,12 @@ test('layer on saved lemmy: feed advertised, button fetches it (stubbed) and red
   out.failNote = layerOf().querySelector('.note').textContent; out.cardsAfterFail = layerOf().querySelectorAll('article').length;
   globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });
   btn.click(); await new Promise((r) => setTimeout(r, 200));
-  out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
+  out.feedCaption = layerOf().querySelector('.caption').textContent; out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
   assert.ok(o.feedBtn, 'button shown');
   assert.match(o.failNote, /could not fetch the feed/);
   assert.equal(o.cardsAfterFail, o.cards, 'a failed fetch leaves the page reading in place');
   assert.match(o.feedStrip, /route 1 rss/);
+  assert.equal(o.feedCaption, "Read from this site's RSS feed");
   assert.ok(o.feedCards > 0);
   assert.equal(o.feedMore, false, 'no Load more on a feed');
   assert.equal(o.closed && o.pageSame, true);
@@ -115,4 +120,118 @@ test('layer on a page with no posts: honest "cannot read" panel with the stats, 
   assert.match(o.panel, /Can't read this page cleanly/);
   assert.match(o.strip, /found 0/);
   assert.equal(o.closed && o.pageSame, true);
+});
+
+// ---- synthetic pages for the preview fixes (no private fixture needed) ----
+const doc = (head, body) => `<!doctype html><html><head><title>t</title>${head}</head><body>${body}</body></html>`;
+const rss = (n) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Site</title>${Array.from({ length: n }, (_, i) => `<item><title>Feed item ${i}</title><link>https://feeds.test/i/${i}</link><description>Feed body ${i}</description></item>`).join('')}</channel></rss>`;
+const stubFeed = (xml) => `globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });`;
+const caps = `const r = layerOf(); out.caption = r.querySelector('.caption').textContent; out.cards = r.querySelectorAll('article').length; out.feedBtn = [...r.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);`;
+
+// BBC-like: many teasers of one section merged into one post (one card holds six headlines)
+const mergedCards = Array.from({ length: 8 }, (_, i) => (i % 4 === 1
+  ? `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>Teaser ${i}.</p>${Array.from({ length: 5 }, (_, k) => `<h3>Another headline ${i}-${k} about a story</h3><p>Teaser ${i}-${k}.</p>`).join('')}</div>`
+  : `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`)).join('');
+const mergedHtml = (head) => doc(head, `<main>${mergedCards}</main>`);
+
+test('quality floor: a page of merged teasers falls back to its advertised feed, with the caption saying why', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="News">'), scenario(`${caps}
+  out.btn = [...layerOf().querySelectorAll('.caption button')].map((b) => b.textContent); out.strip = layerOf().querySelector('.strip').textContent;
+  layerOf().querySelector('.caption button').click(); await new Promise((r) => setTimeout(r, 50));
+  out.after = layerOf().querySelector('.caption').textContent; out.cardsAfter = layerOf().querySelectorAll('article').length;`, { pre: stubFeed(rss(3)) }), { base: 'https://news.test/' });
+  assert.match(o.caption, /^This page is many sections \(.*merged.*\); showing its RSS feed\./);
+  assert.equal(o.cards, 3, 'the feed is drawn');
+  assert.match(o.strip, /route 1 rss/);
+  assert.deepEqual(o.btn, ['Show page reading anyway']);
+  assert.match(o.after, /^Read from the page/);
+  assert.ok(o.cardsAfter >= 6);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('quality floor: no feed advertised -> the page reading stays, with a visible warning', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml(''), scenario(caps), { base: 'https://news.test/' });
+  assert.match(o.caption, /^Read from the page — repeated blocks \(DOM shape\)\. Warning: this reading may be unreliable \(.*merged.*\); the site advertises no feed to fall back to\./);
+  assert.ok(o.cards >= 6);
+});
+
+test('quality floor: a feed that cannot be fetched leaves the page reading, with the warning and the fetch error', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml">'), scenario(`${caps} out.note = layerOf().querySelector('.note').textContent;`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked'); };" }), { base: 'https://news.test/' });
+  assert.match(o.caption, /Warning: this reading may be unreliable/);
+  assert.match(o.note, /could not fetch the feed/);
+});
+
+test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
+  const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
+  assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);
+});
+
+// YouTube: related videos whose thumbnails the page has not loaded yet (<img> with no src until near the screen)
+const videoItems = Array.from({ length: 8 }, (_, i) => `<div class="v"><a href="/watch?v=vid${i}"><img class="th" alt="" style="width:320px;height:180px;display:block" ${i < 3 ? `src="https://img.test/${i}.jpg"` : ''}></a><h3><a href="/watch?v=vid${i}">Video title number ${i} for the list</a></h3><span>Channel ${i}</span></div>`).join('');
+
+test('lazy thumbnails: an <img> without an address is no picture (never the page itself), and a video card shows a placeholder with its link', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('', `<div id="contents">${videoItems}</div>`), scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = [...r.querySelectorAll('article a.vph')].map((a) => a.getAttribute('href')); out.cards = r.querySelectorAll('article').length;`), { base: 'https://video.test/watch?v=now' });
+  assert.equal(o.cards, 8);
+  assert.equal(o.srcs.length, 3, 'only the 3 loaded thumbnails are pictures');
+  assert.ok(o.srcs.every((u) => /^https:\/\/img\.test\/\d\.jpg$/.test(u)), o.srcs.join());
+  assert.equal(o.ph.length, 5, 'the 5 unloaded ones get a video placeholder');
+  assert.ok(o.ph.every((u) => /^https:\/\/video\.test\/watch\?v=vid\d$/.test(u)));
+});
+
+test('lazy thumbnails: the page is scrolled to each unloaded picture once so it can load them, then put back', { skip: skipChromium || skipBuild }, () => {
+  // the page sets the address when the picture is on screen (checked on a timer here: a headless run has no frames to observe)
+  const html = doc('', `<div style="height:300px"></div><div id="contents">${videoItems.replace(/<img class="th" alt=""/g, '<img class="th lazy" alt=""')}</div>
+    <script>setInterval(() => document.querySelectorAll('.lazy:not([src])').forEach((i, n) => { const r = i.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) i.src = 'https://img.test/lazy-' + Math.random() + '.jpg'; }), 10);</script>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].length; out.ph = r.querySelectorAll('article a.vph').length; out.scroll = window.scrollY;`, { runOpts: ', autoFill: false' }), { base: 'https://video.test/watch?v=now', stripScripts: false });
+  assert.equal(o.scroll, 0, 'scroll position restored');
+  assert.equal(o.srcs, 8, 'every thumbnail was loaded by the scroll-in and then read');
+  assert.equal(o.ph, 0);
+});
+
+// dev.to: the featured card (with the cover) sits next to the list, not in it
+test('lead item: a featured card beside the list, same kind as the items, is read too (its cover shows)', { skip: skipChromium || skipBuild }, () => {
+  const story = (i) => `<div class="story"><h2><a href="/p/${i}">Story title number ${i} in the list</a></h2><p>Summary ${i} of the story.</p><time datetime="2026-12-0${(i % 8) + 1}T10:00:00Z">Dec</time></div>`;
+  const html = doc('', `<main><div class="story featured"><img src="https://img.test/cover.jpg" style="width:640px;height:260px;display:block" alt=""><h2><a href="/p/featured">The featured story with the cover image</a></h2><p>Featured summary text.</p><time datetime="2026-12-08T10:00:00Z">Dec</time></div><div id="substories">${Array.from({ length: 8 }, (_, i) => story(i)).join('')}</div><div class="loading">loading</div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.first = r.querySelector('article').textContent; out.firstImg = !!r.querySelector('article img'); out.cards = r.querySelectorAll('article').length; out.cap = r.querySelector('.caption').textContent;`), { base: 'https://dev.test/' });
+  assert.match(o.first, /featured story/);
+  assert.equal(o.firstImg, true, 'the cover picture is on the card');
+  assert.equal(o.cards, 9);
+});
+
+// Reddit: one post page, text under the video
+test('single post page: the main text (below the video) and the video still are read, not the sidebar list', { skip: skipChromium || skipBuild }, () => {
+  const paras = Array.from({ length: 6 }, (_, i) => `<p>Paragraph ${i} of the post body that goes on for a while to make real text of it, below the media.</p>`).join('');
+  const html = doc('', `<main><div class="post"><h1>Post Title: I built a thing</h1><video poster="https://img.test/poster.jpg" style="width:400px;height:300px"></video><div class="body">${paras}</div></div><div id="side"><ul><li><a href="/r/popular/">Popular</a></li><li><a href="/r/all/">All things</a></li><li><a href="/r/x/">Best of Reddit</a></li><li><a href="/r/y/">Rules and more</a></li></ul></div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.text = r.querySelector('article').textContent; out.imgs = r.querySelectorAll('article img').length; out.caption = r.querySelector('.caption').textContent; out.more = !r.querySelector('.more').hidden;`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
+  assert.equal(o.cards, 1);
+  assert.match(o.text, /I built a thing/);
+  assert.match(o.text, /Paragraph 5 of the post body/, 'text below the media is there');
+  assert.equal(o.imgs, 1, 'the video still');
+  assert.match(o.caption, /single post or article/);
+  assert.equal(o.more, false);
+});
+
+// An endless list in its own scroll box that unloads old items (LinkedIn, BBC style)
+const endless = (limit) => doc('<style>#box{height:400px;overflow:auto}.item{box-sizing:border-box;height:80px}</style>', `<div id="box"><div id="top"></div><div id="list"></div></div>
+<script>
+const H = 80, WIN = 30; let loaded = 20; const box = document.getElementById('box'), spacer = document.getElementById('top'), list = document.getElementById('list');
+function render() { const first = Math.max(0, loaded - WIN); spacer.style.height = first * H + 'px'; list.replaceChildren(); for (let i = first; i < loaded; i++) { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = '<h3><a href="/p/' + i + '">Post number ' + i + ' with a long enough title</a></h3><p>Body text of post ' + i + ', some more words.</p>'; list.appendChild(d); } }
+render();
+box.addEventListener('scroll', () => { if (box.scrollTop + box.clientHeight >= box.scrollHeight - 120 && loaded < ${limit}) setTimeout(() => { loaded = Math.min(${limit}, loaded + 10); render(); }, 10); });
+</script>`);
+
+test('load more: an inner scroll box that unloads old items is walked step by step until 50 posts are read', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(endless(300), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.links = new Set(S().posts.map((p) => p.link)).size; out.inPage = document.querySelectorAll('.item').length; out.firstGone = !document.querySelector('a[href="/p/0"]'); out.note = (r.querySelector('.note') || {}).textContent; out.btn = r.querySelector('.more').textContent; out.winScroll = window.scrollY;
+  out.more = await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.after = S().posts.length; out.afterNote = r.querySelector('.note').textContent;`.replace(/S\(\)/g, 'globalThis.__barefeedLayer.state')), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.cards >= 50, `cards ${o.cards}`);
+  assert.equal(o.links, o.cards, 'no post twice');
+  assert.ok(o.inPage <= 30 && o.firstGone, 'the page really unloaded its old items');
+  assert.match(o.note, /reached 50 more|Load more/);
+  assert.equal(o.btn, 'Load 50 more');
+  assert.ok(o.after >= o.cards + 50, `after ${o.after}`);
+});
+
+test('load more: a list that ends stops after three rounds with nothing new and says so', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(endless(35), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.note = r.querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.equal(o.cards, 35);
+  assert.match(o.note, /nothing new in 3 tries/);
 });

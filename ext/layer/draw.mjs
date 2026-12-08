@@ -15,12 +15,18 @@ article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;b
 article p{margin:6px 0}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
-.more{display:block;margin:14px auto}`;
+.more{display:block;margin:14px auto}
+.caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
+.vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 export const safeUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
 const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
+
+// a video with no still: a plain box with the link, so the card never shows nothing where the video is
+const placeholder = (href) => { const u = safeUrl(href); if (!u) return null; const a = el('a', 'vph', '▶ Video (no still available): open it'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+const VIDEO_LINK = /\/watch\?(?:[^#]*&)?v=|\/shorts\/|\/videos?\/|^https?:\/\/youtu\.be\//i;
 
 export function card(p) {
   const a = el('article');
@@ -28,10 +34,14 @@ export function card(p) {
   for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
   for (const v of p.videos || []) {
     const i = picture(v.poster), l = link(v.link, '▶ video');
+    const ph = i ? null : placeholder(v.link);
     if (i) a.appendChild(i);
+    if (ph) a.appendChild(ph);
     if (l) { const d = el('div', 'links'); d.appendChild(l); a.appendChild(d); }
   }
-  for (const s of p.images || []) { const i = picture(s); if (i) a.appendChild(i); }
+  const shown = [];
+  for (const s of p.images || []) { const i = picture(s); if (i) { a.appendChild(i); shown.push(i); } }
+  if (!shown.length && !(p.videos || []).length && VIDEO_LINK.test(p.link || '')) { const ph = placeholder(p.link); if (ph) a.appendChild(ph); }
   const links = el('div', 'links');
   const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
   if (o) links.appendChild(o);
@@ -47,19 +57,20 @@ export function createLayer(handlers) {
   const root = host.attachShadow({ mode: 'open' });
   const style = el('style'); style.textContent = CSS;
   const layer = el('div', 'layer'), strip = el('div', 'strip'), col = el('div', 'col');
-  const bar = el('div', 'bar'), lines = el('div');
+  const bar = el('div', 'bar'), cap = el('div', 'caption'), lines = el('div');
   const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
   const closeBtn = btn('Close (Esc)', () => handlers.close());
   feedBtn.hidden = pageBtn.hidden = true;
   bar.append(el('b', '', 'barefeed preview'), feedBtn, pageBtn, closeBtn);
-  strip.append(bar, lines);
-  const posts = el('div'), msg = el('div'), more = btn('Load more', () => handlers.loadMore());
+  strip.append(bar, cap, lines);
+  const posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
   more.className = 'more'; more.hidden = true;
   col.append(msg, posts, more);
   layer.append(strip, col);
   root.append(style, layer);
 
+  let moreLabel = 'Load more';
   const line = (parts, cls) => { const d = el('div', 'line' + (cls ? ' ' + cls : '')); for (const [k, v] of parts) { if (k) d.appendChild(el('span', 'k', k + ' ')); d.appendChild(document.createTextNode(v + '  ')); } return d; };
   const ms = (n) => (n == null ? '-' : n + ' ms');
 
@@ -68,6 +79,11 @@ export function createLayer(handlers) {
     // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
       lines.replaceChildren();
+      cap.replaceChildren();
+      const c = info.caption || { text: '', tone: 'info' };
+      cap.className = 'caption ' + c.tone; cap.hidden = !c.text;
+      cap.append(c.text);
+      if (c.action) cap.appendChild(btn(c.action.label, c.action.fn));
       const s = info.stats;
       if (s) {
         lines.append(
@@ -82,6 +98,8 @@ export function createLayer(handlers) {
       feedBtn.hidden = !(info.feedUrl && info.mode !== 'feed');
       pageBtn.hidden = info.mode !== 'feed';
       more.hidden = !info.canMore;
+      moreLabel = info.moreLabel || 'Load more';
+      if (!more.disabled) more.textContent = moreLabel;
     },
     setPosts(list) { posts.replaceChildren(...list.map(card)); },
     addPosts(list) { posts.append(...list.map(card)); },
@@ -92,6 +110,6 @@ export function createLayer(handlers) {
       if (body) d.appendChild(el('p', '', body));
       msg.appendChild(d);
     },
-    busy(on, label) { more.disabled = feedBtn.disabled = pageBtn.disabled = on; more.textContent = on && label ? label : 'Load more'; },
+    busy(on, label) { more.disabled = feedBtn.disabled = pageBtn.disabled = on; more.textContent = on && label ? label : moreLabel; },
   };
 }
