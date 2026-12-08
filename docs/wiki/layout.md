@@ -2,7 +2,7 @@
 
 The reference model for every post barefeed shows, whatever route produced it (RSS, open protocol, labelled page, unlabelled page). One post shape, one Markdown writer, one card look. Accepted by the user on 2026-12-08 from the combined POC run (findings 2026-12-08, "combined four routes").
 
-Code today: `ext/lib/extract/markdown.mjs` (the writer), `poc/combined/render.mjs` (the card look). The full set of output, including the user's own feeds, is private and lives in the gitignored golden folder `ext/test/fixtures/reference/2026-12-08/` (`feed.md`, `feed.html`, `stats.json`). The extractor rewrite (PRD, M1 step 2) is compared against that folder. This page shows public examples only.
+Code today: `ext/lib/extract/markdown.mjs` (the writer), `ext/lib/extract/normalize.mjs` (shape helpers), `poc/combined/render.mjs` (the card look). The four routes live in `ext/lib/extract/` (routes 3 and 4) and `ext/lib/routes/` (routes 1 and 2). The full set of output, including the user's own feeds, is private and lives in the gitignored golden folder `ext/test/fixtures/reference/2026-12-08/` (`feed.md`, `feed.html`, `stats.json`). The extractor rewrite (PRD, M1 step 2) is compared against that folder. This page shows public examples only.
 
 ## The post shape
 
@@ -18,6 +18,7 @@ Code today: `ext/lib/extract/markdown.mjs` (the writer), `poc/combined/render.mj
 | `videos` | A still image plus the link to play it on the site (`{poster, link}`). Videos are never played. |
 | `link` | Absolute https URL to read the rest or go to the source. |
 | `link_kind` | `post` (the post itself), `article` (the page the post points to), `author` (the author's profile, when the site gives no post link). |
+| `discussion` | Optional. Absolute https URL of the site's own page for the conversation about the post, when `link` goes elsewhere (Hacker News `item?id=`, Lobsters `/s/`). Not set when `link` is already on the site (Stack Overflow, YouTube). |
 | `is_repost` | True when the item is someone else's post shared by a followed account. Dropped by default. |
 
 ## The Markdown format
@@ -38,6 +39,7 @@ pictures
 - Text: each line is its own paragraph. A line that starts with a Markdown character (`#`, `>`, `-`, `1.`) is escaped so it stays text.
 - Pictures: one per line, `![](url)`. A video still is `[![video](still)](link)`, written before the other pictures.
 - Link: `[Original](url)` for `post` and `article` links, `[Author](url)` for `author` links. Only http and https URLs are written; characters that would break a Markdown link are escaped.
+- Discussion: `[Discussion](url)` as the last line, only when the post has a `discussion` link.
 - A part that is empty is left out, never written as an empty mark.
 
 ## The card look (feed.html)
@@ -61,7 +63,7 @@ Each post is drawn from its Markdown inside a white card on a light grey page:
 
 ## Examples (public content)
 
-Hacker News (route 4, link is the article):
+Hacker News (route 4, link is the article, discussion is the item page):
 
 ```
 ## aquir · 2026-12-08 07:44 UTC
@@ -69,6 +71,8 @@ Hacker News (route 4, link is the article):
 UK's struggling Thames Water confident on latest emergency funding
 
 [Original](https://live.euronext.com/en/financial-news/uks-struggling-thames-water-confident-latest-emergency-funding)
+
+[Discussion](https://news.ycombinator.com/item?id=50805801)
 ```
 
 Lobsters (route 4):
@@ -133,9 +137,9 @@ Reddit, X and LinkedIn examples are not shown: those feeds are the user's own. S
 
 | Site | Gap |
 |---|---|
-| YouTube | Author is "Unknown": the channel name is in the page and channel title, not in each video item. Time is relative ("4d ago"). Fix planned: author from the page or channel title. |
+| YouTube | Time is relative ("4d ago"). The author is now the channel name from the page (a profile page's `og:title`). Collaboration credits ("and NASA Johnson") stay as a text line. |
 | GitHub Trending | No author and no time: the page shows neither. The repo name is the title. |
-| Hacker News, Lobsters | The link is the article. The discussion link is lost. Both should be kept (PRD, M1 step 2). |
+| Hacker News, Lobsters | Fixed in M1 step 2: `link` is the article, `discussion` the item page. |
 | LinkedIn | Items link to the author's profile, not the post (M0 deviation). Most items in the saved page have no link at all. |
 | X, LinkedIn (saved pages) | Links are missing on most posts in the saved pages: those feeds remove earlier posts from the page as you scroll, so the saved HTML no longer holds them. Settled only by live-page runs (PRD, M1 step 2). |
 | X | Time is relative ("1h", "Dec 6"): the page has no exact time. |

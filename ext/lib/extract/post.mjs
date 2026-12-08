@@ -3,6 +3,7 @@
 import { squash, textOf, firstHeading } from './tree.mjs';
 import { AD_RE, adMarker, notFollowed, socialContext, isEngagement } from './filters.mjs';
 import { cleanAuthor, relTime, splitPictures } from './fields.mjs';
+import { htmlToText, hasMarkup } from '../routes/text.mjs';
 
 // Text of a post: StaticText leaves outside buttons, without the author echo, counters, relative times, markers,
 // engagement lines, and the activity header (skipNode).
@@ -11,9 +12,10 @@ export function postText(block, author, skipNode = null) {
   const rec = (n, inBtn) => {
     if (n === skipNode) return;
     if (n.role === 'StaticText') {
-      const t = squash(n.name);
+      let t = squash(n.name);
+      if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
       if (!inBtn && !/^Item \d+ of \d+$/.test(t) && t.length > 1 && !/^[\d.,kKM]+$/.test(t)
-        && !/^\d+\s*(s|m|h|d|w|mo|y|min\.?|uur|u)\b.*(•|ago|geleden)?$/i.test(t) && t !== author
+        && !/^\d+\s*(s|m|h|d|w|mo|y|mins?\.?|uur|u)\b.*(•|ago|geleden)?$/i.test(t) && t !== author
         && !/^(r\/|u\/)\S+$/.test(t) && !AD_RE.test(t) && !isEngagement(t)) parts.push(t);
       return;
     }

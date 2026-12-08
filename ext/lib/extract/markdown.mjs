@@ -25,6 +25,8 @@ export function postToMarkdown(p) {
   if (pics.length) out.push(pics.join('\n'));
   const link = url(p.link);
   if (link) out.push(`[${p.link_kind === 'author' ? 'Author' : 'Original'}](${link})`);
+  const disc = url(p.discussion);
+  if (disc) out.push(`[Discussion](${disc})`);
   return out.join('\n\n');
 }
 

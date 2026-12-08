@@ -18,7 +18,10 @@ export function adMarker(block) {
 }
 
 // ---------- activity / repost header ("X reposted this", "X likes this", "Followed by X") ----------
-export const CONTEXT_RE = /^(?:(?:.{1,60}? )?(?:reposted(?: this)?|heeft gerepost|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door) .{1,60})$/i;
+export const CONTEXT_RE = /^(?:(?:.{1,60}? )?(?:reposted(?: this)?|retweeted|reshared(?: this)?|boosted|shared this|heeft gerepost|heeft gedeeld|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door|(?:re)?posted by|reshared by|boosted by|shared by|gerepost door|gedeeld door) .{1,60})$/i;
+// The kind of header: a share of someone else's post, or other activity (likes, comments, follows).
+export const REPOST_RE = /\b(?:re-?posted|retweeted|reshared|boosted|shared|gerepost|gedeeld|reposte)\b/i;
+export const contextKind = (line) => (REPOST_RE.test(line) ? 'repost' : 'social');
 const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 
 // -> { line, hdr, only } or null.  hdr = the highest node inside the block whose whole text is the header;
@@ -75,6 +78,8 @@ export const ENGAGEMENT_RE = [
   /^.{1,60} (?:and|en) \d[\d.,]* (?:others?|anderen|andere)$/i,
   /^(?:upvote|downvote|reply|share|save|bookmark|like|comment|repost|send|follow|join|more|…\s*more|\.{3}\s*more|see more|show more|see less|show less|see translation|show translation|translate|nsfw|promoted|verified account|reageer|reageren|delen|opslaan|versturen|verstuur|volgen|lid worden|meer|meer weergeven|toon meer|vertaling bekijken|vertaling weergeven|vertalen|geverifieerd account)$/i,
   /^(?:translated from|vertaald uit) .{1,30}$/i,
+  // count and label lines of listings: "Score of 1", "0 answers", "219 stars today", "reputation score 11", "asked", "Built by"
+  /^(?:score of -?\d+|\d[\d.,]*\s*(?:answers?|votes?|stars?(?: today)?|forks?)|reputation score [\d.,]+[kKmM]?|asked|answered|modified|edited|built by|pinned|sponsor(?: @\S+)?|please reload this page\.?|view profile|view .{1,40} profile)$/i,
   /^\d{1,2}:\d{2}(?::\d{2})?(?:\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?)?$/,
   /^[•·]\s*(?:1st|2nd|3rd\+?|following|volgend)$/i,
   /^(?:visible to anyone(?: on or off linkedin)?|zichtbaar voor iedereen(?: op of buiten linkedin)?)$/i,

@@ -65,11 +65,13 @@ export function relTime(block) {
 
 // ---------- author ----------
 // "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"; a context header is never an author.
+const NOT_AN_AUTHOR_RE = /^(?:please reload|sponsor\b|view profile|view .{1,40} profile$|follow\b|sign in|log in|skip to|share$|more$)/i;
 export function cleanAuthor(a) {
   if (!a) return null;
   let t = a.replace(/^(?:View company|View page|Bekijk bedrijf):\s*/i, '');
   t = t.replace(/^View\s+(.+?)[’']s?\s+profile$/i, '$1').trim();
   for (let k = 0; k < 3; k++) t = t.replace(/\s*[•·]\s*(?:1st|2nd|3rd\+?|following|volgend)\s*$/i, '').replace(/\s+(?:verified|premium)\s*$/i, '').trim();
   if (/\s(?:reposted|heeft gerepost|reposte)$/i.test(t)) return null;
+  if (NOT_AN_AUTHOR_RE.test(t)) return null;   // a button or label that was the first link in the block, not a name
   return t || null;
 }
