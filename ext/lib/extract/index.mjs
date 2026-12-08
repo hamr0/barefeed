@@ -1,4 +1,4 @@
-// Feed extractor, session API.
+// Feed extractor, session API. (Route 3 session below; route 4 session: shape-session.mjs; both end in the same post shape.)
 //
 //   const feed = createFeedSession({ site: 'reddit', fetchFields });   // fetchFields(reqs) -> page-side readFields() result
 //   const { posts } = await feed.read(treeText);                       // each screen: ONLY posts not returned before
@@ -18,6 +18,13 @@ import { buildDraft, contextsOf, skipRef, publish, postKey } from './post.mjs';
 export { toMarkdown, postToMarkdown } from './markdown.mjs';
 export { IN_PAGE, readFields } from './page-fields.mjs';
 export { treeTextFromPage } from './tree.mjs';
+export { findShape, readShape, shapeExpression } from './shape.mjs';
+export { readPage, domRoute } from './pipeline.mjs';
+export { createShapeSession } from './shape-session.mjs';
+export { chooseRoute, fillIn, ROUTE_CONFIG } from './route.mjs';
+export { buildStats } from './stats.mjs';
+export { buildDomPost } from './dom-post.mjs';
+export { normPost, isNonPost } from './normalize.mjs';
 
 const brief = (d) => ({ author: d.author, text: (d.text || d.fallbackText || '').slice(0, 60) });
 const GROWTH_LOCK = 2;   // kids gained by the winning container before the choice is final (and every other grew less)
