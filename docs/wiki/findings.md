@@ -24,3 +24,18 @@ Source: m0/run.mjs, commits 222b705 and 347d82a.
 - Reddit rejected the copied session in both runs, even with Firefox closed and the WAL empty: the stale-cookie theory was wrong.
 - X: Firefox had only guest cookies for x.com (no auth_token/ct0), so no logged-in test was possible.
 - Decision: move the M0 test bench into the user's own Firefox (temporary extension).
+
+## 2026-12-08: M0 in-browser runs on the chronological views, layered feed detection
+
+Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-25, linkedin-07-51-45 (Downloads/barefeed-m0, private). Uncommitted work committed after this entry.
+
+- Layered feed detection works on all three. Reddit and X label each post as `article` (layer "labels"). LinkedIn labels nothing; the feed is the container that grew while scrolling (3 → 5 posts), sidebars never grew and were dropped. A column check (same x and width) keeps blocks in the feed column.
+- Every earlier run had been on the algorithm view (Reddit For You, X For you, LinkedIn Most relevant first), and manual switching did not stick. The bench now detects the view from the tree and switches itself: X Following tab, then its sort menu → Recent; LinkedIn "Select feed view" → Most recent first. Reddit's Following tab works, but its "Sort by" menu items are not reachable from the extension; set Sort by: New by hand once (Reddit keeps it).
+- Clicking from a background script fails with "Missing activeTab permission" if the user switches tabs mid-run: run one site at a time.
+- Reddit builds parts of the page in shadow DOM; ref lookups must walk open shadow roots.
+- X puts no exact timestamp in the page: only "16m" / "Dec 6" link text. Reddit gives exact times. LinkedIn gives relative times ("7m •").
+- Score against the pass bar (small samples, screenshots cover the top ~5 posts per site):
+  - Reddit (Following, New): 28/28 in exact newest-first order, 0 ads, author/text/link/time 28/28. Pass.
+  - X (Following, Recent): 8/8 in order (reposts carry the original's time), 1 "Ad" dropped, 0 leaked, author/text/link 8/8, time relative only. Pass with that caveat.
+  - LinkedIn (Most recent first): 7/7 in order, 0 ads, author/text/time 7/7, post links 0/7 (author profile links only). Fails on links.
+- Verdict: go. Open: LinkedIn post links, X repost time and header, larger samples (more screens), in-feed "Search jobs" promo on LinkedIn's algorithmic view.

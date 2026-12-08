@@ -7,7 +7,7 @@ import { connect } from 'barebrowse';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTree, walk, IN_PAGE, scrollFeedInPage, extractScreen as extractShared, finalize } from './extract.mjs';
+import { parseTree, walk, IN_PAGE, scrollFeedInPage, extractScreen as extractShared, finalize, createSession } from './extract.mjs';
 
 export { imageKey, dedupeImages } from './extract.mjs';
 
@@ -22,11 +22,11 @@ const VIEWPORT = '1280x900';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 
-async function extractScreen(page, site, screenNo, outDir, seen) {
+async function extractScreen(page, site, screenNo, outDir, session) {
   const tree = await page.snapshot({ mode: 'read' });
   fs.writeFileSync(path.join(outDir, `tree-screen${screenNo}.txt`), tree);
   const fetchMeta = async (reqs) => JSON.parse(await page.bidi.evaluate(page.context, `JSON.stringify((${IN_PAGE})(${JSON.stringify(reqs)}))`, false));
-  return extractShared(tree, fetchMeta, site, screenNo, seen);
+  return extractShared(tree, fetchMeta, site, screenNo, session);
 }
 
 // scrolls the nearest scrollable ancestor of the block with this ref (window if none); returns its scroll offset
@@ -72,7 +72,7 @@ async function main() {
     facts.page_text_mentions_sort = await page.bidi.evaluate(page.context, `String((document.body.innerText.match(/.{0,30}(sort by|sorteer|feed view).{0,40}/i)||['none'])[0])`, false);
     facts.final_url = await page.bidi.evaluate(page.context, 'location.href', false);
 
-    const seen = new Set();
+    const session = createSession();
     let all = [];
     const perScreen = [];
     let anchorRef = null;
@@ -82,7 +82,7 @@ async function main() {
       let y = 0;
       if (s > 0) { y = await scrollFeed(page, anchorRef, Math.round(vh * 0.9)); await sleep(3000); }
       fs.writeFileSync(path.join(outDir, `screen${s}.png`), Buffer.from(await page.screenshot(), 'base64'));
-      const r = await extractScreen(page, site, s, outDir, seen);
+      const r = await extractScreen(page, site, s, outDir, session);
       if (r.anchorRef) anchorRef = r.anchorRef;
       perScreen.push({ screen: s, scrollY: y, blocks_in_tree: r.blockCount, new_blocks: r.items.length });
       all = all.concat(r.items);
@@ -96,14 +96,14 @@ async function main() {
       fs.writeFileSync(path.join(outDir, 'subscriptions.json'), JSON.stringify([...names], null, 1));
       facts.subscriptions_readable = names.size;
     }
-    const { kept, ads } = finalize(all);
+    const { kept, ads, feed, dropped_offcolumn, dropped_unlabelled } = finalize(all, session);
     if (facts.subscriptions_readable) {
       const subs = new Set(JSON.parse(fs.readFileSync(path.join(outDir, 'subscriptions.json'))));
       const sr = kept.map((i) => (i.link || '').match(/\/r\/([^/]+)\//)?.[1]?.toLowerCase());
       facts.items_in_subscribed_subreddit = sr.filter((x) => x && subs.has(x)).length;
       facts.items_in_other_subreddit = sr.filter((x) => x && !subs.has(x)).length;
     }
-    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, items: kept };
+    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, feed, dropped_offcolumn, dropped_unlabelled, items: kept };
     fs.writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(out, null, 2));
     const miss = (f) => kept.filter((i) => (Array.isArray(f(i)) ? !f(i).length : !f(i))).length;
     console.log(JSON.stringify({ site, items: kept.length, dropped_ads: ads.length, missing_author: miss((i) => i.author), missing_time_exact: miss((i) => i.time), missing_time_any: miss((i) => i.time || i.time_text), missing_link: miss((i) => i.link), missing_image: miss((i) => i.images), perScreen, facts }, null, 1));
