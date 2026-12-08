@@ -7,7 +7,7 @@
 ```
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-module%200-2a4f8c" alt="status: module 0">
+  <img src="https://img.shields.io/badge/status-module%201-2a4f8c" alt="status: module 1">
   <img src="https://img.shields.io/badge/browser-Firefox-2a4f8c" alt="browser: Firefox">
   <img src="https://img.shields.io/badge/license-Apache%202.0-2a4f8c" alt="license: Apache 2.0">
 </p>
@@ -20,9 +20,17 @@ barefeed uses RSS wherever it exists. Where it doesn't, it reads the page you ar
 
 ## Status
 
-Early. Module 0 (the extractor test) is in progress. There is nothing to install yet.
+Early. There is nothing to install yet.
 
-First result, LinkedIn logged in: posts captured in true time order, the promoted post dropped, no ads in the output. Open gaps: LinkedIn has no post link in the page, and some image types are missed. Reddit and X are still to be tested logged in. Details in [findings](docs/wiki/findings.md).
+Module 0, the extractor test, passed on all three sites, logged in, on their chronological views:
+
+- **Reddit** (Following, New): every post captured in exact time order, with author, text, link and time. No ads.
+- **X** (Following, Recent): posts in time order with links; ads and reposts dropped. X shows only relative times ("16m", "Dec 6").
+- **LinkedIn** (Most recent first): posts in time order, no ads. Items link to the author, not the post: LinkedIn keeps no post link on the post.
+
+Only original posts by people you follow are kept: no "likes this", no reposts, no counts or buttons. The same code, with no site-specific changes, also read about half of nine public sites cleanly (news, Stack Overflow, GitHub, Bluesky, Mastodon). Details in [findings](docs/wiki/findings.md).
+
+Module 1, Read this page, is next.
 
 ## How it works
 
