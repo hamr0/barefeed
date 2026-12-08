@@ -1,11 +1,11 @@
-// barefeed M0 test bench (temporary). Click the toolbar button on a feed page: scroll top + 3 screens, screenshot and
-// extract each screen with the shared extractor, then save items.json + screen0..3.png to Downloads/barefeed-m0/<site>-<time>/.
+// barefeed M0 test bench (temporary). Click the toolbar button on a feed page: scroll top + 8 screens, screenshot and
+// extract each screen with the shared extractor, then save items.json + screen0..8.png to Downloads/barefeed-m0/<site>-<time>/.
 // No cookies are read, no network requests are made, no site content is put into HTML.
 import { prune } from './vendor/prune.js';
 import { formatTree } from './vendor/aria.js';
 import { extractScreen, finalize, detectView, findViewSwitch, findSortTab, findMenuChoice, menuNamesSeen, clickRefInPage, clickMenuTextInPage, createSession, scrollFeedInPage, scrollTopInPage, inPage } from './vendor/extract.mjs';
 
-const SCREENS = 3;
+const SCREENS = 8;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // scripting.executeScript, first frame's result
@@ -142,8 +142,8 @@ async function runOnTab(tab, ctx) {
       perScreen.push({ screen: s, blocks_in_tree: r.blockCount, new_blocks: r.items.length });
       all = all.concat(r.items);
     }
-    const { kept, ads, feed, dropped_offcolumn, dropped_unlabelled } = finalize(all, session);
-    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, feed, dropped_offcolumn, dropped_unlabelled, items: kept };
+    const { kept, ads, feed, dropped_offcolumn, dropped_unlabelled, dropped_social, dropped_notfollowed } = finalize(all, session);
+    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, feed, dropped_offcolumn, dropped_unlabelled, dropped_social, dropped_notfollowed, items: kept };
     await step('final:save-items', save(`${dir}/items.json`, new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })));
     return { dir, items: kept.length, ads: ads.length, view: facts.view && facts.view.algorithmic ? facts.view : null };
   } catch (e) {

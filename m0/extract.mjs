@@ -81,7 +81,7 @@ export function adMarker(block) {
 }
 
 // ---------- social context ("X reposted this", "X likes this", ...): a header, not content ----------
-export const CONTEXT_RE = /^(?:(?:.{1,60}? )?(?:reposted this|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door) .{1,60})$/i;
+export const CONTEXT_RE = /^(?:(?:.{1,60}? )?(?:reposted(?: this)?|heeft gerepost|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door) .{1,60})$/i;
 const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 // Returns { line, hdr, only } or null. hdr = the highest node inside the block whose whole text is the context line
 // (author echo + the phrase, whole text short and ending in the phrase); only = the block is nothing but that header. A context phrase only counts before any
@@ -89,7 +89,8 @@ const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 export function socialContext(block) {
   let found = null;
   const leaves = [];
-  walk(block, (n) => { if (n.role === 'StaticText' && n.name) leaves.push(n); });
+  // a header may be a bare link with only a name (no text child), e.g. a link "<Name> reposted"
+  walk(block, (n) => { if (n.name && (n.role === 'StaticText' || (n.role === 'link' && !textOf(n)))) leaves.push(n); });
   for (const n of leaves) {
     const t = n.name.replace(/\s+/g, ' ').trim();
     if (t.length > 80) return null;
@@ -109,12 +110,37 @@ export function socialContext(block) {
   if (!found) return null;
   let hdr = found;
   while (hdr !== block && hdr.parent && textOf(hdr.parent).length <= 80 && CONTEXT_RE.test(textOf(hdr.parent))) hdr = hdr.parent;
-  return { line: textOf(hdr), hdr, only: hdr === block };
+  return { line: textOf(hdr) || found.name.replace(/\s+/g, ' ').trim(), hdr, only: hdr === block };
+}
+
+// ---------- not-followed signal: a Follow / Join control inside the block means the source is not one the user follows ----------
+// Buttons or links named exactly "Follow" / "+ Follow" / "Volgen" / "Join" / "Lid worden"; buttons may also carry the target ("Follow @name",
+// seen on LinkedIn and X). "Following", "Unfollow" and "Follow-up" never match (the target form needs a space after the verb).
+const NOT_FOLLOWED_EXACT_RE = /^(?:\+\s*)?(?:follow|volgen)$|^(?:join|lid worden)$/i;
+const NOT_FOLLOWED_TARGET_RE = /^(?:\+\s*)?(?:follow|volgen) \S.{0,80}$/i;
+export function notFollowed(block) {
+  let hit = false;
+  walk(block, (n) => {
+    if (hit || (n.role !== 'button' && n.role !== 'link')) return;
+    let t = (n.name || '').replace(/\s+/g, ' ').trim();
+    const h = t.length / 2;
+    if (t.length % 2 === 0 && t.slice(0, h) === t.slice(h)) t = t.slice(0, h);   // X doubles names: "FollowFollow"
+    if (!t && n.role === 'button') walk(n, (x) => { if (!t && x.role === 'StaticText' && x.name.trim()) t = x.name.replace(/\s+/g, ' ').trim(); });
+    if (NOT_FOLLOWED_EXACT_RE.test(t) || (n.role === 'button' && NOT_FOLLOWED_TARGET_RE.test(t))) hit = true;
+  });
+  return hit;
 }
 
 // ---------- in-page pass (runs inside the page; no closures) ----------
 // reqs: [{ref, skip}] skip = ref of a header element whose anchors must not be taken as author/link.
 export function inPage(reqs) {
+  // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else here is generic. ----
+  // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
+  const SITE_HINTS = { urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
+  const urnToLink = (urn, origin) => { for (const h of SITE_HINTS.urnLink) if (h.re.test(urn)) return origin + h.path(urn); return null; };
+  const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
+  const urnsIn = (v) => (decode(String(v == null ? '' : v)).match(/urn:[a-z]+:[a-zA-Z]+:\d{6,}/g) || []);
+  if (reqs === 'helpers') return { urnToLink, urnsIn };   // pure helpers for tests (no DOM)
   const deepQ = (sel) => { const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; }; return f(document); };
   const abs = (u) => { try { return new URL(u, location.href).href; } catch { return null; } };
   const bestSrcset = (s) => { let best = null, bw = -1;
@@ -166,6 +192,11 @@ export function inPage(reqs) {
     if (!link) for (const e of [el, ...el.querySelectorAll('[permalink],[content-href]')]) { const v = e.getAttribute('permalink') || e.getAttribute('content-href'); if (v) { link = abs(v); break; } }
     const anchors = [...el.querySelectorAll('a[href]')].filter((a) => !a.getAttribute('href').startsWith('#') && !a.getAttribute('href').startsWith('javascript') && !(hdr && hdr.contains(a)));
     if (!link) { const a = anchors.find((a) => /\/(status|comments|posts?|update|activity|article|story|p)\//i.test(a.getAttribute('href'))); if (a) link = abs(a.getAttribute('href')); }
+    // no anchor: the post id may sit in an attribute value (data-urn, data-id, JSON-ish blobs) on the block, its descendants or 4 ancestors
+    const idScope = [el, ...el.querySelectorAll('*')]; { let p = el.parentElement; for (let k = 0; p && k < 4; k++, p = p.parentElement) idScope.push(p); }
+    if (!link) {
+      outer: for (const e of idScope) for (const a of e.getAttributeNames()) for (const u of urnsIn(e.getAttribute(a))) { const l = urnToLink(u, location.origin); if (l) { link = l; break outer; } }
+    }
     // time still missing: look at the permalink anchor itself (title / aria-label / descendant time or [datetime])
     let pa = null;
     if (link) pa = anchors.find((a) => abs(a.getAttribute('href')) === link) || null;
@@ -184,9 +215,14 @@ export function inPage(reqs) {
     let dbg = null;
     if (!link) {
       const hrefs = anchors.slice(0, 15).map((a) => { try { const u = new URL(a.href); return u.pathname.slice(0, 60); } catch { return null; } });
-      const urns = new Set();
-      for (const e of [el, ...el.querySelectorAll('*')]) for (const a of e.getAttributeNames()) { const v = e.getAttribute(a) || ''; const m = v.match(/urn:[a-z]+:[a-zA-Z]+:\d+/); if (m) urns.add(a + '=' + m[0]); }
-      dbg = { hrefs, urns: [...urns].slice(0, 5) };
+      const urns = new Set(), idAttrs = [];
+      for (const e of idScope) for (const a of e.getAttributeNames()) {
+        const v = decode(e.getAttribute(a) || '');
+        for (const u of urnsIn(v)) urns.add(a + '=' + u);
+        if (idAttrs.length < 10 && (/urn/i.test(v) || /(?<!\d)\d{15,20}(?!\d)/.test(v))) idAttrs.push({ attr: a, value: v.slice(0, 80) });
+      }
+      const menus = [...el.querySelectorAll('button,[role=button]')].map((b) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim()).filter((n) => /more|options|actions|menu|^[…⋯.]+$/i.test(n) && n.length < 60);
+      dbg = { hrefs, urns: [...urns].slice(0, 5), idAttrs, menuButtons: [...new Set(menus)].slice(0, 5) };
     }
     if (!time && pa) {   // structure only (tag + attribute NAMES, no values, no text): shows where the page keeps the time
       dbg = dbg || {};
@@ -197,6 +233,8 @@ export function inPage(reqs) {
   }
   return out;
 }
+export const urnToLink = (urn, origin) => inPage('helpers').urnToLink(urn, origin);
+export const urnsIn = (v) => inPage('helpers').urnsIn(v);
 export const IN_PAGE = `(${inPage.toString()})`;
 
 // Scroll the nearest scrollable ancestor of the block with this ref (window if none); returns its offset.
@@ -302,8 +340,24 @@ export const cleanAuthor = (a) => {
   let t = a.replace(/^(?:View company|View page|Bekijk bedrijf):\s*/i, '');
   t = t.replace(/^View\s+(.+?)[’']s?\s+profile$/i, '$1').trim();
   for (let k = 0; k < 3; k++) t = t.replace(/\s*[•·]\s*(?:1st|2nd|3rd\+?|following|volgend)\s*$/i, '').replace(/\s+(?:verified|premium)\s*$/i, '').trim();
+  if (/\s(?:reposted|heeft gerepost|reposte)$/i.test(t)) return null;   // a context header, never an author
   return t || null;
 };
+
+// Lines that are only engagement / UI chrome (English + Dutch). Each regex must match the WHOLE trimmed line, so a sentence that merely
+// contains these words ("I like this approach") stays.
+const CNT = '\\d[\\d.,]*\\s*[kKMm]?';
+export const ENGAGEMENT_RE = [
+  new RegExp(`^${CNT}\\s+(?:reactions?|likes?|comments?|reposts?|shares?|views?|bookmarks?|upvotes?|downvotes?|points?|replies|reply|quotes?|retweets?|impressions?|reacties?|opmerkingen|weergaven|keer bekeken|vind-ik-leuks?|keer gedeeld)$`, 'i'),
+  /^and \d[\d.,]* (?:others?|more)(?: connections?)?(?: like this| liked this)?$/i,
+  /^.{1,60} (?:and|en) \d[\d.,]* (?:others?|anderen|andere)$/i,
+  /^(?:upvote|downvote|reply|share|save|bookmark|like|comment|repost|send|follow|join|more|…\s*more|\.{3}\s*more|see more|show more|see less|show less|see translation|show translation|translate|nsfw|promoted|verified account|reageer|reageren|delen|opslaan|versturen|verstuur|volgen|lid worden|meer|meer weergeven|toon meer|vertaling bekijken|vertaling weergeven|vertalen|geverifieerd account)$/i,
+  /^(?:translated from|vertaald uit) .{1,30}$/i,
+  /^\d{1,2}:\d{2}(?::\d{2})?(?:\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?)?$/,
+  /^[•·]\s*(?:1st|2nd|3rd\+?|following|volgend)$/i,
+  /^(?:visible to anyone(?: on or off linkedin)?|zichtbaar voor iedereen(?: op of buiten linkedin)?)$/i,
+];
+const isEngagement = (t) => ENGAGEMENT_RE.some((re) => re.test(t));
 
 // StaticText leaves not inside a button; drop author echo, counters, relative-times, markers, and the context header
 export function itemText(block, author, skipNode = null) {
@@ -312,7 +366,7 @@ export function itemText(block, author, skipNode = null) {
     if (n === skipNode) return;
     if (n.role === 'StaticText') {
       const t = n.name.replace(/\s+/g, ' ').trim();
-      if (!inBtn && !/^Item \d+ of \d+$/.test(t) && t.length > 1 && !/^[\d.,kKM]+$/.test(t) && !/^\d+\s*(s|m|h|d|w|mo|y|min\.?|uur|u)\b.*(•|ago|geleden)?$/i.test(t) && t !== author && !/^(r\/|u\/)\S+$/.test(t) && !AD_RE.test(t)) parts.push(t);
+      if (!inBtn && !/^Item \d+ of \d+$/.test(t) && t.length > 1 && !/^[\d.,kKM]+$/.test(t) && !/^\d+\s*(s|m|h|d|w|mo|y|min\.?|uur|u)\b.*(•|ago|geleden)?$/i.test(t) && t !== author && !/^(r\/|u\/)\S+$/.test(t) && !AD_RE.test(t) && !isEngagement(t)) parts.push(t);
       return;
     }
     n.children.forEach((c) => rec(c, inBtn || n.role === 'button' || (n.role === 'link' && author && n.name.startsWith(author)) || (n.role === 'link' && /^[\d.,]+[kKM]?(\s|$)/.test(n.name))));
@@ -361,6 +415,7 @@ export async function extractScreen(treeText, fetchMeta, site, screenNo, session
       ref: b.ref, screen: screenNo, container: containerOf.get(b.ref), ad: adMarker(b),
       heading: firstHeading(b),
       context: ctx ? ctx.line : null,
+      notFollowed: notFollowed(b),
       contextOnly: !!(ctx && ctx.only),
       author,
       text: itemText(b, author, ctx && !ctx.only ? ctx.hdr : null),
@@ -412,9 +467,9 @@ function columnCheck(kept) {
   return { kept: out, dropped: kept.filter((i) => !out.includes(i)).map((i) => ({ author: i.author, text: (i.text || '').slice(0, 60) })) };
 }
 
-// All screens -> { kept, ads, feed, dropped_offcolumn, dropped_unlabelled }. Container choice (labels / growth / repeat) first, then ads;
-// header-only blocks (a block that is just a social-context line) merge into the next
-// post as its `context`; items seen on several screens collapse to one (same link, else same author + text start); then the column check.
+// All screens -> { kept, ads, feed, dropped_offcolumn, dropped_unlabelled, dropped_social, dropped_notfollowed }. Container choice (labels / growth / repeat) first, then ads;
+// then items with a social-context header (likes/reposts/"Followed by"; header-only blocks too, nothing merges into the next post) and items with a
+// Follow/Join control (not followed) are dropped and reported; items seen on several screens collapse to one (same link, else same author + text start); then the column check.
 export function finalize(all, session = null) {
   let feed = { layer: null, container: null, grew: {} };
   let pool = all;
@@ -439,21 +494,22 @@ export function finalize(all, session = null) {
   const ads = pool.filter((i) => i.ad);
   const kept = [];
   const keys = new Set();
-  let pending = null;
+  const dropped_social = [], dropped_notfollowed = [];
   for (const i of pool) {
     if (i.ad) continue;
-    if (i.contextOnly) { pending = i.context; continue; }
-    const { ad, _fallbackText, contextOnly, heading, ...rest } = i;
+    const text = (i.text || i._fallbackText || '').slice(0, 60);
+    if (i.context) { dropped_social.push({ author: i.author, context: i.context, text }); continue; }
+    if (i.notFollowed) { dropped_notfollowed.push({ author: i.author, text }); continue; }
+    const { ad, _fallbackText, contextOnly, heading, context, notFollowed, ...rest } = i;
     const item = { ...rest, text: rest.text || _fallbackText };
-    if (pending && !item.context) item.context = pending;
-    pending = null;
+    if (item.link) delete item.dbg;   // diagnosis only matters when the link is missing
     const key = item.link_kind === 'post' ? item.link : item.author + '|' + item.text.slice(0, 80);
     if (keys.has(key)) continue;
     keys.add(key);
     kept.push(item);
   }
   const col = columnCheck(kept);
-  return { kept: col.kept, ads, feed, dropped_offcolumn: col.dropped, dropped_unlabelled };
+  return { kept: col.kept, ads, feed, dropped_offcolumn: col.dropped, dropped_unlabelled, dropped_social, dropped_notfollowed };
 }
 
 // ---------- active feed view ("For you", "Most relevant first", ...) ----------

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTree, walk, findBlocks, adMarker, AD_RE, CONTEXT_RE, cleanAuthor, createSession, extractScreen, finalize } from '../extract.mjs';
+import { parseTree, walk, findBlocks, adMarker, AD_RE, CONTEXT_RE, socialContext, urnToLink, urnsIn, cleanAuthor, createSession, extractScreen, finalize } from '../extract.mjs';
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const have = fs.existsSync(path.join(FIX, 'tree-screen1.txt'));
@@ -42,17 +42,19 @@ test('repost: real "Nishant Jaju reposted this" keeps the reposted content and r
   assert.doesNotMatch(it.text, /reposted this/);
 });
 
-test('repost: a header-only block merges into the post it introduces', async () => {
+test('social: a header-only block and is dropped and reported; the next post is kept without context', async () => {
   const post = (r, txt) => [`  - listitem [ref=${r}]`, `    - StaticText "${txt}" [ref=${r + 1}]`, `    - link "Author ${r}" [ref=${r + 2}]`];
   const t = ['- list [ref=1]',
     ...post(10, 'First ordinary post, long enough to count as a block'), ...post(20, 'Second ordinary post, long enough to count as a block'),
     '  - listitem [ref=40]', '    - link "Patricia Alexandra" [ref=41]', '    - StaticText "Patricia Alexandra Longname-Example likes this" [ref=42]',
     ...post(50, 'The post Patricia likes, long enough to be a block of its own')].join('\n');
-  const { kept } = finalize((await extractScreen(t, noMeta, 'x', 0, new Set())).items);
+  const { kept, dropped_social } = finalize((await extractScreen(t, noMeta, 'x', 0, new Set())).items);
   assert.equal(kept.length, 3);
-  const liked = kept.find((i) => /The post Patricia likes/.test(i.text));
-  assert.equal(liked.context, 'Patricia Alexandra Longname-Example likes this');
-  assert.ok(!kept.some((i) => /likes this$/.test(i.text)));
+  assert.ok(kept.every((i) => !('context' in i) && !('contextOnly' in i)));
+  assert.equal(dropped_social.length, 1);
+  assert.equal(dropped_social[0].context, 'Patricia Alexandra Longname-Example likes this');
+  assert.ok(dropped_social[0].text.length <= 60);
+  assert.ok(kept.some((i) => /The post Patricia likes/.test(i.text)));
 });
 
 // ---------- layered feed detection ----------
@@ -262,4 +264,114 @@ test('menuNamesSeen: lists children of an open menu/listbox, capped at 20', () =
   assert.equal(names.length, 20);
   assert.ok(names.some((n) => n.includes('Choice 0')));
   assert.ok(menuNamesSeen('- listbox [ref=1]\n  - generic "Hot" [ref=2]').some((n) => n.includes('Hot')));
+});
+
+// ---------- permalink from attribute urns (pure helpers) ----------
+test('urnToLink: share/activity/ugcPost urns map to /feed/update/<urn>/, others do not', () => {
+  assert.equal(urnToLink('urn:li:activity:7123456789012345678', 'https://www.example.com'), 'https://www.example.com/feed/update/urn:li:activity:7123456789012345678/');
+  assert.equal(urnToLink('urn:li:share:7123456789012345678', 'https://a.b'), 'https://a.b/feed/update/urn:li:share:7123456789012345678/');
+  assert.equal(urnToLink('urn:li:ugcPost:7123456789012345678', 'https://a.b'), 'https://a.b/feed/update/urn:li:ugcPost:7123456789012345678/');
+  assert.equal(urnToLink('urn:li:member:123456789', 'https://a.b'), null);
+  assert.equal(urnToLink('urn:li:activity:123', 'https://a.b'), null);
+});
+
+test('urnsIn: finds urns in plain, URI-encoded and JSON-ish values', () => {
+  assert.deepEqual(urnsIn('urn:li:activity:7123456789012345678'), ['urn:li:activity:7123456789012345678']);
+  assert.deepEqual(urnsIn('urn%3Ali%3Ashare%3A7123456789012345678'), ['urn:li:share:7123456789012345678']);
+  assert.deepEqual(urnsIn('{"id":"urn:li:fsd_update:(urn:li:activity:7123456789012345678,FEED)"}'), ['urn:li:activity:7123456789012345678']);
+  assert.deepEqual(urnsIn('urn:li:activity:12'), []);
+  assert.deepEqual(urnsIn('%E0%A4%A urn:x:Y:123456'), ['urn:x:Y:123456']);   // malformed escape: no throw
+  assert.deepEqual(urnsIn(null), []);
+});
+
+// ---------- context headers ----------
+const ctxTree = `- feed [ref=1]
+  - article [ref=10]
+    - link "Airways Magazine reposted" [ref=11]
+    - article [ref=12]
+      - link "Benjamin" [ref=13]
+        - StaticText "Benjamin" [ref=14]
+      - StaticText "A long enough post body that is certainly more than eighty characters long so it is real content." [ref=15]
+  - article [ref=20]
+    - StaticText "Plain post body that is certainly more than eighty characters long so it is real content here." [ref=21]
+  - article [ref=30]
+    - StaticText "Jan heeft gerepost" [ref=31]
+    - StaticText "Another post body that is certainly more than eighty characters long so it is real content." [ref=32]
+`;
+
+test('CONTEXT_RE: "<name> reposted" and Dutch forms are headers; a sentence is not', () => {
+  assert.ok(CONTEXT_RE.test('Airways Magazine reposted'));
+  assert.ok(CONTEXT_RE.test('Jan heeft gerepost'));
+  assert.ok(CONTEXT_RE.test('Jan reposte'));
+  assert.ok(CONTEXT_RE.test('Jan reposted this'));
+  assert.ok(!CONTEXT_RE.test('He reposted my photo of the plane yesterday'));
+});
+
+test('socialContext: bare link "<name> reposted" is the header; the block is not header-only', () => {
+  const kids = parseTree(ctxTree).children[0].children;
+  const c = socialContext(kids[0]);
+  assert.equal(c.line, 'Airways Magazine reposted');
+  assert.equal(c.hdr.ref, '11');
+  assert.equal(c.only, false);
+  assert.equal(socialContext(kids[1]), null);
+  assert.equal(socialContext(kids[2]).line, 'Jan heeft gerepost');
+});
+
+test('cleanAuthor: an author ending in "reposted" is never kept', () => {
+  assert.equal(cleanAuthor('Airways Magazine reposted'), null);
+  assert.equal(cleanAuthor('Jan heeft gerepost'), null);
+  assert.equal(cleanAuthor('Benjamin'), 'Benjamin');
+});
+
+test('finalize: every item with a context header is dropped and reported, context never on kept items', () => {
+  const mk = (ref, context, contextOnly = false) => ({ ref, container: 'c', screen: 0, ad: null, heading: null, context, contextOnly, author: 'A' + ref, text: 'text ' + ref, link: 'https://x/' + ref, link_kind: 'post' });
+  const { kept, dropped_social } = finalize([mk('1', 'G likes this'), mk('2', 'G likes this'), mk('3', null), mk('4', 'H reposted', true), mk('5', null), mk('6', null)]);
+  assert.deepEqual(kept.map((i) => i.ref), ['3', '5', '6']);
+  assert.ok(kept.every((i) => !('context' in i)));
+  assert.deepEqual(dropped_social.map((d) => d.context), ['G likes this', 'G likes this', 'H reposted']);
+});
+
+test('finalize: dbg is dropped when link is present, kept when link is missing', () => {
+  const mk = (ref, link) => ({ ref, container: 'c', screen: 0, ad: null, heading: 'h', context: null, author: 'A' + ref, text: 't' + ref, link, link_kind: link ? 'post' : null, dbg: { hrefs: [] } });
+  const { kept } = finalize([mk('1', 'https://x/1'), mk('2', null)]);
+  assert.ok(!('dbg' in kept[0]) && !('heading' in kept[0]));
+  assert.deepEqual(kept[1].dbg, { hrefs: [] });
+});
+
+// ---------- not followed ----------
+import { notFollowed, ENGAGEMENT_RE } from '../extract.mjs';
+test('notFollowed: Follow / + Follow / Volgen / Join buttons or links match; Following, Unfollow and prose do not', () => {
+  const b = (role, name) => parseTree(`- article [ref=1]\n  - ${role} "${name}" [ref=2]`).children[0];
+  for (const [r, n] of [['button', 'Follow'], ['button', '+ Follow'], ['button', 'Volgen'], ['link', 'Follow'], ['button', 'Join'], ['button', 'Lid worden'], ['button', 'Follow Jane Doe'], ['button', 'Follow @rtvutrecht'], ['button', 'FollowFollow']]) assert.ok(notFollowed(b(r, n)), n);
+  for (const [r, n] of [['button', 'Following'], ['button', 'Unfollow'], ['button', 'Unfollow Jane'], ['button', 'Volgend'], ['link', 'Follow-up questions'], ['link', 'Follow Jane Doe on her trip'], ['button', 'Joined'], ['link', 'Join us for the meetup']]) assert.ok(!notFollowed(b(r, n)), n);
+  assert.ok(!notFollowed(parseTree('- article [ref=1]\n  - StaticText "Follow" [ref=2]').children[0]));
+});
+test('notFollowed: item is flagged in extractScreen and dropped by finalize into dropped_notfollowed', async () => {
+  const t = ['- list [ref=1]', ...blk(10, null, 'First ordinary post, long enough to count as a block'), ...blk(20, null, 'Second ordinary post, long enough to count as a block'),
+    ...blk(30, null, 'Third post from somebody not followed, long enough', ['    - button "Follow" [ref=39]'])].join('\n');
+  const { items: its } = await extractScreen(t, noMeta, 'x', 0, new Set());
+  assert.deepEqual(its.map((i) => i.notFollowed), [false, false, true]);
+  const { kept, dropped_notfollowed } = finalize(its);
+  assert.equal(kept.length, 2);
+  assert.ok(kept.every((i) => !('notFollowed' in i)));
+  assert.equal(dropped_notfollowed.length, 1);
+  assert.match(dropped_notfollowed[0].text, /^Third post/);
+});
+
+// ---------- engagement noise in text ----------
+test('ENGAGEMENT_RE: UI/count lines are dropped from itemText, normal sentences are kept', async () => {
+  const lines = ['19 reactions', '3 comments', '6 reposts', '712 views', '1.2K views', 'and 1 other connection like this', 'Jane Doe and 12 others', 'upvote', 'Downvote', 'Reply', 'Share', 'Save', 'Bookmark', 'Like', 'Comment', 'Repost', 'Send', 'Follow', 'Join', 'more', '…more', 'See more', 'Show more', 'See translation', 'Translated from German', 'Show translation', '0:00', '0:06 / 0:06', '1:02:03', 'NSFW', 'Promoted', 'Verified account', '• 2nd', 'Visible to anyone on or off LinkedIn', '12 reacties', 'Vertaald uit het Engels', 'Meer weergeven', 'Reageer', 'Jan en 12 anderen'];
+  for (const l of lines) assert.ok(ENGAGEMENT_RE.some((re) => re.test(l)), l);
+  const keep = ['I like this approach', 'Share your thoughts below about the 3 comments policy', 'Reply to all customers within 5 minutes', 'We saw 712 views of the old page and 3 comments', 'The match ended 2:1', 'Follow the instructions carefully', 'More than 19 reactions were recorded', 'Join us on Friday'];
+  for (const l of keep) assert.ok(!ENGAGEMENT_RE.some((re) => re.test(l)), l);
+  const noisy = (r) => [`  - listitem [ref=${r}]`, `    - StaticText "Real post body that is long enough to be a block" [ref=${r + 1}]`, `    - StaticText "19 reactions" [ref=${r + 2}]`, `    - StaticText "I like this approach" [ref=${r + 3}]`, `    - StaticText "0:06 / 0:06" [ref=${r + 4}]`, `    - StaticText "See more" [ref=${r + 5}]`, `    - link "A" [ref=${r + 6}]`];
+  const t = ['- list [ref=1]', ...noisy(10), ...noisy(20), ...noisy(30)].join('\n');
+  const { items: its } = await extractScreen(t, noMeta, 'x', 0, new Set());
+  assert.equal(its[0].text, 'Real post body that is long enough to be a block\nI like this approach');
+});
+
+test('real LinkedIn: both "Gabriel Millien likes this" posts really carry their own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
+  const t = fs.readFileSync(path.join(process.env.HOME, 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt'), 'utf8');
+  const blk = findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068');
+  assert.equal(socialContext(blk).line, 'Gabriel Millien likes this');
 });

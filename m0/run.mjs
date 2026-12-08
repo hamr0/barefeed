@@ -96,14 +96,14 @@ async function main() {
       fs.writeFileSync(path.join(outDir, 'subscriptions.json'), JSON.stringify([...names], null, 1));
       facts.subscriptions_readable = names.size;
     }
-    const { kept, ads, feed, dropped_offcolumn, dropped_unlabelled } = finalize(all, session);
+    const { kept, ads, feed, dropped_offcolumn, dropped_unlabelled, dropped_social, dropped_notfollowed } = finalize(all, session);
     if (facts.subscriptions_readable) {
       const subs = new Set(JSON.parse(fs.readFileSync(path.join(outDir, 'subscriptions.json'))));
       const sr = kept.map((i) => (i.link || '').match(/\/r\/([^/]+)\//)?.[1]?.toLowerCase());
       facts.items_in_subscribed_subreddit = sr.filter((x) => x && subs.has(x)).length;
       facts.items_in_other_subreddit = sr.filter((x) => x && !subs.has(x)).length;
     }
-    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, feed, dropped_offcolumn, dropped_unlabelled, items: kept };
+    const out = { site, extracted_at: new Date().toISOString(), dropped_ads: ads.length, dropped_ad_markers: ads.map((a) => ({ screen: a.screen, marker: a.ad, author: a.author })), facts, perScreen, feed, dropped_offcolumn, dropped_unlabelled, dropped_social, dropped_notfollowed, items: kept };
     fs.writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(out, null, 2));
     const miss = (f) => kept.filter((i) => (Array.isArray(f(i)) ? !f(i).length : !f(i))).length;
     console.log(JSON.stringify({ site, items: kept.length, dropped_ads: ads.length, missing_author: miss((i) => i.author), missing_time_exact: miss((i) => i.time), missing_time_any: miss((i) => i.time || i.time_text), missing_link: miss((i) => i.link), missing_image: miss((i) => i.images), perScreen, facts }, null, 1));
