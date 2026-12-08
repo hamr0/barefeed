@@ -14,7 +14,10 @@ export const skipChromium = haveChromium ? false : 'chromium-browser not found (
 export function runInPage(html, expression, { base = 'https://example.test/', stripScripts = true, width = 1280 } = {}) {
   let h = stripScripts ? html.replace(/<script\b[\s\S]*?<\/script>/gi, '') : html;
   h = h.replace(/^(\s*<!doctype[^>]*>)?/i, (m) => `${m}<meta charset="utf-8"><base href="${base}">`);   // file:// pages carry no charset
-  const probe = `<script>(()=>{let r;try{r=${expression};}catch(e){r={__error:String(e&&e.stack||e)};}const p=document.createElement('pre');p.id='bf-out';p.textContent=btoa(unescape(encodeURIComponent(JSON.stringify(r===undefined?null:r))));document.documentElement.appendChild(p);})()</script>`;
+  // The read runs on the window load event, not while the HTML is still being parsed: remote pictures load over the live
+  // network, readers judge a picture by its rendered size, and an unloaded <img> renders as one line of alt text. Reading
+  // at parse time made the same saved page give 1, 8, 3 pictures run to run (it depended on how many had arrived).
+  const probe = `<script>(()=>{const run=()=>{let r;try{r=${expression};}catch(e){r={__error:String(e&&e.stack||e)};}const p=document.createElement('pre');p.id='bf-out';p.textContent=btoa(unescape(encodeURIComponent(JSON.stringify(r===undefined?null:r))));document.documentElement.appendChild(p);};if(document.readyState==='complete')run();else window.addEventListener('load',run,{once:true});})()</script>`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-page-'));
   const file = path.join(dir, 'page.html');
   try {

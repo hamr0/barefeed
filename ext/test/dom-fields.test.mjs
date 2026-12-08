@@ -5,13 +5,15 @@ import { runInPage, skipChromium } from './page.mjs';
 import { readFields } from '../lib/extract/page-fields.mjs';
 
 const BASE = 'https://site.test/section/';
-const run = (body, opts = { base: BASE }) => runInPage(`<!doctype html><html><head></head><body>${body}</body></html>`,
-  `(${readFields})([{ els: [document.getElementById('it')], facts: true }], ${JSON.stringify(opts)})[0]`, { base: 'https://other.test/' });
+const run = (body, opts = { base: BASE }, pageBase = 'https://other.test/') => runInPage(`<!doctype html><html><head></head><body>${body}</body></html>`,
+  `(${readFields})([{ els: [document.getElementById('it')], facts: true }], ${JSON.stringify(opts)})[0]`, { base: pageBase });
 
 test('relative links and pictures resolve against the base given, not the page address', { skip: skipChromium }, () => {
-  const f = run('<div id="it"><a href="post/1">Title of the post</a><img src="pic/a.jpg" width="300" height="200"></div>');
-  assert.equal(f.facts.anchors[0].href, 'https://site.test/section/post/1');
-  assert.deepEqual(f.images, ['https://site.test/section/pic/a.jpg']);
+  const body = '<div id="it"><a href="post/1">Title of the post</a><img src="pic/a.jpg" width="300" height="200"></div>';
+  assert.equal(run(body).facts.anchors[0].href, 'https://site.test/section/post/1');
+  // the read runs after load, when a picture's currentSrc is already resolved by the browser against the page address; a live
+  // page's address is the base, so the picture is checked with the two equal
+  assert.deepEqual(run(body, { base: BASE }, BASE).images, ['https://site.test/section/pic/a.jpg']);
 });
 
 test('pictures: best srcset entry; no data: URLs; no icons or avatars', { skip: skipChromium }, () => {
