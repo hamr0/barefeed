@@ -6,33 +6,44 @@
 import { imageKey } from '../../ext/lib/extract/fields.mjs';
 import { normUrl } from '../../ext/test/survey.mjs';
 import { CFG } from './config.mjs';
-import { selfCheck, gate } from './selfcheck.mjs';
+import { selfCheck, gate, linkTemplate } from './selfcheck.mjs';
 
 export const FIELD_GROUPS = {   // field of the answer -> self-check fields that judge it
   text: ['chrome', 'title', 'shape'], link: ['link'], media: ['media'], author: ['author'],
 };
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
-// page-level context of a candidate, from the capture file
-export function ctxOf(input, cand, { useFeed = false } = {}) {
+// page-level context of a candidate, from the capture file. run = the candidates that ran (evidence about links comes from them only).
+export function ctxOf(input, cand, { useFeed = false } = {}, cfg = CFG, run = []) {
   const parts = input.parts[cand.finder];
   const bigKeys = new Set(input.parts.D.bigPics.map(imageKey));
   const share = parts.items.length ? parts.items.filter((i) => i.probe.media).length / parts.items.length : 0;
-  const countRef = parts.conf.c ?? input.parts.D.conf.c ?? input.parts.T.conf.c ?? input.parts.C.conf.c ?? null;
+  // count reference. Round 2: the repeated-controls finder's own count (cinfo.n) is an independent reference and is never compared with the
+  // candidate that came from that finder. Round 1: the finder's own aligned count, falling back to the others (circular for finder C).
+  const countRef = cfg.fix.count ? (cand.finder === 'C' ? null : input.cinfo && input.cinfo.n ? input.cinfo.n : null) : (parts.conf.c ?? input.parts.D.conf.c ?? input.parts.T.conf.c ?? input.parts.C.conf.c ?? null);
   const feed = useFeed && input.feed.advertised && input.feed.cached ? { items: input.feed.items, hrefs: new Set(input.hrefs) } : null;
-  return { bigKeys, countRef, meta: input.meta, feed, mediaExpected: Math.round(share * cand.posts.length) || null };
+  const ctx = { bigKeys, countRef, meta: input.meta, feed, mediaExpected: Math.round(share * cand.posts.length) || null };
+  if (cfg.fix.link) {
+    ctx.others = run.filter((r) => r.id !== cand.id).flatMap((r) => r.posts);
+    ctx.discussion = new Set(run.flatMap((r) => r.posts).map((p) => p.discussion).filter(Boolean).map(linkTemplate));
+  }
+  return ctx;
 }
 
 export function scoreAll(input, opts = {}, cfg = CFG, ids = null) {
-  return Object.entries(input.cands).filter(([id]) => !ids || ids.includes(id)).map(([id, c]) => {
-    const cand = { id, ...c };
-    const ctx = ctxOf(input, cand, opts);
-    const check = selfCheck(c.posts, ctx, cfg);
+  const run = Object.entries(input.cands).filter(([id]) => (!ids || ids.includes(id)) && !(cfg.fix.noCcmp && id === 'Ccmp')).map(([id, c]) => ({ id, ...c }));
+  return run.map((cand) => {
+    const ctx = ctxOf(input, cand, opts, cfg, run);
+    const check = selfCheck(cand.posts, ctx, cfg);
     return { ...cand, ctx, check, gate: gate(check, ctx, cfg) };
   });
 }
 
-export const wholePick = (scored) => [...scored].sort((a, b) => b.check.total - a.check.total)[0] || null;
+// best total. ADJUSTED (fix.smallLast): an answer under gate.minPosts posts ranks below any answer that has enough posts (a one-post answer cannot win a list page)
+export const wholePick = (scored, cfg = CFG) => {
+  const enough = (s) => !cfg.fix.smallLast || s.check.n >= cfg.gate.minPosts;
+  return [...scored].sort((a, b) => (enough(b) - enough(a)) || (b.check.total - a.check.total))[0] || null;
+};
 
 // page-level score of one answer field for one scored candidate. A check that does not apply (no author at all) counts as 0.5:
 // better than a value that is wrong (a category), worse than a value that is right.

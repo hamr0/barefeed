@@ -7,6 +7,7 @@ import { CFG, ADJUSTED } from './config.mjs';
 import { OUT } from './capture.mjs';
 import { analyze, sources } from './analyze.mjs';
 import { mean, spearman } from './stats.mjs';
+import { wholePick } from './pick.mjs';
 import { evaluate } from '../compare/score.mjs';
 import { rssItems } from '../compare/score.mjs';
 import { cardHtml, PAGE_CSS } from '../compare/run.mjs';
@@ -27,7 +28,7 @@ const FIELDS = ['chrome', 'title', 'link', 'media', 'author', 'count', 'shape'];
 export function judge(a) {
   const live = a.scored.filter((s) => s.posts.length && s.truth);
   if (live.length < 2) return null;
-  const pick = [...live].sort((x, y) => y.check.total - x.check.total)[0];
+  const pick = wholePick(live);
   const best = [...live].sort((x, y) => y.truth.true - x.truth.true)[0];
   const regret = best.truth.true - pick.truth.true;
   const rho = spearman(live.map((s) => s.check.total), live.map((s) => s.truth.true));

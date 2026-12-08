@@ -27,6 +27,56 @@ export function sectionShaped(href) {
   return false;
 }
 
+// ---- round-2 helpers
+// path template of a link: host + path with id-like segments -> :id + the query keys: news.example/item?id, site.example/user/:id
+export function linkTemplate(href) {
+  let u;
+  try { u = new URL(href); } catch { return href; }
+  const segs = u.pathname.split('/').filter(Boolean).map((x) => (/\d|^[0-9a-f]{8,}$|^.{25,}$/i.test(x) ? ':id' : x.toLowerCase()));
+  return u.hostname.replace(/^www\./, '') + '/' + segs.join('/') + (u.search ? '?' + [...u.searchParams.keys()].sort().join('&') : '');
+}
+const USER_PATH = /^\/(?:user|users|u|profile|profiles|member|members|people)(?:\/|$)/i;
+// token-class signature of a line. Tokens in >= fixedShare of the posts stay literal, the rest become their class
+// (N number, W capitalised word, w lowercase word); punctuation stays. -> { sig, words, fixed } | null
+const TOK = /\p{L}[\p{L}\p{N}'\u2019_-]*|\p{N}+(?:[.,:]\p{N}+)*|[^\s\p{L}\p{N}]/gu;
+function fixedTokens(posts, cfg) {
+  const df = new Map();
+  posts.forEach((p) => { const s = new Set(); for (const l of lines(p)) for (const t of l.match(TOK) || []) if (/^\p{L}/u.test(t)) s.add(t.toLowerCase()); for (const t of s) df.set(t, (df.get(t) || 0) + 1); });
+  const need = Math.max(cfg.chrome.minPosts, Math.ceil(cfg.template.fixedShare * posts.length));
+  return new Set([...df].filter(([, c]) => c >= need).map(([t]) => t));
+}
+export function templateKey(line, fixed, cfg = CFG) {
+  let words = 0, nfixed = 0;
+  const sig = (line.match(TOK) || []).map((t) => {
+    if (/^\p{N}/u.test(t)) return 'N';
+    if (!/^\p{L}/u.test(t)) return t;
+    words++;
+    if (fixed.has(t.toLowerCase())) { nfixed++; return t.toLowerCase(); }
+    return /^\p{Lu}/u.test(t) ? 'W' : 'w';
+  }).join(' ');
+  return words >= cfg.template.minWords && nfixed >= cfg.template.fixedMin ? '~' + sig : null;
+}
+// declared width of a picture from its URL (query w / width, /resize/400/, -300x200, /300x200/); null when the URL says nothing
+export function declaredWidth(u) {
+  let x;
+  try { x = new URL(u); } catch { return null; }
+  for (const k of ['w', 'width', 'imwidth', 's', 'size']) { const v = x.searchParams.get(k); if (v && /^\d{1,4}$/.test(v)) return +v; }
+  const m = x.pathname.match(/\/resize\/(\d{2,4})(?:\/|$)/) || x.pathname.match(/(?<![\d+x])(\d{2,4})x\d{2,4}(?![\d+x])/) || x.pathname.match(/[/_-]w(\d{2,4})(?:[/_.-]|$)/);
+  return m ? +m[1] : null;
+}
+const titleNorm = (p) => norm(lines(p)[0] || '').slice(0, 60);
+// does another candidate show the same post (same title / its title inside this post's text) with a link that is not a discussion / user page?
+function betterLink(p, ctx) {
+  const t = titleNorm(p), body = norm(p.text);
+  return (ctx.others || []).some((o) => {
+    if (!o.link || normUrl(o.link) === normUrl(p.link)) return false;
+    const ot = titleNorm(o);
+    if (!ot || ot.length < 12 || !(ot === t || body.includes(ot))) return false;
+    let path = ''; try { path = new URL(o.link).pathname; } catch { return false; }
+    return !ctx.discussion.has(linkTemplate(o.link)) && !USER_PATH.test(path);
+  });
+}
+
 export function selfCheck(posts, ctx = {}, cfg = CFG) {
   const n = posts.length;
   const facts = { n };
@@ -35,11 +85,14 @@ export function selfCheck(posts, ctx = {}, cfg = CFG) {
   const F = out.fields;
 
   // ---- chrome: a digit-masked text unit repeated in >= 60% of the posts is page furniture
+  // round 2 (fix.template): a line is also keyed by its token-class signature, so "1 point by X 1 minute ago | past | discuss" repeats
+  const fixed = cfg.fix.template ? fixedTokens(posts, cfg) : new Set();
+  const keysOfLine = (l) => (cfg.fix.template ? [mask(l), templateKey(l, fixed, cfg)].filter(Boolean) : [mask(l)]);
   const unitPosts = new Map();
-  posts.forEach((p) => { for (const u of new Set(lines(p).map(mask))) unitPosts.set(u, (unitPosts.get(u) || 0) + 1); });
+  posts.forEach((p) => { for (const u of new Set(lines(p).flatMap(keysOfLine))) unitPosts.set(u, (unitPosts.get(u) || 0) + 1); });
   const need = Math.max(cfg.chrome.minPosts, Math.ceil(cfg.chrome.share * n));
   const chromeUnits = new Set([...unitPosts].filter(([, c]) => c >= need && n >= cfg.chrome.minPosts).map(([u]) => u));
-  const leak = posts.map((p) => lines(p).some((l) => chromeUnits.has(mask(l))));
+  const leak = posts.map((p) => lines(p).some((l) => keysOfLine(l).some((k) => chromeUnits.has(k))));
   const leakShare = leak.filter(Boolean).length / n;
   facts.leakShare = leakShare;
   facts.cleanShare = posts.filter((p, i) => p.text.trim() && !leak[i]).length / n;
@@ -50,15 +103,22 @@ export function selfCheck(posts, ctx = {}, cfg = CFG) {
   const hasTitle = titles.filter((t) => t.length >= cfg.title.min && t.length <= cfg.title.max);
   facts.titleShare = hasTitle.length / n;
   facts.titleDistinct = hasTitle.length ? new Set(hasTitle.map(norm)).size / hasTitle.length : 0;
-  F.title = facts.titleShare * facts.titleDistinct;
+  facts.titleTemplate = cfg.fix.template ? titles.filter((t) => { const k = t && templateKey(t, fixed, cfg); return k && chromeUnits.has(k); }).length / n : 0;   // a title that is a templated line
+  F.title = facts.titleShare * facts.titleDistinct * (1 - facts.titleTemplate);
 
   // ---- link: an own, absolute, https link that no other post shares and that is not a section / profile page
   const linkCount = new Map();
   posts.forEach((p) => { if (p.link) linkCount.set(normUrl(p.link), (linkCount.get(normUrl(p.link)) || 0) + 1); });
   const sharedAt = Math.max(cfg.link.sharedMin, Math.ceil(cfg.link.shared * n));
-  const own = posts.map((p) => !!p.link && /^https:\/\//.test(p.link) && p.link_kind !== 'author' && (linkCount.get(normUrl(p.link)) || 0) < sharedAt && !sectionShaped(p.link));
+  // round 2 (fix.link): own link unique per post; a link to the site's discussion / user page template, while another candidate shows the same post with another link, is not own
+  const discussionLink = (p) => { let path = ''; try { path = new URL(p.link).pathname; } catch { return false; } return (ctx.discussion && ctx.discussion.has(linkTemplate(p.link)) || USER_PATH.test(path)) && betterLink(p, ctx); };
+  // ADJUSTED (fix.offsite): a section / profile page belongs to the site; an off-site link (a root or /blog/x of another host) is never one
+  const siteHost = String((ctx.meta && ctx.meta.host) || '').replace(/^www\./, '').toLowerCase();
+  const onSiteSection = (h) => sectionShaped(h) && !(cfg.fix.offsite && siteHost && (() => { try { return new URL(h).hostname.replace(/^www\./, '').toLowerCase() !== siteHost; } catch { return false; } })());
+  const own = posts.map((p) => !!p.link && /^https:\/\//.test(p.link) && p.link_kind !== 'author' && (linkCount.get(normUrl(p.link)) || 0) < (cfg.fix.link ? 2 : sharedAt) && !onSiteSection(p.link) && !(cfg.fix.link && discussionLink(p)));
   facts.ownLink = own.filter(Boolean).length / n;
-  facts.sectionLinks = posts.filter((p) => p.link && sectionShaped(p.link)).length;
+  facts.discussionLinks = cfg.fix.link ? posts.filter((p) => p.link && discussionLink(p)).length : 0;
+  facts.sectionLinks = posts.filter((p) => p.link && onSiteSection(p.link)).length;
   facts.sharedLinks = posts.filter((p) => p.link && (linkCount.get(normUrl(p.link)) || 0) >= sharedAt).length;
   F.link = facts.ownLink;
 
@@ -70,14 +130,21 @@ export function selfCheck(posts, ctx = {}, cfg = CFG) {
   const mSharedAt = Math.max(cfg.media.sharedMin, Math.ceil(cfg.media.shared * n));
   const withMedia = posts.filter((p) => picsOf(p).length);
   const big = ctx.bigKeys || null;
-  const realPost = (p) => { const u = picsOf(p); return u.length > 0 && u.some((x) => !/^data:/i.test(x) && !PH.test(x) && (!big || big.has(imageKey(x))) && keyCount.get(imageKey(x)) < mSharedAt); };
+  const JUNK = /\/(?:null|undefined)(?:[/?#]|$)/;   // ADJUSTED: a URL that ends in /null or /undefined is a script bug, not a picture
+  const TINY = new RegExp(cfg.mediaDeclared.tinyWords, 'i');
+  // round 2 (fix.media): judged by what the URL declares (width, icon-like name, placeholder), never by the size rendered while it loads
+  const content = (x) => !/^data:/i.test(x) && !PH.test(x) && !(cfg.fix.junk && JUNK.test(x)) && !TINY.test(x) && !((declaredWidth(x) ?? Infinity) < cfg.mediaDeclared.minPx);
+  const realPost = cfg.fix.media
+    ? (p) => picsOf(p).some((x) => content(x) && keyCount.get(imageKey(x)) < mSharedAt)
+    : (p) => { const u = picsOf(p); return u.length > 0 && u.some((x) => !/^data:/i.test(x) && !PH.test(x) && (!big || big.has(imageKey(x))) && keyCount.get(imageKey(x)) < mSharedAt); };
   const dupPost = (p) => { const u = picsOf(p); return u.length > new Set(u.map(imageKey)).size; };
   facts.withMedia = withMedia.length; facts.realMedia = withMedia.filter(realPost).length; facts.dupMedia = withMedia.filter(dupPost).length;
   facts.mediaReal = withMedia.length ? facts.realMedia / withMedia.length : null;
   if (withMedia.length) {
-    let s = facts.mediaReal * (1 - facts.dupMedia / withMedia.length);
-    if (ctx.mediaExpected) s *= Math.min(1, facts.realMedia / ctx.mediaExpected);   // the page shows pictures in this many items
-    F.media = s;
+    const dup = 1 - facts.dupMedia / withMedia.length;
+    let sc = facts.mediaReal * dup;
+    if (ctx.mediaExpected) sc *= Math.min(1, facts.realMedia / ctx.mediaExpected);   // the page shows pictures in this many items
+    F.media = sc;
   } else if (ctx.mediaExpected) F.media = 0;   // the page shows pictures, the candidate has none
   else F.media = null;
 

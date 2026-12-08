@@ -9,7 +9,8 @@ import { spearman, ranks } from './stats.mjs';
 import { CFG } from './config.mjs';
 
 const W = (i) => 'abcdefghijklmnopqrstuvwxyz'[(i - 1) % 26].repeat(3) + 'qrst'[i % 4] + 'zyxwvu'[i % 6];   // letters only: digits are masked
-const post = (i, o = {}) => ({ author: null, text: `Headline ${W(i)} about ${W(i + 3)}\nbody ${W(i)} some real text about subject ${W(i + 5)}`, images: [], videos: [], link: `https://site.test/post/${i}-slug-${W(i)}`, link_kind: 'post', time: null, time_text: null, ...o });
+const TXT = (i) => `${W(i)} ${W(i + 3)} ${W(i + 7)}\n${W(i)} ${W(i + 5)} ${W(i + 9)} ${W(i + 11)} ${W(i + 13)} ${W(i + 17)}`;   // no shared words: not a template
+const post = (i, o = {}) => ({ author: null, text: TXT(i), images: [], videos: [], link: `https://site.test/post/${i}-slug-${W(i)}`, link_kind: 'post', time: null, time_text: null, ...o });
 const many = (n, f = (i) => ({})) => Array.from({ length: n }, (_, i) => post(i + 1, f(i + 1)));
 
 test('chrome: a digit-masked line in >= 60% of posts is page furniture', () => {
@@ -88,7 +89,7 @@ const input = (cands, extra = {}) => ({
 test('field pick: each field from the candidate with the best page-level score, aligned by link', () => {
   const good = many(10, (i) => ({ author: `Person ${String.fromCharCode(64 + i)}` }));
   const cat = many(10, (i) => ({ author: 'Section', link: `https://site.test/post/${i}-slug-${W(i)}` }));
-  const noAuthorBadLink = many(10, (i) => ({ link: 'https://site.test/news/', text: `Headline ${W(i)} about ${W(i + 3)}\nbody ${W(i)} some real text about subject ${W(i + 5)}` }));
+  const noAuthorBadLink = many(10, (i) => ({ link: 'https://site.test/news/', text: TXT(i) }));
   const s = scoreAll(input({ Dcur: good, Dcmp: cat, Tcur: noAuthorBadLink }));
   const fp = fieldPick(s);
   assert.equal(fp.source.author, 'Dcur');
@@ -163,4 +164,82 @@ test('stats: spearman', () => {
   assert.equal(spearman([1, 2, 3, 4], [4, 3, 2, 1]), -1);
   assert.equal(spearman([1, 2], [1, 2]), null);
   assert.equal(spearman([1, 1, 1], [1, 2, 3]), null);
+});
+
+// ---- round 2 judge fixes
+const cfgWith = (fix) => ({ ...CFG, fix: { ...CFG.fix, ...fix } });
+
+test('template line: a "title" with the same token-class signature in most posts is chrome and no clean title', () => {
+  const NAMES = ['alice', 'bobby', 'carol', 'dmitri', 'erika', 'franz', 'gwen', 'hiro', 'ines', 'jonas'];
+  const posts = many(10, (i) => ({ text: `${i} points by ${NAMES[i - 1]} ${i + 2} minutes ago | past | discuss\n${W(i)} ${W(i + 5)} ${W(i + 9)} ${W(i + 11)} ${W(i + 13)}` }));
+  const on = selfCheck(posts, {}, cfgWith({ template: 1 })), off = selfCheck(posts, {}, cfgWith({ template: 0 }));
+  assert.equal(off.facts.leakShare, 0, 'digits masked only: the varying names hide the template');
+  assert.equal(on.facts.leakShare, 1);
+  assert.equal(on.facts.titleTemplate, 1);
+  assert.equal(on.fields.title, 0);
+  assert.equal(on.fields.chrome, 0);
+  const clean = selfCheck(many(10), {}, cfgWith({ template: 1 }));
+  assert.equal(clean.facts.leakShare, 0);
+  assert.equal(clean.facts.titleTemplate, 0);
+});
+
+test('media: judged by declared size and URL shape, not by the size rendered while loading', () => {
+  const lazy = many(10, (i) => ({ images: [`https://cdn.test/img/photo-${W(i)}${W(i + 1)}.jpg?w=800`] }));
+  const empty = new Set();   // nothing was rendered big: the old rule called every picture small
+  assert.equal(selfCheck(lazy, { bigKeys: empty }, cfgWith({ media: 0 })).facts.realMedia, 0);
+  assert.equal(selfCheck(lazy, { bigKeys: empty }, cfgWith({ media: 1 })).facts.realMedia, 10);
+  const tiny = many(5, (i) => ({ images: [`https://cdn.test/a/pic-${W(i)}${W(i + 1)}.jpg?w=48`] }));
+  assert.equal(selfCheck(tiny, {}, cfgWith({ media: 1 })).facts.realMedia, 0, 'declared 48 px');
+  const data = many(5, (i) => ({ images: [`data:image/gif;base64,R0lGOD${i}`] }));
+  assert.equal(selfCheck(data, {}, cfgWith({ media: 1 })).facts.realMedia, 0);
+  assert.equal(selfCheck(many(5, (i) => ({ images: [`https://cdn.test/avatar/u${W(i)}${W(i + 1)}.jpg`] })), {}, cfgWith({ media: 1 })).facts.realMedia, 0, 'icon-like name');
+  assert.equal(selfCheck(many(5, (i) => ({ images: [`https://cdn.test/x/${i}/null`] })), {}, cfgWith({ junk: 1 })).facts.realMedia, 0, 'script bug URL');
+  // posts that show media on the page: fewer pictures than the page shows is a coverage loss, not a bonus
+  const few = many(10, (i) => ({ images: i <= 2 ? [`https://cdn.test/img/photo-${W(i)}${W(i + 1)}.jpg?w=800`] : [] }));
+  assert.ok(selfCheck(few, { mediaExpected: 10 }, cfgWith({ media: 1 })).fields.media <= 0.2 + 1e-9);
+});
+
+test('count: the controls count is a reference only; the candidate that came from it is not compared with it', () => {
+  const inp = input({ Dcur: many(20), Ccmp: many(20) });
+  inp.cinfo = { n: 20 };
+  const on = scoreAll(inp, {}, cfgWith({ count: 1, noCcmp: 0 }));
+  assert.equal(on.find((s) => s.id === 'Ccmp').check.fields.count, null);
+  assert.equal(on.find((s) => s.id === 'Dcur').check.fields.count, 1);
+  const off = scoreAll(inp, {}, cfgWith({ count: 0, noCcmp: 0 }));
+  assert.equal(off.find((s) => s.id === 'Ccmp').check.fields.count, null, 'no reference at all in this input');
+  inp.parts.C.conf.c = 20;
+  assert.equal(scoreAll(inp, {}, cfgWith({ count: 0, noCcmp: 0 })).find((s) => s.id === 'Ccmp').check.fields.count, 1, 'round 1: compared with its own count');
+});
+
+test('Ccmp is not a candidate any more (the switch can bring it back)', () => {
+  const inp = input({ Dcur: many(10), Ccmp: many(10) });
+  assert.deepEqual(scoreAll(inp, {}, cfgWith({ noCcmp: 1 })).map((s) => s.id), ['Dcur']);
+  assert.deepEqual(scoreAll(inp, {}, cfgWith({ noCcmp: 0 })).map((s) => s.id), ['Dcur', 'Ccmp']);
+});
+
+test('link: unique per post; a discussion page is not own when another candidate shows the same post with another link; off-site roots are not sections', () => {
+  const dup = many(10, (i) => ({ link: i <= 2 ? 'https://site.test/post/same-one-here' : `https://site.test/post/${i}-slug-${W(i)}` }));
+  assert.equal(selfCheck(dup, {}, cfgWith({ link: 1 })).facts.ownLink, 0.8);
+  assert.equal(selfCheck(dup, {}, cfgWith({ link: 0 })).facts.ownLink, 1, 'round 1 tolerated a link on 2 of 10 posts');
+  const article = many(10, (i) => ({ link: `https://other${i}.example/a/${W(i)}-story-page`, discussion: `https://news.test/item?id=${1000 + i}` }));
+  const thread = article.map((p) => ({ ...p, link: p.discussion, discussion: null }));
+  const inp = input({ Dcur: article, Dcmp: thread });
+  const sc = scoreAll(inp, {}, cfgWith({ link: 1, noCcmp: 1 }));
+  assert.equal(sc.find((s) => s.id === 'Dcur').check.facts.ownLink, 1);
+  assert.equal(sc.find((s) => s.id === 'Dcmp').check.facts.discussionLinks, 10);
+  assert.equal(sc.find((s) => s.id === 'Dcmp').check.fields.link, 0);
+  const only = scoreAll(inp, {}, cfgWith({ link: 1 }), ['Dcmp']);
+  assert.equal(only[0].check.facts.discussionLinks, 0, 'a lone stored candidate has no alternative to compare with');
+  const roots = many(10, (i) => ({ link: `https://shop${W(i)}.example/` }));
+  const meta = { meta: { host: 'news.test' } };
+  assert.equal(selfCheck(roots, meta, cfgWith({ offsite: 0 })).fields.link, 0);
+  assert.equal(selfCheck(roots, meta, cfgWith({ offsite: 1 })).fields.link, 1);
+  assert.equal(selfCheck(many(10, (i) => ({ link: `https://news.test/${i % 2 ? 'a' : 'b'}${'cdefghijkl'[i]}` })), meta, cfgWith({ offsite: 1 })).fields.link, 0, 'on-site profile-shaped links stay sections');
+});
+
+test('whole pick: an answer under the minimum posts ranks below one with enough', () => {
+  const s = scoreAll(input({ Dcur: many(1), Dcmp: many(10, () => ({ link: 'https://site.test/news/' })) }), {}, cfgWith({ smallLast: 1 }));
+  s.find((x) => x.id === 'Dcur').check.total = 0.99; s.find((x) => x.id === 'Dcmp').check.total = 0.5;
+  assert.equal(wholePick(s, cfgWith({ smallLast: 1 })).id, 'Dcmp');
+  assert.equal(wholePick(s, cfgWith({ smallLast: 0 })).id, 'Dcur');
 });
