@@ -2,9 +2,13 @@
 // video stills, time, link, author and the block's position. Runs INSIDE the page (stringified into IN_PAGE),
 // so readFields() must not use anything outside itself: no imports, no module-level names.
 //
-//   reqs: [{ ref, skip }]   skip = ref of a header element whose anchors must not be taken as author/link.
-//   -> [{ ref, missing } | { ref, images, posters, time, link, authorHref, author, x, y, w, h, dbg }]
-export function readFields(reqs) {
+//   reqs: [{ ref, skip } | { els, facts }]
+//     ref   = data-bb-ref of a tree-finder block; skip = ref of a header element whose anchors must not be taken as author/link.
+//     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
+//             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
+//   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
+//   -> [{ ref, missing } | { ref, images, posters, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
+export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
   // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
   const SITE_HINTS = { urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
@@ -17,7 +21,9 @@ export function readFields(reqs) {
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
     return f(document);
   };
-  const abs = (u) => { try { return new URL(u, location.href).href; } catch { return null; } };
+  const base = opts.base || location.href;
+  const origin = (() => { try { return new URL(base).origin; } catch { return location.origin; } })();
+  const abs = (u) => { try { return new URL(u, base).href; } catch { return null; } };
 
   // ---- pictures ----
   const bestSrcset = (s) => {
@@ -82,7 +88,7 @@ export function readFields(reqs) {
     for (const e of [el, ...el.querySelectorAll('[permalink],[content-href]')]) { const v = e.getAttribute('permalink') || e.getAttribute('content-href'); if (v) return abs(v); }
     const a = anchors.find((a) => POSTISH.test(a.getAttribute('href'))); if (a) return abs(a.getAttribute('href'));
     // no anchor: the post id may sit in an attribute value (data-urn, data-id, JSON-ish blobs) on the block, its descendants or 4 ancestors
-    for (const e of idScope) for (const at of e.getAttributeNames()) for (const u of urnsIn(e.getAttribute(at))) { const l = urnToLink(u, location.origin); if (l) return l; }
+    for (const e of idScope) for (const at of e.getAttributeNames()) for (const u of urnsIn(e.getAttribute(at))) { const l = urnToLink(u, origin); if (l) return l; }
     return null;
   };
 
@@ -91,8 +97,15 @@ export function readFields(reqs) {
     let author = el.getAttribute('author') || (el.querySelector('[author]') || { getAttribute() { return null; } }).getAttribute('author') || null;
     if (!author) { const a = el.querySelector('[rel~=author],[itemprop=author]'); if (a) author = (a.textContent || '').trim(); }
     if (!author) {
-      const a = anchors.find((a) => { const t = (a.textContent || '').trim(); return t && t.length < 60 && a.href !== link && !/^#/.test(t) && !/^(\d|View |Open |Hide |Skip )/.test(t); });
-      if (a) author = (a.getAttribute('aria-label') || a.textContent || '').trim().replace(/\s+/g, ' ');
+      const a = anchors.find((a) => { const t = (a.textContent || '').trim(); return t && t.length < 60 && abs(a.getAttribute("href")) !== link && !/^#/.test(t) && !/^(\d|View |Open |Hide |Skip )/.test(t); });
+      const JUNK = /^(?:Please reload|Sponsor\b|View profile\b|Follow\b|Sign in|Log in)/i;   // a button or label took the first link
+      const nameOf = (x) => { const l = (x.getAttribute('aria-label') || '').trim(), t = (x.textContent || '').trim().replace(/\s+/g, ' '); return l && !JUNK.test(l) ? l.replace(/\s+/g, ' ') : t; };
+      if (a) author = nameOf(a);
+      // still a label: the profile link after it carries the name (never a repo / item title: only profile-shaped paths)
+      if (author && JUNK.test(author)) {
+        const u = anchors.find((x) => /\/(?:profile|in|company|school|user|users|u|channel)\/[^/]+|\/@[^/]+/i.test(x.getAttribute('href')) && nameOf(x) && nameOf(x).length < 60 && !JUNK.test(nameOf(x)));
+        author = u ? nameOf(u) : null;
+      }
     }
     const aa = anchors.find((a) => /\/(in|company|school|user|u|channel)\/[^/]+/i.test(a.getAttribute('href')) || (author && (a.textContent || '').replace(/\s+/g, ' ').trim().startsWith(author)));
     return { author, authorHref: aa ? abs(aa.getAttribute('href')) : null };
@@ -111,9 +124,58 @@ export function readFields(reqs) {
     return { hrefs, urns: [...urns].slice(0, 5), idAttrs, menuButtons: [...new Set(menus)].slice(0, 5) };
   };
 
+  // several sibling rows read as one block: the few element calls this reader makes, over all rows
+  const group = (els) => {
+    if (els.length === 1) return els[0];
+    const all = (sel) => els.flatMap((e) => (e.matches(sel) ? [e] : []).concat([...e.querySelectorAll(sel)]));
+    return {
+      querySelectorAll: all, querySelector: (sel) => all(sel)[0] || null,
+      getAttribute: (a) => els[0].getAttribute(a), getAttributeNames: () => els[0].getAttributeNames(),
+      parentElement: els[0].parentElement,
+      getBoundingClientRect: () => {
+        const rs = els.map((e) => e.getBoundingClientRect()).filter((r) => r.width || r.height);
+        if (!rs.length) return els[0].getBoundingClientRect();
+        const l = Math.min(...rs.map((r) => r.left)), t = Math.min(...rs.map((r) => r.top));
+        return { left: l, top: t, width: Math.max(...rs.map((r) => r.right)) - l, height: Math.max(...rs.map((r) => r.bottom)) - t };
+      },
+    };
+  };
+
+  // ---- raw facts of a DOM-shape item: every link, visible text piece (with the block it sits in), date-ish attribute ----
+  const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const readFacts = (els) => {
+    const blockId = new Map();
+    const blockOf = (n) => {
+      let p = n.parentElement;
+      while (p && /^inline/.test(getComputedStyle(p).display)) p = p.parentElement;
+      if (!blockId.has(p)) blockId.set(p, blockId.size);
+      return blockId.get(p);
+    };
+    const anchors = [], segs = [], dates = [];
+    for (const el of els) {
+      for (const a of [...(el.matches('a[href]') ? [el] : []), ...el.querySelectorAll('a[href]')]) {
+        const href = abs(a.getAttribute('href'));
+        if (!href || /^(javascript:|#)/i.test(a.getAttribute('href')) || /^https?:\/\/[^/]+\/?#/.test(href)) continue;
+        anchors.push({ href, text: squash(a.textContent), heading: !!a.closest('h1,h2,h3,h4,[role=heading]'), title: a.getAttribute('title') || '', cls: String(a.className || '') });
+      }
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const t = squash(n.nodeValue), p = n.parentElement;
+        if (!t || !p || p.closest('script,style,noscript,template,button,svg,summary,details:not([open])') || !p.checkVisibility()) continue;
+        segs.push({ t, b: blockOf(n) });
+      }
+      for (const e of [...(el.matches('time,[title],[datetime]') ? [el] : []), ...el.querySelectorAll('time,[title],[datetime]')]) {
+        const d = { datetime: e.getAttribute('datetime') || '', title: e.getAttribute('title') || '', text: squash(e.textContent).slice(0, 40) };
+        if (d.datetime || d.title || d.text) dates.push(d);
+      }
+    }
+    return { anchors, segs, dates: dates.slice(0, 30) };
+  };
+
   const out = [];
-  for (const { ref, skip } of reqs) {
-    const el = deepQ('[data-bb-ref="' + ref + '"]');
+  for (const req of reqs) {
+    const { ref, skip } = req;
+    const el = req.els ? group(req.els) : deepQ('[data-bb-ref="' + ref + '"]');
     if (!el) { out.push({ ref, missing: true }); continue; }
     const hdr = skip ? deepQ('[data-bb-ref="' + skip + '"]') : null;
     const timeEl = el.querySelector('time[datetime]');
@@ -131,12 +193,14 @@ export function readFields(reqs) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
-    out.push({ ref, images: readImages(el), posters: readPosters(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg });
+    const res = { ref, images: readImages(el), posters: readPosters(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    if (req.facts) res.facts = readFacts(req.els || [el]);
+    out.push(res);
   }
   return out;
 }
 
 export const urnToLink = (urn, origin) => readFields('helpers').urnToLink(urn, origin);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
-// Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ')'
+// Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ',' + JSON.stringify({ base }) + ')'
 export const IN_PAGE = `(${readFields.toString()})`;
