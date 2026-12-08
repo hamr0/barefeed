@@ -7,3 +7,4 @@ ext/vendor/
 poc/dom/out/
 poc/protocol/out/
 poc/combined/out/
+ext/test/out-heldout/
