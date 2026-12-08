@@ -114,7 +114,7 @@ export const jacc = (a, b) => { const A = toks(a), B = toks(b); if (!A.size || !
 
 // raw feed items: parseFeed output plus whether the item itself names an author (parseFeed falls back to the feed title) and
 // its own title (post.text starts with it)
-function feedItems(xml) {
+export function feedItems(xml) {
   const items = parseFeed(xml, 'feed');
   const t = xml.trimStart();
   let rawBlocks = [];
