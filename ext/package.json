@@ -1,0 +1,12 @@
+{
+  "name": "barefeed-ext",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "regress": "node test/regress.mjs",
+    "baseline": "node test/baseline.mjs"
+  }
+}
