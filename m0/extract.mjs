@@ -264,9 +264,9 @@ export function clickMenuTextInPage(patternSource) {
   const hit = (root) => {
     for (const e of root.querySelectorAll('*')) {
       const tag = e.tagName.toLowerCase(), role = e.getAttribute('role');
-      if (['menuitem', 'menuitemradio', 'option'].includes(role) || ['li', 'a', 'button'].includes(tag) || tag.startsWith('faceplate-')) {
+      if (['menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'radio'].includes(role) || ['li', 'a', 'button', 'label'].includes(tag) || tag.startsWith('faceplate-') || e.hasAttribute('tabindex')) {
         const t = (e.textContent || '').replace(/\s+/g, ' ').trim();
-        if (t && t.length <= 20 && re.test(t) && e.getBoundingClientRect().width > 0) { e.click(); return t; }
+        if (t && t.length <= 30 && re.test(t) && e.getBoundingClientRect().width > 0) { e.click(); return t; }
       }
       if (e.shadowRoot) { const x = hit(e.shadowRoot); if (x) return x; }
     }
@@ -502,7 +502,7 @@ export function finalize(all, session = null) {
     if (i.notFollowed) { dropped_notfollowed.push({ author: i.author, text }); continue; }
     const { ad, _fallbackText, contextOnly, heading, context, notFollowed, ...rest } = i;
     const item = { ...rest, text: rest.text || _fallbackText };
-    if (item.link) delete item.dbg;   // diagnosis only matters when the link is missing
+    if (item.link_kind === 'post') delete item.dbg;   // diagnosis only matters when there is no post link
     const key = item.link_kind === 'post' ? item.link : item.author + '|' + item.text.slice(0, 80);
     if (keys.has(key)) continue;
     keys.add(key);

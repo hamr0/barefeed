@@ -39,3 +39,12 @@ Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-2
   - X (Following, Recent): 8/8 in order (reposts carry the original's time), 1 "Ad" dropped, 0 leaked, author/text/link 8/8, time relative only. Pass with that caveat.
   - LinkedIn (Most recent first): 7/7 in order, 0 ads, author/text/time 7/7, post links 0/7 (author profile links only). Fails on links.
 - Verdict: go. Open: LinkedIn post links, X repost time and header, larger samples (more screens), in-feed "Search jobs" promo on LinkedIn's algorithmic view.
+
+## 2026-12-08: Reddit private RSS, render comparison, "only posts" filter
+
+Source: m0 extension runs 08:12–08:30, curl test, user's RSS reader, scratchpad render script (not in repo).
+
+- Reddit's private front-page RSS (listed on reddit.com/prefs/feeds) returns an Atom "Not Found" (HTTP 404) for both `/.rss` and `/new/.rss`; `.json` returns 403. The user's RSS reader (Newswire) could not add it either. Treat it as switched off: Reddit stays on the extractor.
+- Render comparison on one saved Reddit page (3.8 MB HTML): whole page → Turndown = 159 KB / 5,453 words, mostly controls (menus, vote and share buttons, icons); Readability → Turndown = 243 words, one post picked as "the article"; extractor → Markdown = 12 KB / 1,385 words, 28 posts, no UI text. Decision: Markdown of the extracted posts is the clean fallback output when there is no RSS.
+- Product rule (user decision): only original posts by sources the user follows. Drop social-context items (likes, comments, Followed by, reposts) and posts whose author shows a Follow/Join button. Engagement is a click on the link. Reddit Following/New had none to drop; LinkedIn Most recent had 3 of 7 network-activity posts.
+- LinkedIn's view menu choice is "Most recent first"; the text fallback must allow the trailing "first". LinkedIn resets to Most relevant between sessions.

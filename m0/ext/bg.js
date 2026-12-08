@@ -57,7 +57,7 @@ async function runOnTab(tab, ctx) {
     let all = [], anchorRef = null;
     // after opening a menu: poll snapshots (items render late), then fall back to a deep in-page text search.
     // -> { ref, text, via, seen } ; via is 'snapshot' | 'text-search' | null; seen = menu names of the last snapshot
-    const CHOICE_TEXT = '^(most recent|recent|newest|latest|nieuwste|meest recent|new|nieuw)$';
+    const CHOICE_TEXT = '^(most recent|recent|newest|latest|nieuwste|meest recent|new|nieuw)( first| eerst)?$';
     const pickChoice = async (name) => {
       let seen = [];
       for (let i = 0; i < 4; i++) {
@@ -137,6 +137,14 @@ async function runOnTab(tab, ctx) {
         if (v) facts.view = { label: v.label, algorithmic: v.algorithmic, via: v.via };
       }
       await step(`screen${s}:save-tree`, save(`${dir}/tree-screen${s}.txt`, new Blob([tree], { type: 'text/plain' })));
+      if (s === 0) {
+        // raw page HTML (open shadow roots inlined as <template shadowrootmode>), for comparing renders (Readability, Turndown) offline
+        const html = await step('screen0:page-html', exec(tab.id, { func: () => {
+          const roots = []; const walk = (r) => { for (const e of r.querySelectorAll('*')) if (e.shadowRoot) { roots.push(e.shadowRoot); walk(e.shadowRoot); } }; walk(document);
+          return '<!DOCTYPE html>\n' + (document.documentElement.getHTML ? document.documentElement.getHTML({ serializableShadowRoots: true, shadowRoots: roots }) : document.documentElement.outerHTML);
+        } }));
+        if (typeof html === 'string') await step('screen0:save-html', save(`${dir}/page.html`, new Blob([html], { type: 'text/html' })));
+      }
       const r = await step(`screen${s}:extract`, extractScreen(tree, fetchMeta, site, s, session));
       if (r.anchorRef) anchorRef = r.anchorRef;
       perScreen.push({ screen: s, blocks_in_tree: r.blockCount, new_blocks: r.items.length });
