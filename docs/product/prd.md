@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 5, 2026-12-08. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done (DOM-shape finder, open protocols, combined four routes; findings 2026-12-08); layout reference accepted. Module 1 next.
+Status: round 6, 2026-12-08. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done (DOM-shape finder, open protocols, combined four routes; findings 2026-12-08); layout reference accepted. Round 6 adds the automatic, self-checking flow, the quality floor, the per-site lookup table and the two views (page reader, daily paper), after the breakage survey and the comparison reader (findings 2026-12-08, last section). The judge is not calibrated yet; calibration comes before the flow is trusted. Module 1 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -33,11 +33,40 @@ For each source barefeed tries the routes in this order and uses the first that 
 - **One post shape and one Markdown writer** for all four routes. The model is `docs/wiki/layout.md`; the golden output is the private reference folder `ext/test/fixtures/reference/2026-12-08/`.
 - **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages.**
 
+### Automatic, self-checking flow (signed off 2026-12-08, round 6)
+
+One hard-coded reader does not hold: the breakage survey on 21 sites found failures of every kind (findings, last section). Instead the extension builds several readings of a page and picks the best, without an answer key.
+
+1. **Candidates** = finders (tree, DOM shape, repeated controls) x readers (current field reader, comparison reader that decides roles by comparing all posts of a page).
+2. **Self-check score** per candidate, no answer key: chrome text repeated across posts; titles present and distinct; own link unique per post; real media; author looks like a person and varies; post count against the repeated-controls count (an independent reference); post size spread. The site's own feed is an optional runtime check when the page advertises one.
+3. **Field-by-field pick:** text, link, media and author may each come from a different candidate.
+4. **Gate** on the quality floor (below).
+5. **Fallback**, in order: the site's feed; Readability for single articles; an honest "can't read this page cleanly" with the stats. Recorded failures (per-site history) are part of the decision.
+
+**Field priority:** text + pictures/video + link first. Author only when the page shows it. Time is not a focus now (shown content is assumed recent).
+
+**Quality floor** (a page is published only if all hold):
+
+| Measure | Floor |
+|---|---|
+| Text or title present, no chrome | ≥ 90% of posts; chrome in ≤ 5% |
+| Real pictures/video | ≥ 90% of the posts that show media |
+| Own absolute link | ≥ 90% of posts |
+| Post count | within ±20% of the repeated-controls count, when controls exist |
+| Recall against the site's feed | ≥ 70%, when it has one |
+| Author | only when shown; never a category or label |
+
+**Per-site lookup table.** Key = domain + path pattern. Value = winning method, its scores, failure history. The next visit uses it directly (no search: first visit slower, later ones fast) and still measures. If the score drops below the floor the preference is released, the full selection reruns, and the winner becomes the new default. Real storage is M2.
+
+**Calibration first.** The judge must be shown to pick what the feed truth says is best before the flow is trusted. Then one run on the 11 sealed sites. Status: not calibrated yet (findings).
+
+**Two views of the same posts.** (1) The page reader (M1): click on any page. (2) The daily paper (M2 to M4): a ledger, one edition per day, dated by capture (not the posts' own times), holding only posts new since the last edition. Built at a fixed daily time, plus a "build today's edition now" button. A source that fails that day is shown with its stats, never skipped silently. Each source is refreshed once a day with its stored method. Editions are kept by date (30-day prune). Later: a dated journal to flip back 7 days; newspaper layout (front page, sections, flip pages) over the stored posts.
+
 ## Decisions (signed off 2026-12-08)
 
 - Firefox only. Manifest V3 extension.
 - Generic extractor first, no per-site code. Small per-site hints only where module 0 measures a failure.
-- How new posts arrive: try both and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab on a slow timer (30–60 min) and reads it there. Keep whichever works, or both.
+- How new posts arrive: try both and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. Keep whichever works, or both. Round 6: the refresh runs once a day per source with its stored method (not every 30–60 min), see the daily paper.
 - Standard feeds are parsed with the browser's own XML and JSON parsers. No feed library unless that takes more than 100 lines.
 - Reader UI: plain HTML and CSS, no UI library.
 - Storage: IndexedDB. No SQLite (it would need a ~1 MB WebAssembly dependency).
@@ -112,8 +141,8 @@ Click the extension on any page and it redraws the page cleanly in a full-screen
 
 Plan, in order (signed off 2026-12-08):
 1. **Rewrite the extractor cleanly**, not copy the M0 POC. One small module built on barebrowse's page-side tree code (`ax-snapshot`, `prune`), with the M0 rules: layered feed finder (site labels → growing container → same column), ad / activity / repost / not-followed filters, Markdown-style output. Designed to learn the feed container once and read only new posts (M2 needs this), not to re-read the whole page per screen.
-2. **Bring the four routes into `ext/lib` cleanly**, not copied from `poc/`. Move the DOM-shape finder, its field reading and the route rule out of `poc/dom` and `poc/combined` into the extractor. Route detection for routes 1 and 2 (feed links in the page, Bluesky handle, Mastodon instance) replaces the hand-made per-site table. Generic fixes still to make (findings 2026-12-08, "public sites"): "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks). Site gaps: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
-3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles, ad and tracker requests blocked with barebrowse's blocklist to lighten the page underneath. The layer also shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools.
+2. **Bring the four routes into `ext/lib` cleanly**, not copied from `poc/`. Round 6: this step now means the candidates (finders x readers), the self-check judge and the gate, with the repeated-controls count as an independent post-count reference (calibrated first, see Architecture). Move the DOM-shape finder, its field reading and the route rule out of `poc/dom` and `poc/combined` into the extractor. Route detection for routes 1 and 2 (feed links in the page, Bluesky handle, Mastodon instance) replaces the hand-made per-site table. Generic fixes still to make (findings 2026-12-08, "public sites"): "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks). Site gaps: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
+3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles, ad and tracker requests blocked with barebrowse's blocklist to lighten the page underneath. The layer also shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools. Round 6: the stats strip also shows timings (per stage and total), and the extension is a preview with the layer, being built now.
 
 Test bar for step 2, three parts:
 - **Golden reference.** The rewritten extractor reproduces the accepted combined output (`ext/test/fixtures/reference/2026-12-08/`, gitignored, private) from the saved trees and page HTML of every M0 run, checked against each site's RSS where it has one.
@@ -132,8 +161,8 @@ Done when: the rewritten extractor passes the golden reference, the held-out set
 
 ### M2 — Extension shell
 
-The extractor runs inside the extension. Follow button on the current page (uses the site's feed if it has one, else the extractor). Both ways of getting new posts (capture as you browse, scheduled hidden-tab refresh), compared on the three sites. IndexedDB storage, 30-day prune, star. A bare list view to check what was stored; it shows the same stats as the M1 layer (route, found/kept, fields present, dropped per filter), per source over time.
-- **Per-site memory of the winning route**, with automatic fallback to the next route when the current one returns 0 posts, stale dates or duplicates.
+The extractor runs inside the extension. Follow button on the current page (uses the site's feed if it has one, else the extractor). Both ways of getting new posts (capture as you browse, scheduled hidden-tab refresh), compared on the three sites. IndexedDB storage, 30-day prune, star. Round 6: the refresh is once a day per source with its stored method; the daily edition (ledger: one per day, dated by capture, only posts new since the last edition, built at a fixed time plus a "build today's edition now" button, failing sources shown with their stats) is stored by date. A bare list view to check what was stored; it shows the same stats as the M1 layer (route, found/kept, fields present, dropped per filter), per source over time.
+- **Per-site memory of the winning route**, with automatic fallback to the next route when the current one returns 0 posts, stale dates or duplicates. Round 6: this is the lookup table (domain + path pattern -> method, scores, failure history) stored in IndexedDB; below the quality floor the preference is released and the full selection reruns.
 - **Click-to-fix:** the user clicks one post to correct a wrong feed guess; saved per site.
 
 ### M3 — Feeds
@@ -142,11 +171,11 @@ RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current 
 
 ### M4 — Reader
 
-One chronological scroll: source, author, time, text, images in full, link to the original. Filter by source, unread only, mute words, star.
+One chronological scroll: source, author, time, text, images in full, link to the original. Filter by source, unread only, mute words, star. Round 6: two views over the stored posts, a scroll view and the paper view (the daily edition: one per day, by capture date). Later: a dated journal to flip back 7 days.
 
 ### Later (not scheduled)
 
-- Newspaper-style layout: sort the feed mechanically into sections, like a paper. A generative UI (possibly A2UI) could render it.
+- Newspaper-style layout (front page, sections, flip pages) over the stored posts: sort the feed mechanically into sections, like a paper. A generative UI (possibly A2UI) could render it.
 - AI-assisted capture for pages the mechanical extractor cannot read.
 
 ## Open questions
@@ -155,6 +184,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - ~~Reddit home New = subscriptions only?~~ Answered by M0: Reddit's Following tab shows joined communities only (no Join buttons on 28 posts).
 - Image link expiry on X and LinkedIn (not yet measured: needs a day-old run; carry into M2).
 - How the product keeps feeds on their chronological view (sites reset it) and whether it may click view controls itself (M2 answers).
-- Ban risk of scheduled hidden-tab refresh on X and LinkedIn, and the safe interval (M2 answers).
+- ~~Refresh interval~~ Answered round 6: once a day per source (also lowers ban risk).
+- Ban risk of a hidden-tab refresh on X and LinkedIn, even once a day (M2 answers).
 - Exact shape of barebrowse's page-side export (decided when M2 starts).
 - AT Protocol standardisation (informational, not blocking): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses. Watch for changes.

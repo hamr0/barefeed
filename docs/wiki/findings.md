@@ -168,3 +168,86 @@ Fitted to the 12 saved pages, to be re-checked on pages nobody tuned on:
 Hard-coded in the POC (to become detection in M1):
 - Which sites use route 1 and route 2 (a per-site table).
 - Each site's origin, used to resolve relative links.
+
+## 2026-12-08 — Breakage survey, comparison reader, automatic flow
+
+Source: ext/test/survey scripts (85ffe66), page harness fix (1b401e4), poc/compare (dad5017), poc/flow (5389dec). Outputs are gitignored: `ext/test/out-survey/catalogue.md`, `poc/compare/out/summary.md`, `poc/flow/out/calibration.md` and `simulation.md`. Field priority for all scoring (decided by the user): text + pictures/video + link first, author only if the page shows it, time not a focus.
+
+### Breakage survey (85ffe66)
+
+- **Corpus:** public list and feed pages none of the earlier work was tuned on, with reserves that replace blocked sites (bot walls, error pages; judged from the response only, never from extractor output). Captured pages are split by a seeded shuffle (seed 20261208) into 21 DEV sites (measured, tuned on) and 11 SEALED sites (untouched until the final run). Each DEV site's own advertised RSS is the teacher: recall, title, text, link, author, picture checked against it.
+- **Failure catalogue** on the DEV run with the old pipeline (sites = of 21; posts = hit / posts on those sites):
+
+| Kind | Failure | Sites | Posts |
+|---|---|---|---|
+| Text/title | UI text in the post (counters, labels, "Updated") | 10 | 164/208 |
+| Text/title | Title missing from the text | 8 | 98/126 |
+| Text/title | Text incomplete against the feed body | 6 | 24/120 |
+| Text/title | Inline link words dropped or split | 7 | 30/171 |
+| Pictures/video | Same picture twice (size variants), icon kept | 4 | 22/94 |
+| Pictures/video | No picture on a page where most posts have one | 4 | 12/99 |
+| Pictures/video | Lazy-load placeholder kept | 2 | 6/63 |
+| Pictures/video | A picture, but not the post's | 2 | 27/31 |
+| Pictures/video | Video file (.gifv) in the picture slot; videos[] empty on all 21 pages | 1 | 1/15 |
+| Link | Differs from the feed link (often only slug or host variants) | 6 | 37/118 |
+| Link | Not the post (tag, category, listing) | 2 | 28/59 |
+| Link | Missing | 1 | 16/20 |
+| Author | Wrong (category, domain, link words) | 8 | 102/116 |
+| Author | A label or UI word, not a person | 6 | 80/158 |
+| Structure | Merged items or a whole section as one post | 6 | 19/142 |
+| Structure | Wrong container (page wrapper, category rows) | 2 | 54 |
+| Structure | One item holds several stories | 3 | ~25 |
+| Structure | List incomplete against the feed (visible items matched under 70%) | 4 | lwn 6/15, tagesschau 37/71, npr 7/10, tildes 23/33 |
+
+  Structure rows below "merged" were judged by reading the Markdown, not by a detector.
+- **Metadata coverage** (what pages declare about their posts): author per item is declared almost nowhere (no site covers 80% of items by JSON-LD or by markup inside article/h-entry roots). Time and headings are declared more often: 7 sites have a time in markup covering at least 80% of items, 10 a title. JSON-LD was useful on 1 of 21 sites (Tumblr, an ItemList with 15 posts); on the other pages it was absent or described the page, not the posts. Microformats (h-entry) only on Tumblr. 223 of 490 kept posts carried any time.
+- **Repeated labels:** the same short text repeated across items is a good sign of page chrome ("Full Story" x14 on LWN, "Open in app" x15 on Tumblr, "Skip next section", "Player: video", vote and comment counts). A value that repeats across posts is a field of the page, not of the post. Same idea for the author slot: "PEPs", "Python Help" repeat over many items, so they are categories. This is the base of the self-check in the automatic flow.
+- **Route rule:** forcing route 3 or 4 on the 21 sites showed the rule picks the better-recalling one on most pages, but both are poor where the real problem is the container (jvns, xenforo) or an incomplete list (tagesschau).
+
+### Tumblr non-determinism (1b401e4)
+
+The same saved Tumblr page gave 1, 8 and 3 pictures in different runs. Cause: the test harness read the page while the HTML was still parsing, while its remote lazy pictures were still loading. An unloaded `<img>` shows as one line of alt text (700x24 px), which the field reader's size test drops as an icon; how many had arrived varied. Fix in `ext/test/page.mjs`: read on the window `load` event. 5 runs of the DEV page now identical (25 pictures); the golden run did not change; `ext/lib` untouched. Lesson: a harness that reads early makes the reader look flaky.
+
+### Comparison reader (dad5017)
+
+A reader that decides each role by comparing all posts of a page (what repeats is chrome; a link shared by posts is not the post; a value that repeats is a category; profile-shaped links give authors; a repeated shape one level lower splits merged items). Uses the repeated-controls count as a confidence signal. Same items as the current pipeline; the RSS is the teacher. Run on the 21 DEV sites and on the golden pages.
+
+Quality floor per site, before (current pipeline) to after (comparison reader):
+
+| Check | Pass before | Pass after |
+|---|---|---|
+| text | 11 | 16 (of 21) |
+| media | 15 | 19 |
+| link | 20 | 21 |
+| count (where controls exist, 13 sites) | 10 | 10 |
+| recall (where a feed exists, 14 sites) | 10 | 11 |
+| author | 13 | 17 |
+
+Sites with no failing check: 6 of 21 before, 9 of 21 after.
+
+Failure kinds, posts hit over the 21 sites:
+- **Fixed** (after at most 10% of before): video file in the picture slot.
+- **Partly** (at most 70%): author label 80 to 26; author wrong 102 to 14; title missing 98 to 36; link not the post 28 to 3; link missing 16 to 4; text incomplete 24 to 11; picture not the post's 27 to 7; inline words 30 to 19; no picture on a picture page 12 to 8.
+- **Not fixed:** UI text leak 164 to 118 (tagesschau 45, tildes 50, dw 11 still fail); merged or huge 19 to 31 (jvns 12, slashdot 7); picture variants 22 to 17 and placeholders 6 to 16 (all tagesschau, where splitting added 18 items); link differs 37 to 32.
+- **New failures:** author missing on 97 posts (npr, pythondisc, rclone, substack, tildes): the reader now refuses a category and finds no person. Lemmy lost 15 pictures that the old reader had (cause not yet looked at).
+
+**Golden regressions** (the accepted private reference, first posts of each page): Reddit author became the subreddit; Stack Overflow and Lobsters kept chrome with varying numbers ("1 answer", "3 comments" are not identical, so the repeat test misses them); X and LinkedIn link became the profile link. In the flow scoring Reddit, X and LinkedIn drop from 1.00 to 0.70, 0.40 and 0.20.
+
+**Honest note on the 7 rules:** the comparison rules were adjusted after looking at the DEV failures, so DEV numbers are partly fitted. 32 thresholds are listed in `poc/compare/out/summary.md` (chrome share 0.6, floor 0.9 and 0.05, and so on). Only the SEALED run can say what is real.
+
+### Automatic flow (5389dec)
+
+- **Built:** candidates = finders (tree T, DOM shape D, repeated controls C) x readers (current, comparison), 5 per page; a self-check judge with no answer key (chrome, title, link, media, author, count against the repeated controls, shape); a field-by-field pick; a gate on the quality floor; fallbacks (feed, then cannot-read); a lookup simulation. On the 21 DEV sites plus 8 golden pages: publish 20, feed 6, cannot-read 3.
+- **Calibration** (judge pick against the true score; true = recall x mean field rates against the feed, or the golden reference). With the feed signal off (independent of the teacher), 22 sites that have a truth:
+
+| Judge | Exact best | Within 0.05 | Mean regret | Max regret |
+|---|---|---|---|---|
+| Self-check, feed off | 7/22 | 11/22 | 0.24 | 1.00 |
+| Self-check, feed on (not independent: the feed is the teacher) | 7/14 | 11/14 | 0.08 | 0.47 |
+
+  Fixed choices on the same sites: current pipeline 0.09, comparison+DOM 0.11, current+DOM 0.14, mean of candidates 0.20. So the judge is worse than doing nothing clever (0.24 against 0.09) without the feed signal.
+- **Per-check agreement** (how often a check ranks a pair of candidates like the truth, pairs that differ by 0.1 or more): chrome 87% (31 pairs), author 70%, count 67%, link 61%, title 60%, shape 60%, media 12% (17 pairs). Total 66% (76 pairs).
+- **Diagnosed causes:** (1) media check scores 12%: it rewards a candidate with few or no media posts, and favoured the wrong pick on 6 misses (Lemmy, Reddit, X, LinkedIn, tagesschau, YouTube). (2) The repeated-controls candidate (C) scores 1.00 on many pages because it is clean but small or partial (overreacted: 10 of 59, true 0.17; Hacker News true 0.00; npr; tagesschau), so the count check, which should protect against that, favoured it on 5 misses. (3) Picks fail most on the golden login pages (mean regret 0.33; X, LinkedIn, Hacker News near 0.6 to 1.0). Field-by-field pick beat the whole-candidate pick on 4 sites, worse on 0, same on 18 (mean +0.03; substack +0.19).
+- **Lookup simulation** (29 pages; 5 candidates per full search): first visit stores 20 and falls back on 9 (nothing publishable, nothing stored); second visit on the same page reuses 20; candidate runs on those 20 pages fall from 100 to 32. Broken variant (headings stripped, tree finder off): 13 reused, 1 released and re-decided (substack, 7 candidates run), 0 fallback; the release rule works. Another site's page under the same key (7 swaps): 3 reused wrongly (npr, flarum and rclone keys given a Hacker News, GitHub and Stack Overflow page, because the stored method still scored above the floor), 3 released, 1 fell back. A key that is too wide, or a floor that is too weak, accepts a wrong page.
+- **Golden regressions:** Reddit, X, LinkedIn and Hacker News are worse than the current pipeline (see above). Lobsters, YouTube, Stack Overflow and GitHub equal it (Lobsters ends as cannot-read).
+- **Status:** the judge is not trustworthy yet; fixes are under way (media check, protection against small clean candidates). The flow must pass calibration before the one run on the 11 SEALED sites. Decisions on the flow, the floor, the lookup table and the daily paper are in the PRD, round 6.
