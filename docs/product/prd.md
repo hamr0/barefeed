@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 2, signed off in conversation 2026-12-08. Module 0 in progress.
+Status: round 3, signed off 2026-12-08. Module 0 in progress (in-browser test bench).
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -69,6 +69,8 @@ One at a time. Each works alone, then connects to what is built, before the next
 ### M0 — Extractor test (the go/no-go)
 
 A barebrowse script, not an extension, run against the user's logged-in Firefox. Sites: Reddit (home, New), X (Following), LinkedIn (feed). Output: items as JSON (author, text, images, link, time, source) plus a score against the pass bar.
+
+Test bench changed 2026-12-08: copying logins into a separate browser failed for Reddit (session rejected) and X (no login cookies on disk), so M0 runs in a temporary extension inside the user's own Firefox. Spec change, signed off.
 
 Also answers, as facts:
 - Does LinkedIn offer a newest-first feed? If not, we see only what LinkedIn picks (minus promoted/suggested), re-sorted by time.

@@ -1,2 +1,4 @@
 m0/out/
 node_modules/
+m0/ext/vendor/
+m0/test/fixtures/
