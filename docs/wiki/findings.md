@@ -56,3 +56,24 @@ Source: m0 extension run linkedin-08-40-47 (dbg fields, page.html).
 - LinkedIn's new layout puts no post id on the post or its 4 ancestors: no urn in any attribute, only author/company/search/feed hrefs. The only per-post route is the "Open control menu for post by <name>" menu ("Copy link to post", writes the clipboard).
 - Post ids do appear in the 7.8 MB page, but only inside LinkedIn's embedded state blob (`reactionState-urn:li:activity:<id>`), about 5 ids for 8 posts, with nothing tying an id to a post on screen.
 - Decision (user, option A): LinkedIn items link to the author's profile. M0 closed as go on all three sites with that one deviation.
+
+## 2026-12-08: public sites without login, generic extractor (M0 code, no new rules)
+
+Source: m0 extension runs 08:46–08:51 on nine public pages (Downloads/barefeed-m0, trees + page.html saved). No code changed for these sites.
+
+| Site | Page | Items | Result |
+|---|---|---|---|
+| NOS | nos.nl/nieuws/laatste | 100 | Clean: exact time, link and picture on each |
+| Stack Overflow | /questions?tab=Newest | 15 | Author and exact time right; link goes to the asker, not the question; "Score of 1 / 0 answers" in the text |
+| GitHub Trending | github.com/trending | 23 | All repos found; author taken from page text ("Please reload this page", "Sponsor @…"); no time on the page |
+| Bluesky | bsky.app/profile/bsky.app | 29 | Exact times and links; "Reposted by Bluesky" reposts not dropped (wording not covered); author "View profile" |
+| Mastodon | mastodon.social/@Mastodon | 22 | Found via the site's feed labels; first post clean, the rest carry raw HTML (`<p>`) in the text |
+| BBC News | bbc.com/news | 5 | One small section of a many-section page picked (repetition layer) |
+| Hacker News | news.ycombinator.com/newest | 0 | One story spans two table rows, no labels: no block qualifies |
+| Lobsters | lobste.rs/newest | 0 | 122 list items in the tree, none taken as a post; cause not yet traced |
+| YouTube | youtube.com/@NASA/videos | 0 | Video grid with little text per item |
+
+- The layers carry over: about half the sites come out usable with zero site code; most misses have specific generic causes (wording lists, raw HTML in text, link choice, minimum text length).
+- Two layouts need a new generic rule: items split across table rows, and picture grids with little text.
+- Busy news homepages with many sections are better served by their RSS.
+- These runs plus the three social sites become the M1 test set (PRD, M1).

@@ -94,9 +94,24 @@ Decided along the way (signed off by the user 2026-12-08):
 
 ### M1 — Read this page
 
-Click the extension on any page and it redraws the page cleanly in a full-screen layer on top. Article pages: Readability text with pictures in frames, late-loading pictures filled in. List and feed pages: the M0 extractor, one card per post. Nothing stored, nothing scheduled. It is also the visual check of the M0 extractor on any site.
+Click the extension on any page and it redraws the page cleanly in a full-screen layer on top. Article pages: Readability text with pictures in frames, late-loading pictures filled in. List and feed pages: the extractor, one card per post (author, time, text, pictures, link), the same clean Markdown-style output decided in M0. Nothing stored, nothing scheduled. Closing the layer returns the untouched page.
 
-Done when: on Reddit, X, LinkedIn, nos.nl and one blog article, the layer shows the content with its pictures and no ads, and closing it returns the page.
+Plan, in order (signed off 2026-12-08):
+1. **Rewrite the extractor cleanly**, not copy the M0 POC. One small module built on barebrowse's page-side tree code (`ax-snapshot`, `prune`), with the M0 rules: layered feed finder (site labels → growing container → same column), ad / activity / repost / not-followed filters, Markdown-style output. Designed to learn the feed container once and read only new posts (M2 needs this), not to re-read the whole page per screen.
+2. **Fix the generic misses found on the public-site run** (see findings 2026-12-08, "public sites"): table layouts where one item spans two rows; picture grids with little text per item; raw HTML leaking into text; repost wording beyond "reposted" ("Reposted by"); author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); item links to questions/stories, not only authors; count lines ("Score of 1", "0 answers").
+3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds, Readability for articles, ad and tracker requests blocked with barebrowse's blocklist to lighten the page underneath.
+
+Test set: the saved trees and page HTML of every M0 run (private, the user's Downloads; copied into the gitignored test fixtures), checked against each site's RSS where it has one.
+
+| Group | Sites | Bar |
+|---|---|---|
+| Must pass (M0 bar) | Reddit, X, LinkedIn | As M0, no regressions |
+| Must pass | NOS, Stack Overflow, GitHub Trending, Bluesky, Mastodon | Posts found match the visible items; author, text, link and time where the page shows them; no UI text in items |
+| Must work | Hacker News, Lobsters, YouTube channel | Items found and readable (from 0 today) |
+| Readability | nos.nl article, one blog article | Clean text with pictures |
+| Known limit | BBC News homepage (many sections) | Use its RSS; the layer may show the largest section only |
+
+Done when: the rewritten extractor passes the test set, and on Reddit, X, LinkedIn, nos.nl and one blog article the layer shows the content with its pictures and no ads, and closing it returns the page.
 
 ### M2 — Extension shell
 
