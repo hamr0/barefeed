@@ -1,0 +1,9 @@
+{
+  "name": "barefeed-m0",
+  "private": true,
+  "type": "module",
+  "description": "M0 extractor test: generic mechanical feed extractor against logged-in Reddit / X / LinkedIn",
+  "dependencies": {
+    "barebrowse": "file:../../barebrowse"
+  }
+}
