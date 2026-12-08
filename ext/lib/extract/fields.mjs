@@ -1,0 +1,75 @@
+// Post fields that are cleaned or computed outside the page: picture identity, relative time, author name.
+// (The page-side reading of pictures / time / link / author is page-fields.mjs.)
+import { walk } from './tree.mjs';
+
+// ---------- pictures ----------
+// Identity: trailing id token of the filename (no extension, size or query params) plus its directory, so
+// preview.redd.it/<slug>-v0-<id>.jpg?width=.. and i.redd.it/<id>.jpg collide, while LinkedIn document pages
+// (.../feedshare-document-images_480/<x>/1/<n>, .../2/<n>) keep distinct directories and stay apart.
+export function imageKey(u) {
+  let x;
+  try { x = new URL(u); } catch { return u; }
+  const parts = x.pathname.split('/').filter(Boolean);
+  const file = (parts.pop() || '').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+  const token = file.split('-').pop();
+  return token.length >= 8 ? parts.join('/') + '|' + token : x.host + x.pathname;   // short/odd names: full path
+}
+// One URL per identity; prefer the one with the fewest query params (the original), then the first seen.
+export function dedupeImages(urls) {
+  const best = new Map();
+  for (const u of urls) {
+    const k = imageKey(u), n = [...new URL(u).searchParams].length;
+    const cur = best.get(k);
+    if (!cur || n < cur.n) best.set(k, { u, n });
+  }
+  return [...best.values()].map((b) => b.u);
+}
+// Pictures and video stills of one post: stills are not repeated among the pictures.
+export function splitPictures(images, posters) {
+  const stills = dedupeImages(posters || []);
+  const skip = new Set(stills.map(imageKey));
+  return { images: dedupeImages(images || []).filter((u) => !skip.has(imageKey(u))), stills };
+}
+
+// ---------- relative time ----------
+// "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
+const UNIT = { s: 1, m: 60, min: 60, h: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
+const MONTHS = { jan: 0, feb: 1, mar: 2, mrt: 2, apr: 3, may: 4, mei: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, okt: 9, nov: 10, dec: 11 };
+function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or last year if that would be in the future
+  const m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})$/) || t.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?$/);
+  if (!m) return null;
+  const [mon, day] = /^\d/.test(m[1]) ? [m[2], +m[1]] : [m[1], +m[2]];
+  const mi = MONTHS[mon.slice(0, 3).toLowerCase()];
+  if (mi === undefined || day < 1 || day > 31) return null;
+  const now = new Date();
+  let d = new Date(Date.UTC(now.getUTCFullYear(), mi, day, 12));
+  if (d > now) d = new Date(Date.UTC(now.getUTCFullYear() - 1, mi, day, 12));
+  return d.toISOString();
+}
+// StaticText may carry trailing noise ("2d • Edited"); link/generic names must be the time alone.
+const REL_LOOSE = /^(\d+)\s*(s|min|m|h|uur|u|d|w|mo|y)\b\.?\s*(ago|geleden|•)?/i;
+const REL_EXACT = /^(\d+)\s*(s|min|m|h|uur|u|d|w|mo|y)\.?(?:\s*(?:ago|geleden|•))?$/i;
+export function relTime(block) {
+  let hit = null;
+  walk(block, (n) => {
+    if (hit || !n.name || !/^(StaticText|link|generic|time)$/.test(n.role)) return;
+    const t = n.name.trim();
+    if (t.length >= 20) return;
+    const m = t.match(n.role === 'StaticText' ? REL_LOOSE : REL_EXACT);
+    if (m) { hit = { text: t, approx: new Date(Date.now() - Number(m[1]) * UNIT[m[2].toLowerCase()] * 1000).toISOString() }; return; }
+    const a = absDay(t);
+    if (a) hit = { text: t, approx: a };
+  });
+  return hit;
+}
+
+// ---------- author ----------
+// "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"; a context header is never an author.
+export function cleanAuthor(a) {
+  if (!a) return null;
+  let t = a.replace(/^(?:View company|View page|Bekijk bedrijf):\s*/i, '');
+  t = t.replace(/^View\s+(.+?)[’']s?\s+profile$/i, '$1').trim();
+  for (let k = 0; k < 3; k++) t = t.replace(/\s*[•·]\s*(?:1st|2nd|3rd\+?|following|volgend)\s*$/i, '').replace(/\s+(?:verified|premium)\s*$/i, '').trim();
+  if (/\s(?:reposted|heeft gerepost|reposte)$/i.test(t)) return null;
+  return t || null;
+}
