@@ -77,3 +77,94 @@ Source: m0 extension runs 08:46–08:51 on nine public pages (Downloads/barefeed
 - Two layouts need a new generic rule: items split across table rows, and picture grids with little text.
 - Busy news homepages with many sections are better served by their RSS.
 - These runs plus the three social sites become the M1 test set (PRD, M1).
+
+## 2026-12-08 — M1 POCs: DOM-shape finder, open protocols, combined four routes
+
+Source: poc/dom (c8b12bc), poc/protocol (797ad83), poc/combined (aa07fbf). Run on the 12 saved pages (ext/test/fixtures, private) and live public APIs. Output is gitignored; the user's accepted run is kept in `ext/test/fixtures/reference/2026-12-08/`. Layout model: `docs/wiki/layout.md`.
+
+### DOM-shape finder (poc/dom, c8b12bc)
+
+Finds the feed from the page's DOM alone: the container whose children repeat in shape, scored by item count and by how many items carry a link, time and picture. No accessibility tree, no site labels. Run on the saved page.html of each site (headless Chromium, scripts removed). "Tree" is the accessibility-tree finder from M0/M1.
+
+| Site | DOM finder | Tree finder | Right? |
+|---|---|---|---|
+| NOS | 100 items, link/time/picture on all | 100 | Yes, same |
+| Stack Overflow | 15, all fields | 15 | Yes, same |
+| Reddit | 28 | 28 | Yes, same |
+| Bluesky | 29, no times | 29 | Yes, times need the page's relative text |
+| GitHub Trending | 23 | 23 | Yes, no times on the page |
+| Hacker News | 30 (one story = two table rows, grouped) | 0 | Yes, tree finder had nothing |
+| Lobsters | 25 | 0 | Yes, tree finder had nothing |
+| YouTube | 30 (grid) | 0 | Yes, tree finder had nothing |
+| X | 8 | 13 | Boundaries right, fewer posts than tree |
+| LinkedIn | 8, layout "unknown", no times | 8 | Boundaries right, fields weak |
+| Mastodon | 4 (a `dl` list) | 22 | No: picked a small side list |
+| BBC News | 5 (one section) | 5 | No: a many-section page has no single feed; use the RSS |
+
+- Why Mastodon fails: the finder's best container is a 4-item definition list (a side panel), not the 22 posts, which the tree finder reads through the site's own labels. Likely cause: post blocks differ in shape (pictures, cards, boosts), so no run of identical siblings scores higher. Not traced. Route 2 (public API) is the answer there.
+- Why BBC fails: the homepage is many sections of 5 items; any one is as good as another. The right route is RSS.
+- The finder fixed the three sites the tree finder could not read (HN, Lobsters, YouTube).
+
+### Open protocols (poc/protocol, 797ad83)
+
+Public endpoints, no login, no cookies, generic User-Agent, 12 accounts sampled per network.
+
+- Bluesky: `public.api.bsky.app/xrpc/app.bsky.graph.getFollows` (follow list) and `app.bsky.feed.getAuthorFeed?filter=posts_no_replies` (posts). CORS open (`access-control-allow-origin: *`). The user gives only their public handle.
+- Mastodon: `/api/v1/accounts/lookup`, `/api/v1/accounts/:id/following`, `/api/v1/accounts/:id/statuses` on the account's own instance. No token for public accounts.
+- Follow lists are public on both. On Mastodon a user may hide theirs (list comes back empty while `following_count` is above 0): that case needs a manual list.
+- Reposts are flagged: Bluesky `reason` of type reasonRepost, Mastodon `reblog`. Flagged items kept in the data and dropped by default. In the combined run 109 of 349 Bluesky and 83 of 214 Mastodon items were reposts.
+- Rate limits: Bluesky sent no rate-limit headers in this sample. Mastodon sends `x-ratelimit-limit: 300` per 5 minutes per host. One call per followed account means a long follow list must be batched.
+- Bluesky profile RSS (`bsky.app/profile/<handle>/rss`) is poor: about 6 items, no pictures, no per-item author, no reposts. Mastodon `@user.rss` is usable but has no boosts and no per-item author. Use the APIs.
+- Post shape from the APIs is clean: exact ISO time, plain text, pictures, absolute post link, repost flag.
+
+### Turndown on single items
+
+Checked on items from the saved pages. Result: bad as a whole-item converter. It keeps UI text (buttons, counts, menus), Reddit builds parts of its posts in shadow DOM so it sees nothing there, and links come out relative. Decision: our own field reader fills the post shape; Turndown only formats the text inside a post (bold, lists, links), and Readability stays for article pages.
+
+### Combined run (poc/combined, aa07fbf)
+
+One run over the 12 saved pages plus Bluesky, Mastodon samples and the NOS and BBC RSS, all into one post shape and one Markdown. Columns: found = items before filters, posts = kept, the fields are counts of kept posts that have them, dropped by filter = ads, social/activity, not followed, repost, non-post, off-column (only non-zero shown).
+
+| Site | Route | Found | Posts | Author | Time | Text | Pic | Link | Dropped by filter |
+|---|---|---|---|---|---|---|---|---|---|
+| Reddit | 3 tree | 28 | 28 | 28 | 28 | 28 | 19 | 28 | 0 |
+| X | 3 tree | 18 | 13 | 4 | 13 | 13 | 3 | 4 | 5 (ads 2, social 3) |
+| LinkedIn | 3 tree | 14 | 7 | 2 | 7 | 7 | 2 | 2 | 7 (social 3, not followed 3, non-post 1) |
+| Hacker News | 4 dom | 30 | 30 | 30 | 30 | 29 | 0 | 30 | 0 |
+| Lobsters | 4 dom | 25 | 25 | 25 | 25 | 25 | 0 | 25 | 0 |
+| YouTube | 4 dom | 30 | 30 | 0 | 30 | 30 | 30 | 30 | 0 |
+| Stack Overflow | 4 dom | 15 | 15 | 15 | 15 | 15 | 0 | 15 | 0 |
+| GitHub Trending | 4 dom | 23 | 23 | 0 | 0 | 23 | 0 | 23 | 0 |
+| Bluesky | 2 protocol | 349 | 240 | 240 | 240 | 219 | 170 | 240 | 109 (reposts) |
+| Bluesky, route 3 compare | 3 tree | 29 | 29 | 29 | 29 | 29 | 10 | 29 | 0 |
+| Mastodon | 2 protocol | 214 | 131 | 131 | 131 | 131 | 54 | 131 | 83 (reposts) |
+| Mastodon, route 3 compare | 3 tree | 21 | 1 | 1 | 1 | 1 | 1 | 1 | 20 (non-post 20, off-column 1) |
+| NOS | 1 rss | 20 | 20 | 20 | 20 | 20 | 20 | 20 | 0 |
+| BBC | 1 rss | 33 | 33 | 33 | 33 | 33 | 33 | 33 | 0 |
+
+- X and LinkedIn: author and link are low (4 of 13, 2 of 7) because the saved pages no longer hold earlier posts and their author/link elements. Live-page runs settle whether this is the saved page or the reader.
+- On X, at least one promo post still shows in the kept list of the reference run; the ad filter missed it. To check on the held-out and live runs.
+- Route 3 on Mastodon keeps 1 post of 21: route 2 beats it by far.
+
+### Route rule
+
+Between route 3 (tree) and route 4 (DOM): the tree finder wins when it keeps at least half as many items as the DOM finder's best container (TREE_SHARE 0.5) and its posts add up to a higher fill-in score. Fill-in per post: author 1, time 1, text 1, own post link 1 (0.3 for a distinct profile link, 0 for a link shared by several posts). A tie goes to the DOM finder. Result on the 12 pages: tree on Reddit, X, LinkedIn; DOM on HN, Lobsters, YouTube, Stack Overflow, GitHub. Stack Overflow and GitHub had a tree result too (15 and 23) but the fill-in score did not beat the DOM one (49.5 vs 60, 46 vs 46).
+
+### What is general and what is fitted
+
+General (no site knowledge):
+- Both finders (tree and DOM-shape).
+- The field reader (pictures, still frames, exact time, link, author from profile-shaped links).
+- The filters (ads, social activity, not followed, reposts, off-column).
+- The non-post rule (no author, no time, no link means page furniture).
+- The route rule's shape (tree vs DOM by share and fill-in).
+
+Fitted to the 12 saved pages, to be re-checked on pages nobody tuned on:
+- TREE_SHARE 0.5.
+- Fill-in weights 1 / 0.3 / 0.
+- A tie goes to the DOM finder.
+- Additions to the route 4 UI word list (Hide, Flag, Past, Discuss, "Score of", "stars today" and so on).
+
+Hard-coded in the POC (to become detection in M1):
+- Which sites use route 1 and route 2 (a per-site table).
+- Each site's origin, used to resolve relative links.
