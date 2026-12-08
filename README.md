@@ -7,7 +7,7 @@
 ```
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-module%201-2a4f8c" alt="status: module 1">
+  <img src="https://img.shields.io/badge/status-work%20in%20progress-2a4f8c" alt="status: work in progress">
   <img src="https://img.shields.io/badge/browser-Firefox-2a4f8c" alt="browser: Firefox">
   <img src="https://img.shields.io/badge/license-Apache%202.0-2a4f8c" alt="license: Apache 2.0">
 </p>
@@ -20,7 +20,7 @@ barefeed uses RSS wherever it exists. Where it doesn't, it reads the page you ar
 
 ## Status
 
-Early. There is nothing to install yet.
+**Work in progress.** There is nothing to install yet.
 
 Module 0, the extractor test, passed on all three sites, logged in, on their chronological views:
 
@@ -30,8 +30,6 @@ Module 0, the extractor test, passed on all three sites, logged in, on their chr
 
 Only original posts by people you follow are kept: no "likes this", no reposts, no counts or buttons. The same code, with no site-specific changes, also read about half of nine public sites cleanly (news, Stack Overflow, GitHub, Bluesky, Mastodon). Details in [findings](docs/wiki/findings.md).
 
-Module 1, Read this page, is next.
-
 ## How it works
 
 - **RSS first, always.** News, blogs and YouTube subscriptions come in through their feeds (RSS, Atom, JSON Feed).
@@ -39,16 +37,6 @@ Module 1, Read this page, is next.
 - **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Everything is sorted by post time.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Videos are a picture and a link back.
 - **Stays in your browser.** Posts are stored locally and deleted after 30 days, unless starred.
-
-## What's planned
-
-| Module | What it does |
-|---|---|
-| M0 Extractor test | Can one generic, mechanical extractor turn logged-in Reddit, X and LinkedIn into clean posts with no ads? The go/no-go |
-| M1 Read this page | Click on any page and it is redrawn cleanly in a layer on top: articles as text with pictures, feeds as cards |
-| M2 Extension shell | Follow button, refresh while you browse or on a slow timer, local storage, 30-day prune, star |
-| M3 Feeds | RSS, Atom, JSON Feed, feed discovery, OPML import and export, YouTube channels |
-| M4 Reader | One chronological scroll of text and pictures, filter by source, unread only, mute words |
 
 ## What it will not do
 
