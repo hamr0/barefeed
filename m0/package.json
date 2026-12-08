@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "description": "M0 extractor test: generic mechanical feed extractor against logged-in Reddit / X / LinkedIn",
+  "license": "Apache-2.0",
   "dependencies": {
     "barebrowse": "file:../../barebrowse"
   }
