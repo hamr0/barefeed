@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 1, signed off in conversation 2026-12-08. Module 0 not started.
+Status: round 2, signed off in conversation 2026-12-08. Module 0 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -29,7 +29,8 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 - Storage: IndexedDB. No SQLite (it would need a ~1 MB WebAssembly dependency).
 - 30-day auto-prune. A star keeps a post past 30 days.
 - YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS.
-- New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M1 starts.
+- New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M2 starts.
+- Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads; ad and tracker requests are blocked with barebrowse's blocklist patterns to lighten it.
 
 ## Go / no-go
 
@@ -74,15 +75,21 @@ Also answers, as facts:
 - Is Reddit home sorted New limited to the user's subscriptions?
 - Do X and LinkedIn image links still load a day later (signed links may expire)? If often broken, images get saved locally (a later spec change).
 
-### M1 — Extension shell
+### M1 — Read this page
+
+Click the extension on any page and it redraws the page cleanly in a full-screen layer on top. Article pages: Readability text with pictures in frames, late-loading pictures filled in. List and feed pages: the M0 extractor, one card per post. Nothing stored, nothing scheduled. It is also the visual check of the M0 extractor on any site.
+
+Done when: on Reddit, X, LinkedIn, nos.nl and one blog article, the layer shows the content with its pictures and no ads, and closing it returns the page.
+
+### M2 — Extension shell
 
 The extractor runs inside the extension. Follow button on the current page (uses the site's feed if it has one, else the extractor). Both ways of getting new posts (capture as you browse, scheduled hidden-tab refresh), compared on the three sites. IndexedDB storage, 30-day prune, star. A bare list view to check what was stored.
 
-### M2 — Feeds
+### M3 — Feeds
 
 RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current page. OPML import and export. YouTube channel list → per-channel RSS.
 
-### M3 — Reader
+### M4 — Reader
 
 One chronological scroll: source, author, time, text, images in full, link to the original. Filter by source, unread only, mute words, star.
 
@@ -96,5 +103,5 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - LinkedIn ordering (M0 answers).
 - Reddit home New = subscriptions only? (M0 answers).
 - Image link expiry on X and LinkedIn (M0 answers).
-- Ban risk of scheduled hidden-tab refresh on X and LinkedIn, and the safe interval (M1 answers).
-- Exact shape of barebrowse's page-side export (decided when M1 starts).
+- Ban risk of scheduled hidden-tab refresh on X and LinkedIn, and the safe interval (M2 answers).
+- Exact shape of barebrowse's page-side export (decided when M2 starts).
