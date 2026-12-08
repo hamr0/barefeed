@@ -4,3 +4,5 @@ m0/ext/vendor/
 m0/test/fixtures/
 ext/test/fixtures/
 ext/vendor/
+poc/dom/out/
+poc/protocol/out/
