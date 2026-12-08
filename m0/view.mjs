@@ -22,12 +22,14 @@ cards.sort((a, b) => ms(b) - ms(a));
 const card = (it) => {
   const link = url(it.link);
   const imgs = (it.images || []).map(url).filter(Boolean);
+  const vids = (it.videos || []).map((v) => ({ poster: url(v.poster), link: url(v.link) })).filter((v) => v.poster);
   const when = it.time ? new Date(it.time).toLocaleString('en-GB') : it.time_text?.text || '';
   return `<article class="card">
 <div class="meta"><b>${esc(it.site)}</b> · ${esc(it.author || 'unknown')}${when ? ' · ' + esc(when) : ''}</div>
 <p class="text">${esc(it.text)}</p>
 ${imgs.length ? `<div class="imgs${imgs.length > 1 ? ' grid' : ''}">${imgs.map((s) => `<img src="${esc(s)}" loading="lazy" referrerpolicy="no-referrer" alt="">`).join('')}</div>` : ''}
-${link ? `<a href="${esc(link)}" rel="noreferrer noopener">open original</a>` : ''}
+${vids.map((v) => `<figure class="vid"><img src="${esc(v.poster)}" loading="lazy" referrerpolicy="no-referrer" alt="">${v.link ? `<figcaption><a href="${esc(v.link)}" rel="noreferrer noopener">▶ video — open original</a></figcaption>` : '<figcaption>▶ video</figcaption>'}</figure>`).join('')}
+${link ? `<a href="${esc(link)}" rel="noreferrer noopener">open original${it.link_kind === 'author' ? ' (author page, no post link)' : ''}</a>` : ''}
 </article>`;
 };
 
@@ -46,6 +48,7 @@ header p{margin:.2em 0;color:var(--mute)}
 .meta{color:var(--mute);font-size:.88em}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;margin:.6em 0}
 .imgs img{width:100%;display:block;border-radius:6px}
+.vid{margin:6px 0}.vid img{width:100%;display:block;border-radius:6px}.vid figcaption{font-size:.88em}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 a{color:#2563eb}@media(prefers-color-scheme:dark){a{color:#60a5fa}}
 </style></head><body><main>

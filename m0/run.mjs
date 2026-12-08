@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SITES = {
-  reddit: { url: 'https://www.reddit.com/new/' },                       // home feed, sort New
+  reddit: { url: 'https://www.reddit.com/', sort: /^(best|hot|sort.*)$/i, newest: /^new$/i },  // logged-in Home, sort control -> New
   x: { url: 'https://x.com/home', tab: /^Following$/ },                 // Following tab
   linkedin: { url: 'https://www.linkedin.com/feed/', sort: /feed view/i, newest: /recent/i },
 };
@@ -100,7 +100,13 @@ const IN_PAGE = `(refs) => {
     // images
     const imgs = [];
     for (const i of el.querySelectorAll('img')) { if (small(i)) continue; const u = abs(imgUrl(i)); if (u && !u.startsWith('data:') && !imgs.includes(u)) imgs.push(u); }
-    for (const v of el.querySelectorAll('video[poster]')) { const u = abs(v.getAttribute('poster')); if (u && !imgs.includes(u)) imgs.push(u); }
+    // video stills: any element with a poster-ish attribute (custom players), plus <video> without poster -> nearest <img> in its parent
+    const posters = [];
+    const addPoster = (raw) => { const u = raw && abs(raw); if (u && !u.startsWith('data:') && !posters.includes(u)) posters.push(u); };
+    for (const e of el.querySelectorAll('[poster],[data-poster],[data-poster-url],[preview],[preview-url],[data-preview]')) {
+      for (const a of ['poster', 'data-poster', 'data-poster-url', 'preview', 'preview-url', 'data-preview']) { const v = e.getAttribute(a); if (v && /^(https?:)?\\/|^https?:/i.test(v)) { addPoster(v); break; } }
+    }
+    for (const v of el.querySelectorAll('video:not([poster])')) { const i = v.parentElement && v.parentElement.querySelector('img'); if (i && !small(i)) addPoster(imgUrl(i)); }
     // time
     let time = null, timeEl = el.querySelector('time[datetime]');
     if (timeEl) time = timeEl.getAttribute('datetime');
@@ -122,6 +128,8 @@ const IN_PAGE = `(refs) => {
     let author = el.getAttribute('author') || (el.querySelector('[author]') || {getAttribute(){return null;}}).getAttribute('author') || null;
     if (!author) { const a = el.querySelector('[rel~=author],[itemprop=author]'); if (a) author = (a.textContent || '').trim(); }
     if (!author) { const a = anchors.find((a) => { const t = (a.textContent || '').trim(); return t && t.length < 60 && a.href !== link && !/^#/.test(t) && !/^(\\d|View |Open |Hide |Skip )/.test(t); }); if (a) author = (a.getAttribute('aria-label') || a.textContent || '').trim().replace(/\\s+/g, ' '); }
+    let authorHref = null;
+    { const aa = anchors.find((a) => /\\/(in|company|school|user|u|channel)\\/[^/]+/i.test(a.getAttribute('href')) || (author && (a.textContent || '').replace(/\\s+/g, ' ').trim().startsWith(author))); if (aa) authorHref = abs(aa.getAttribute('href')); }
     let dbg = null;
     if (!link) {
       const hrefs = anchors.slice(0, 15).map((a) => { try { const u = new URL(a.href); return u.pathname.slice(0, 60); } catch { return null; } });
@@ -130,10 +138,31 @@ const IN_PAGE = `(refs) => {
       dbg = { hrefs, urns: [...urns].slice(0, 5) };
     }
     const r0 = el.getBoundingClientRect();
-    out.push({ ref, images: imgs, time, link, author, y: Math.round(r0.top + scrollY), h: Math.round(r0.height), dbg });
+    out.push({ ref, images: imgs, posters, time, link, authorHref, author, y: Math.round(r0.top + scrollY), h: Math.round(r0.height), dbg });
   }
   return out;
 }`;
+
+// Picture identity: trailing id token of the filename (no extension, size or query params) plus its directory,
+// so preview.redd.it/<slug>-v0-<id>.jpg?width=.. and i.redd.it/<id>.jpg collide, while LinkedIn document pages
+// (.../feedshare-document-images_480/<x>/1/<n>, .../2/<n>) keep distinct directories and stay apart.
+export function imageKey(u) {
+  let x; try { x = new URL(u); } catch { return u; }
+  const parts = x.pathname.split('/').filter(Boolean);
+  const file = (parts.pop() || '').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+  const token = file.split('-').pop();
+  return token.length >= 8 ? parts.join('/') + '|' + token : x.host + x.pathname;   // short/odd names: fall back to full path
+}
+// Keep one URL per identity; prefer the one with no query (original), then the fewest query params, then first seen.
+export function dedupeImages(urls) {
+  const best = new Map();
+  for (const u of urls) {
+    const k = imageKey(u), n = [...new URL(u).searchParams].length;
+    const cur = best.get(k);
+    if (!cur || n < cur.n) best.set(k, { u, n });
+  }
+  return [...best.values()].map((b) => b.u);
+}
 
 // relative time text ("5h •", "1 min. ago", "2d") -> {text, approx ISO}. Approximate by nature; kept apart from exact `time`.
 const UNIT = { s: 1, m: 60, min: 60, h: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
@@ -174,12 +203,19 @@ async function extractScreen(page, site, screenNo, outDir, seen) {
     seen.add(b.ref);
     const m = meta[i];
     const ad = adMarker(b);
+    // video stills move out of images into videos[{poster, link}]; link = the item's link back to the original
+    const link = m.link || m.authorHref || null;
+    const posters = dedupeImages(m.posters || []);
+    const pk = new Set(posters.map(imageKey));
+    const images = dedupeImages(m.images || []).filter((u) => !pk.has(imageKey(u)));
     items.push({
       ref: b.ref, screen: screenNo, ad,
       author: m.author || null,
       text: itemText(b, m.author),
-      images: m.images || [],
-      link: m.link || null,
+      images,
+      videos: posters.map((poster) => ({ poster, link })),
+      link,
+      link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
       time: m.time || null,
       y: m.y, h: m.h, dbg: m.dbg,
       time_text: relTime(b),
@@ -281,4 +317,4 @@ async function main() {
     console.log(JSON.stringify({ site, items: kept.length, dropped_ads: ads.length, missing_author: miss((i) => i.author), missing_time_exact: miss((i) => i.time), missing_time_any: miss((i) => i.time || i.time_text), missing_link: miss((i) => i.link), missing_image: miss((i) => i.images), perScreen, facts }, null, 1));
   } finally { await page.close(); }
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
