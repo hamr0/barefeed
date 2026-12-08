@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "barefeed preview",
+  "version": "0.1.0",
+  "description": "Preview: reads the page you are on and shows just the posts in a clean layer. Nothing leaves your browser.",
+  "browser_specific_settings": {
+    "gecko": { "id": "barefeed-preview@local", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } }
+  },
+  "action": { "default_title": "barefeed: read this page (Alt+Shift+B)" },
+  "background": { "scripts": ["bg.js"] },
+  "permissions": ["activeTab", "scripting"],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+B" }, "description": "barefeed: read this page" }
+  }
+}

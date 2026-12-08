@@ -1,9 +1,11 @@
-// Generates ext/vendor/ from barebrowse's page-side tree code, so there is one source of truth. Stdlib only.
-// Run: node ext/build.mjs   (vendor/ is gitignored)
+// Generates ext/vendor/ from barebrowse's page-side tree code, so there is one source of truth, then bundles the page-side
+// code (layer/run.mjs + ext/lib + vendor) into ext/dist/barefeed.js, the one script the extension injects. Stdlib only.
+// Run: node ext/build.mjs   (vendor/ and dist/ are gitignored)
 // barebrowse source: $BAREBROWSE_SRC, else a sibling checkout (../../barebrowse/src), else m0/node_modules.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundle } from './bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, 'vendor');
@@ -27,3 +29,11 @@ const fn = expr.slice(1, expr.length - tail.length);
 fs.writeFileSync(path.join(OUT, 'ax-inpage.js'),
   `(() => {\n  const a = globalThis.__bfAX || { base: 0, keep: false };\n  return (${fn})(a.base, ${JSON.stringify(REF_ATTR)}, a.keep);\n})();\n`);
 console.log('vendor/ built from', BB, ':', fs.readdirSync(OUT).join(', '));
+
+// The extension script. The in-page tree reader is a script whose completion value is the JSON, so it is wrapped as a function.
+const ax = fs.readFileSync(path.join(OUT, 'ax-inpage.js'), 'utf8');
+const DIST = path.join(HERE, 'dist');
+fs.rmSync(DIST, { recursive: true, force: true });
+fs.mkdirSync(DIST, { recursive: true });
+fs.writeFileSync(path.join(DIST, 'barefeed.js'), bundle(path.join(HERE, 'layer', 'run.mjs'), { prologue: `function axInPage() {\nreturn ${ax}}\n` }));
+console.log('dist/ built:', fs.statSync(path.join(DIST, 'barefeed.js')).size, 'bytes barefeed.js');

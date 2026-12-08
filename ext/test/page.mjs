@@ -17,11 +17,12 @@ export function runInPage(html, expression, { base = 'https://example.test/', st
   // The read runs on the window load event, not while the HTML is still being parsed: remote pictures load over the live
   // network, readers judge a picture by its rendered size, and an unloaded <img> renders as one line of alt text. Reading
   // at parse time made the same saved page give 1, 8, 3 pictures run to run (it depended on how many had arrived).
-  const probe = `<script>(()=>{const run=()=>{let r;try{r=${expression};}catch(e){r={__error:String(e&&e.stack||e)};}const p=document.createElement('pre');p.id='bf-out';p.textContent=btoa(unescape(encodeURIComponent(JSON.stringify(r===undefined?null:r))));document.documentElement.appendChild(p);};if(document.readyState==='complete')run();else window.addEventListener('load',run,{once:true});})()</script>`;
+  // The expression may return a promise (layer tests wait for the reader); the answer is written when it settles.
+  const probe = `<script>(()=>{const run=()=>{const emit=(r)=>{const p=document.createElement('pre');p.id='bf-out';p.textContent=btoa(unescape(encodeURIComponent(JSON.stringify(r===undefined?null:r))));document.documentElement.appendChild(p);};const err=(e)=>emit({__error:String(e&&e.stack||e)});let r;try{r=${expression};}catch(e){return err(e);}Promise.resolve(r).then(emit,err);};if(document.readyState==='complete')run();else window.addEventListener('load',run,{once:true});})()</script>`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-page-'));
   const file = path.join(dir, 'page.html');
   try {
-    fs.writeFileSync(file, h.replace(/<\/body>(?![\s\S]*<\/body>)/i, probe + '</body>') + (/<\/body>/i.test(h) ? '' : probe));
+    fs.writeFileSync(file, h.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => probe + '</body>') + (/<\/body>/i.test(h) ? '' : probe));
     const dump = execFileSync(CHROMIUM, ['--headless', '--no-sandbox', '--disable-gpu', `--window-size=${width},1000`, '--virtual-time-budget=3000', '--dump-dom', 'file://' + file], { maxBuffer: 1 << 28, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 });
     const m = dump.match(/<pre id="bf-out">([\s\S]*?)<\/pre>/);
     if (!m) throw new Error('no output from page');

@@ -1,0 +1,97 @@
+// The layer: a full-screen overlay in a shadow root (page CSS cannot reach it), cards in the look of docs/wiki/layout.md and a
+// stats strip on top. Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs
+// reach href or src.
+import { whenOf } from '../lib/extract/markdown.mjs';
+
+const CSS = `:host{all:initial}
+.layer{position:fixed;inset:0;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
+.strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.bar b{font:600 14px system-ui,sans-serif;margin-right:auto}
+button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
+.col{max-width:640px;margin:14px auto 60px;padding:0 12px}
+article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
+.head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
+article p{margin:6px 0}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
+.links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
+.empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
+.more{display:block;margin:14px auto}`;
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+export const safeUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
+const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
+
+export function card(p) {
+  const a = el('article');
+  a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
+  for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
+  for (const v of p.videos || []) {
+    const i = picture(v.poster), l = link(v.link, '▶ video');
+    if (i) a.appendChild(i);
+    if (l) { const d = el('div', 'links'); d.appendChild(l); a.appendChild(d); }
+  }
+  for (const s of p.images || []) { const i = picture(s); if (i) a.appendChild(i); }
+  const links = el('div', 'links');
+  const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
+  if (o) links.appendChild(o);
+  if (d) links.appendChild(d);
+  if (links.childNodes.length) a.appendChild(links);
+  return a;
+}
+
+// handlers: { close, loadMore, useFeed, usePage }
+export function createLayer(handlers) {
+  const host = document.createElement('div');
+  host.id = 'barefeed-layer';
+  const root = host.attachShadow({ mode: 'open' });
+  const style = el('style'); style.textContent = CSS;
+  const layer = el('div', 'layer'), strip = el('div', 'strip'), col = el('div', 'col');
+  const bar = el('div', 'bar'), lines = el('div');
+  const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
+  const closeBtn = btn('Close (Esc)', () => handlers.close());
+  feedBtn.hidden = pageBtn.hidden = true;
+  bar.append(el('b', '', 'barefeed preview'), feedBtn, pageBtn, closeBtn);
+  strip.append(bar, lines);
+  const posts = el('div'), msg = el('div'), more = btn('Load more', () => handlers.loadMore());
+  more.className = 'more'; more.hidden = true;
+  col.append(msg, posts, more);
+  layer.append(strip, col);
+  root.append(style, layer);
+
+  const line = (parts, cls) => { const d = el('div', 'line' + (cls ? ' ' + cls : '')); for (const [k, v] of parts) { if (k) d.appendChild(el('span', 'k', k + ' ')); d.appendChild(document.createTextNode(v + '  ')); } return d; };
+  const ms = (n) => (n == null ? '-' : n + ' ms');
+
+  return {
+    host, root,
+    // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
+    setStrip(info) {
+      lines.replaceChildren();
+      const s = info.stats;
+      if (s) {
+        lines.append(
+          line([['route', `${s.route.id} ${s.route.name}`], ['why', s.route.reason]]),
+          line([['found', String(s.found)], ['kept', String(s.kept)], ['author', String(s.has.author)], ['text', String(s.has.text)], ['picture', String(s.has.picture)], ['link', String(s.has.link)], ['time', String(s.has.time)]]),
+          line([['dropped', Object.entries(s.dropped).map(([k, v]) => `${k} ${v}`).join(', ')]]));
+      }
+      if (info.detectedNote) lines.appendChild(line([['site', info.detectedNote]]));
+      const t = info.timings || {};
+      lines.appendChild(line([['injection', ms(t.inject)], ['finding the feed', ms(t.feed)], ['reading posts', ms(t.read)], ['drawing', ms(t.draw)], ...(t.fetch != null ? [['feed fetch', ms(t.fetch)]] : [])]));
+      for (const n of info.notes || []) lines.appendChild(line([], 'note')).append(n);
+      feedBtn.hidden = !(info.feedUrl && info.mode !== 'feed');
+      pageBtn.hidden = info.mode !== 'feed';
+      more.hidden = !info.canMore;
+    },
+    setPosts(list) { posts.replaceChildren(...list.map(card)); },
+    addPosts(list) { posts.append(...list.map(card)); },
+    setMessage(title, body) {
+      msg.replaceChildren();
+      if (!title) return;
+      const d = el('div', 'empty'); d.appendChild(el('h2', '', title));
+      if (body) d.appendChild(el('p', '', body));
+      msg.appendChild(d);
+    },
+    busy(on, label) { more.disabled = feedBtn.disabled = pageBtn.disabled = on; more.textContent = on && label ? label : 'Load more'; },
+  };
+}

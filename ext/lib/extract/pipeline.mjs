@@ -13,14 +13,18 @@ import { normPost, splitNonPosts } from './normalize.mjs';
 import { chooseRoute } from './route.mjs';
 import { buildStats } from './stats.mjs';
 
-// Route 3: the step-1 session over every screen's tree.
+// Drop counts of a route 3 session result (also used by the layer's "Load more", which keeps reading the same session).
+export function treeDrops(res) {
+  const reposts = res.dropped_social.filter((d) => contextKind(d.context) === 'repost').length;
+  return { ads: res.ads.length, social: res.dropped_social.length - reposts, repost: reposts, notfollowed: res.dropped_notfollowed.length, offcolumn: res.dropped_offcolumn.length, unlabelled: res.dropped_unlabelled.length };
+}
+
+// Route 3: the step-1 session over every screen's tree. The session is returned so the layer can read more screens into it.
 async function treeRoute(site, trees, fetchFields) {
   const s = createFeedSession({ site, fetchFields });
   for (let n = 0; n < trees.length; n++) await s.read(trees[n], n);
   const res = s.result();
-  const reposts = res.dropped_social.filter((d) => contextKind(d.context) === 'repost').length;
-  const drops = { ads: res.ads.length, social: res.dropped_social.length - reposts, repost: reposts, notfollowed: res.dropped_notfollowed.length, offcolumn: res.dropped_offcolumn.length, unlabelled: res.dropped_unlabelled.length };
-  return { posts: res.kept.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3)), drops, container: `${res.feed.layer}:${res.feed.container}` };
+  return { posts: res.kept.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3)), drops: treeDrops(res), session: s, container: `${res.feed.layer}:${res.feed.container}` };
 }
 
 // Route 4: the DOM finder's items -> posts. Same ad / activity filters as route 3, read from the item's own text lines.
