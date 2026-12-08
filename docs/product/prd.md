@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 3, signed off 2026-12-08. Module 0 in progress (in-browser test bench).
+Status: round 4, 2026-12-08. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 next.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -77,6 +77,21 @@ Also answers, as facts:
 - Is Reddit home sorted New limited to the user's subscriptions?
 - Do X and LinkedIn image links still load a day later (signed links may expire)? If often broken, images get saved locally (a later spec change).
 
+**Result (2026-12-08): go.** Scored on the chronological views, details in findings.
+
+| Site | View | Result |
+|---|---|---|
+| Reddit | Following, Sort by New | Pass. 28/28 in exact time order, 0 ads, author/text/link/time 28/28. |
+| X | Following, sort Recent | Pass. 13 posts in order, ads and reposts dropped, links 13/13. Times only as X shows them ("16m", "Dec 6"); X puts no exact time in the page. |
+| LinkedIn | Most recent first | Pass except post links. **Accepted deviation:** LinkedIn items link to the author's profile, not the post. Post ids exist only in LinkedIn's embedded page state, not tied to the posts; reading it would be per-site code. Revisit in M2 if a direct link matters in daily use. |
+
+Decided along the way (signed off by the user 2026-12-08):
+- **Feed detection is layered:** the site's own labels (`feed`/`article` roles) first, else the container that grows while scrolling, then a same-column check. Sidebars and landmark regions are never the feed.
+- **Only original posts by sources the user follows.** Dropped: ads, "likes this / commented / Followed by" activity, reposts, posts whose author shows a Follow or Join button. Kept per post: author, time, text, pictures, video still, link. Engagement (likes, comments, saves) is a click on the link.
+- **Output is clean Markdown** of the extracted posts (Turndown-style) when there is no RSS. Whole-page conversion and Readability were compared on a real feed page and rejected for feeds: the first keeps every control, the second keeps one post.
+- **Reddit private RSS is off** (the prefs page still lists it; it returns Not Found). Reddit stays on the extractor.
+- **Chronological views need a click:** X Following + Recent, LinkedIn Most recent first (resets between sessions), Reddit Following + New. The M0 bench clicks these itself; how the product handles it is an M2 question.
+
 ### M1 — Read this page
 
 Click the extension on any page and it redraws the page cleanly in a full-screen layer on top. Article pages: Readability text with pictures in frames, late-loading pictures filled in. List and feed pages: the M0 extractor, one card per post. Nothing stored, nothing scheduled. It is also the visual check of the M0 extractor on any site.
@@ -102,8 +117,9 @@ One chronological scroll: source, author, time, text, images in full, link to th
 
 ## Open questions
 
-- LinkedIn ordering (M0 answers).
-- Reddit home New = subscriptions only? (M0 answers).
-- Image link expiry on X and LinkedIn (M0 answers).
+- ~~LinkedIn ordering~~ Answered by M0: "Most recent first" exists, but LinkedIn resets to Most relevant between sessions.
+- ~~Reddit home New = subscriptions only?~~ Answered by M0: Reddit's Following tab shows joined communities only (no Join buttons on 28 posts).
+- Image link expiry on X and LinkedIn (not yet measured: needs a day-old run; carry into M2).
+- How the product keeps feeds on their chronological view (sites reset it) and whether it may click view controls itself (M2 answers).
 - Ban risk of scheduled hidden-tab refresh on X and LinkedIn, and the safe interval (M2 answers).
 - Exact shape of barebrowse's page-side export (decided when M2 starts).

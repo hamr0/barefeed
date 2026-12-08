@@ -48,3 +48,11 @@ Source: m0 extension runs 08:12–08:30, curl test, user's RSS reader, scratchpa
 - Render comparison on one saved Reddit page (3.8 MB HTML): whole page → Turndown = 159 KB / 5,453 words, mostly controls (menus, vote and share buttons, icons); Readability → Turndown = 243 words, one post picked as "the article"; extractor → Markdown = 12 KB / 1,385 words, 28 posts, no UI text. Decision: Markdown of the extracted posts is the clean fallback output when there is no RSS.
 - Product rule (user decision): only original posts by sources the user follows. Drop social-context items (likes, comments, Followed by, reposts) and posts whose author shows a Follow/Join button. Engagement is a click on the link. Reddit Following/New had none to drop; LinkedIn Most recent had 3 of 7 network-activity posts.
 - LinkedIn's view menu choice is "Most recent first"; the text fallback must allow the trailing "first". LinkedIn resets to Most relevant between sessions.
+
+## 2026-12-08: LinkedIn post links, M0 closed
+
+Source: m0 extension run linkedin-08-40-47 (dbg fields, page.html).
+
+- LinkedIn's new layout puts no post id on the post or its 4 ancestors: no urn in any attribute, only author/company/search/feed hrefs. The only per-post route is the "Open control menu for post by <name>" menu ("Copy link to post", writes the clipboard).
+- Post ids do appear in the 7.8 MB page, but only inside LinkedIn's embedded state blob (`reactionState-urn:li:activity:<id>`), about 5 ids for 8 posts, with nothing tying an id to a post on screen.
+- Decision (user, option A): LinkedIn items link to the author's profile. M0 closed as go on all three sites with that one deviation.
