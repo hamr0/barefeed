@@ -6,3 +6,4 @@ ext/test/fixtures/
 ext/vendor/
 poc/dom/out/
 poc/protocol/out/
+poc/combined/out/
