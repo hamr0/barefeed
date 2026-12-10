@@ -205,7 +205,8 @@ export function findShape(document, opts = {}) {
       if (hs.size === 1) { if (getComputedStyle(n).display === 'inline') return; const h = [...hs][0]; (by.get(h) || by.set(h, []).get(h)).push(n); return; }
       for (const c of kids(n)) down(c);
     })(el);
-    const us = [...by.values()].filter((els) => els.map(textOfNode).join(' ').length >= UNIT_TEXT);
+    // a unit's size is its longest piece of text: the same label link repeated three times is not a headline
+    const us = [...by.values()].filter((els) => Math.max(...els.map((e) => textOfNode(e).length)) >= UNIT_TEXT);
     // sub-items repeat in shape: at least two units look alike (a post with a title link and a quoted link does not)
     const shapes = new Map();
     for (const els of us) { const k = sig(els[0]); shapes.set(k, (shapes.get(k) || 0) + 1); }
@@ -213,8 +214,10 @@ export function findShape(document, opts = {}) {
   }
   const UNIT_TEXT = 20, SPLIT_SHARE = 0.1, SPLIT_SIZE = 2;
   function split(c) {
-    // only items far longer than the typical item are looked at: a story card that is several cards is much longer than its siblings
-    const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 1] || 1;
+    // only items far longer than a typical single card are looked at: a story card that is several cards is much longer than its
+    // siblings. The reference is the lower quartile, not the median: on a page of sections (2 to 10 stories each) the median item is
+    // already a section, and nothing is far longer than that.
+    const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 2] || 1;
     const parts = c.groups.map((g, i) => (g.length === 1 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
     const compound = parts.filter((u) => u.length >= 2).length;
     if (compound < c.n * SPLIT_SHARE) return c;
