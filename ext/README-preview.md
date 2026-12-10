@@ -41,6 +41,8 @@ The first line under the title says what was drawn and from where:
 - "This page is many sections (...); showing its RSS feed. [Show page reading anyway]": the page reading failed the self-check and the feed took over.
 - "...Warning: this reading may be unreliable (...)": the page reading failed the self-check and there is no feed to fall back to.
 
+Sectioned pages (a news front page: several sections, each a grid of cards): same-shaped containers are read as one list, and a card that is several story cards (each its own block with its own link and a headline) is cut into them (ext/lib/extract/shape.mjs `unite`, `split`).
+
 The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (one post far longer than the rest, made of many headline-sized lines).
 
 ## The stats strip

@@ -168,13 +168,62 @@ export function findShape(document, opts = {}) {
     }
   }
 
-  if (opts.only) {   // a feed learned earlier: only its container, same grouping
-    const c = byIds(opts.only.ids);
-    if (!c) return [];
-    scan(c);
-    cands.splice(0, cands.length, ...cands.filter((x) => x.how === opts.only.how).sort((a, b) => b.score - a.score).slice(0, 1));
-  } else {
-    // walk light DOM and open shadow roots
+
+  // ---- sectioned pages: one list per section, and several stories inside one slot ----
+  // Same-shaped containers (same path with the child numbers taken away, same grouping) are ONE list: a news front page is a
+  // stack of sections, each a grid of cards. Their items are joined in page order and the scores added.
+  const UNITE_SHARE = 0.5;
+  const shapeKey = (c) => label(c.container).replace(/:nth-of-type\(\d+\)/g, '') + '|' + c.how;
+  function unite(list) {
+    const by = new Map();
+    for (const c of list) (by.get(shapeKey(c)) || by.set(shapeKey(c), []).get(shapeKey(c))).push(c);
+    const out = [];
+    for (const [key, all] of by) {
+      // one list per container (a container can hold several groups of items), each of the unlike containers a section
+      const one = [...new Map(all.slice().sort((a, b) => a.score - b.score).map((c) => [c.container, c])).values()];
+      // only sections about as big as the biggest are one list (a few small lists of the same kind are not sections of a big one)
+      const top = Math.max(...one.map((c) => c.score)), mem = one.filter((c) => c.score >= UNITE_SHARE * top);
+      out.push(...all.filter((c) => !mem.includes(c)));
+      if (mem.length < 2 || mem.some((m) => mem.some((o) => o !== m && o.items.some((it) => it.nodes.some((n) => n.contains(m.container)))))) { out.push(...mem); continue; }
+      mem.sort((a, b) => (a.container.compareDocumentPosition(b.container) & 4 ? -1 : 1));
+      const best = mem.slice().sort((a, b) => b.score - a.score)[0];
+      const items = mem.flatMap((m) => m.items);
+      out.push({ ...best, container: mem[0].container, items, n: items.length, score: mem.reduce((s, m) => s + m.score, 0), withLink: items.filter((i) => i.hasLink).length, groups: items.map((i) => i.nodes), key, members: mem.length });
+    }
+    return out;
+  }
+  // An item that holds several stories (each its own link with a headline-sized text) is cut into them: the units are the highest
+  // descendants holding exactly one link target; units with the same target (picture link + headline link) stay together.
+  const hrefKey = (a) => { const h = (a.getAttribute('href') || '').replace(/#.*$/, ''); return h && !/^javascript:/i.test(h) ? h : null; };
+  const hrefsIn = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map(hrefKey).filter(Boolean));
+  const textOfNode = (n) => (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+  function unitsOf(el) {
+    const by = new Map();
+    (function down(n) {
+      const hs = hrefsIn(n);
+      if (!hs.size) return;
+      if (hs.size === 1) { if (getComputedStyle(n).display === 'inline') return; const h = [...hs][0]; (by.get(h) || by.set(h, []).get(h)).push(n); return; }
+      for (const c of kids(n)) down(c);
+    })(el);
+    const us = [...by.values()].filter((els) => els.map(textOfNode).join(' ').length >= UNIT_TEXT);
+    // sub-items repeat in shape: at least two units look alike (a post with a title link and a quoted link does not)
+    const shapes = new Map();
+    for (const els of us) { const k = sig(els[0]); shapes.set(k, (shapes.get(k) || 0) + 1); }
+    return Math.max(0, ...shapes.values()) >= 2 ? us : [];
+  }
+  const UNIT_TEXT = 20, SPLIT_SHARE = 0.1, SPLIT_SIZE = 2;
+  function split(c) {
+    // only items far longer than the typical item are looked at: a story card that is several cards is much longer than its siblings
+    const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 1] || 1;
+    const parts = c.groups.map((g, i) => (g.length === 1 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    const compound = parts.filter((u) => u.length >= 2).length;
+    if (compound < c.n * SPLIT_SHARE) return c;
+    const groups = c.groups.flatMap((g, i) => (parts[i].length >= 2 ? parts[i] : [g]));
+    const items = groups.map(item);
+    return { ...c, items, n: items.length, groups, withLink: items.filter((i) => i.hasLink).length, split: compound };
+  }
+
+  function walkAll() {
     (function walk(root) {
       const all = [root].concat(Array.from(root.querySelectorAll ? root.querySelectorAll('*') : []));
       for (const el of all) {
@@ -183,6 +232,18 @@ export function findShape(document, opts = {}) {
         else if (el.nodeType === 11) scan(el);
       }
     })(document.documentElement);
+  }
+
+  if (opts.only) {   // a feed learned earlier: only its container, same grouping
+    const c = opts.only.key ? null : byIds(opts.only.ids);
+    if (!opts.only.key && !c) return [];
+    if (c) scan(c); else walkAll();
+    const mine = cands.filter((x) => x.how === opts.only.how);
+    const united = opts.only.key ? unite(mine).filter((x) => (x.key || shapeKey(x)) === opts.only.key) : mine;
+    cands.splice(0, cands.length, ...united.sort((a, b) => b.score - a.score).slice(0, 1));
+  } else {
+    walkAll();
+    cands.splice(0, cands.length, ...unite(cands));
   }
 
   // dedupe: same container keep best score; drop candidates nested inside another's items with a lower score
@@ -194,8 +255,8 @@ export function findShape(document, opts = {}) {
     kept.push(c);
     if (kept.length >= TOP) break;
   }
-  return kept.map((c) => ({
-    container: c.container, path: label(c.container), ids: idsOf(c.container), items: c.n, layout: c.lay.kind, how: c.how, K: c.K,
+  return kept.map(split).map((c) => ({
+    key: c.key || null, split: c.split || 0, container: c.container, path: label(c.container), ids: idsOf(c.container), items: c.n, layout: c.lay.kind, how: c.how, K: c.K,
     score: Math.round(c.score), withLink: c.withLink, withTime: c.items.filter((i) => i.hasTime).length, withImage: c.items.filter((i) => i.images).length,
     groups: c.groups,
   }));
@@ -222,7 +283,7 @@ export function readShape(find, read, opts = {}) {
     const hrefs = els.flatMap((e) => Array.from(e.querySelectorAll('a[href]'))).map((a) => a.getAttribute('href')).filter((h) => h && !/^(#|javascript:)/i.test(h) && h !== '/').slice(0, 3);
     return squash(els.map((e) => e.textContent).join(' ')).slice(0, 300) + '|' + hrefs.join('|');
   };
-  out.learned = top.ids != null ? { ids: top.ids, how: top.how } : null;
+  out.learned = top.ids != null ? { ids: top.ids, how: top.how, key: top.key } : null;
   out.container = top.path;
   out.layout = top.layout;
   // lead items: siblings of the container (outside it) that look like its items: same tag, a class most items carry, a link,

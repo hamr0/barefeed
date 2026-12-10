@@ -337,3 +337,22 @@ test('more control: a next page that cannot be fetched is said, and the loop end
   assert.match(o.note, /nothing new in 3 tries.*the next page could not be fetched \(blocked by the page policy\)/);
   assert.doesNotMatch(o.note, /failed:/);
 });
+
+// ---- a sectioned news page: several sections, each a grid of story cards (one slot of each grid holds three stories) ----
+const storyCard = (id) => `<div class="card"><a href="/story/${id}"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="300" height="160"><h3>Story headline number ${id} about something that matters</h3></a><p>Summary of story ${id} in one sentence.</p></div>`;
+const sectioned = (head) => doc(head, `<main>${[0, 1, 2].map((s) => `<section><h2>Section ${s}</h2><div class="grid">${storyCard(`${s}-0`)}${storyCard(`${s}-1`)}<div class="slot">${[2, 3, 4].map((k) => storyCard(`${s}-${k}`)).join('')}</div>${storyCard(`${s}-5`)}${storyCard(`${s}-6`)}</div></section>`).join('')}</main>`);
+
+test('sectioned page: every story of every section is its own card, no merged warning', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(sectioned(''), scenario(`${describe}
+  out.links = [...layerOf().querySelectorAll('article a[href]')].map((a) => a.getAttribute('href')).filter((h) => /story/.test(h)); out.texts = [...layerOf().querySelectorAll('article')].map((c) => c.textContent);`), { base: 'https://news.test/' });
+  assert.equal(o.cards, 21, 'three sections of seven stories');
+  assert.doesNotMatch(o.caption, /Warning|many sections/);
+  assert.equal(new Set(o.links).size, 21);
+  assert.ok(o.texts.every((t) => (t.match(/Story headline/g) || []).length === 1), 'one headline per card');
+});
+
+test('prose with several inline links is not cut into pieces', { skip: skipChromium || skipBuild }, () => {
+  const para = (i) => `<p>Paragraph ${i} of an essay that goes on for a good while about one subject, with <a href="/a/${i}">a long link text number one ${i}</a> and <a href="/b/${i}">a long link text number two ${i}</a> inside the sentence.</p>`;
+  const o = runInPage(doc('', `<article><h1>An essay</h1>${Array.from({ length: 12 }, (_, i) => para(i)).join('')}</article>`), scenario(describe), { base: 'https://blog.test/' });
+  assert.ok(o.cards <= 12, `cards ${o.cards}`);
+});
