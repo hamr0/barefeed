@@ -235,3 +235,105 @@ test('load more: a list that ends stops after three rounds with nothing new and 
   assert.equal(o.cards, 35);
   assert.match(o.note, /nothing new in 3 tries/);
 });
+
+// ---- round 2: "Load 50 more" pressed again and again ----
+// A headless page gets scroll events only when it gets a frame, which a virtual-time run gives at its own pace; these pages watch
+// the scroll position on a short timer instead, so what is tested is the reader's loop and not the browser's event timing.
+const press = `const L = globalThis.__barefeedLayer; const press = async () => { layerOf().querySelector('.more').click(); await new Promise((r) => setTimeout(r, 30)); while (L.state.loading) await new Promise((r) => setTimeout(r, 30)); return L.state.posts.length; };`;
+const polled = (limit) => endless(limit).replace(/box\.addEventListener\('scroll', \(\) => \{(.*)\}\);/, (m, body) => `setInterval(() => {${body}}, 5);`);
+const polledFeed = (limit) => polled(limit).replace('<div id="list"></div>', '<div id="list" role="feed"></div>').replace("d.className = 'item';", "d.className = 'item'; d.setAttribute('role', 'article'); d.setAttribute('aria-label', 'Post ' + i);");
+
+for (const [name, html] of [['inner scroller (repeated blocks)', polled(5000)], ['inner scroller (labelled feed)', polledFeed(5000)]]) {
+  test(`load more pressed again: ${name} grows by 50 on every press`, { skip: skipChromium || skipBuild }, () => {
+    const o = runInPage(html, scenario(`${press} out.n0 = L.state.posts.length; out.route = layerOf().querySelector('.strip').textContent.match(/route \\d/)[0]; out.n1 = await press(); out.n2 = await press(); out.note = layerOf().querySelector('.note').textContent; out.cards = layerOf().querySelectorAll('article').length; out.btn = layerOf().querySelector('.more').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+    assert.ok(o.n0 >= 50, `auto ${o.n0} (${o.route})`);
+    assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} (${o.route}) ${o.note}`);
+    assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+    assert.equal(o.cards, o.n2);
+    assert.equal(o.btn, 'Load 50 more');
+  });
+}
+
+// A list in the window, items the page adds when the window is near its end; a button; HN-style "More" pages.
+const story = (i) => `<div class="story"><h2><a href="/p/${i}">Story title number ${i} in the list</a></h2><p>Summary ${i} of the story, a sentence long.</p></div>`;
+const stories = (a, b) => Array.from({ length: b - a }, (_, k) => story(a + k)).join('');
+const windowList = doc('<style>li{margin-bottom:40px}</style>', `<ul>${Array.from({ length: 25 }, (_, i) => `<li><a href="/p/${i}">Story title number ${i} in the list</a> <span>by someone ${i}</span></li>`).join('')}</ul><script>
+let n = 25; setInterval(() => { if (scrollY > 0 && innerHeight + scrollY >= document.body.scrollHeight - 200) { document.querySelector("ul").insertAdjacentHTML("beforeend", Array.from({ length: 1 }, (_, k) => '<li><a href="/p/' + (n + k) + '">Story title number ' + (n + k) + ' in the list</a> <span>by someone ' + (n + k) + '</span></li>').join('')); n += 1; } }, 5);
+</script>`);
+const buttonList = (label, attrs = '') => doc('<style>.story{height:100px;box-sizing:border-box}</style>', `<main id="m">${stories(0, 25)}</main><button id="b" ${attrs}>${label}</button><script>
+let n = 25; document.getElementById('b').addEventListener('click', () => { document.getElementById('m').insertAdjacentHTML('beforeend', Array.from({ length: 25 }, (_, k) => '<div class="story"><h2><a href="/p/' + (n + k) + '">Story title number ' + (n + k) + ' in the list</a></h2><p>Summary ' + (n + k) + ' of the story, a sentence long.</p></div>').join('')); n += 25; });
+</script>`);
+const pagesOf = (href) => `(() => { const pg = (p) => '<!doctype html><html><body><table><tbody>' + Array.from({ length: 25 }, (_, k) => { const i = p * 25 + k; return '<tr class="story"><td><a href="p/' + i + '">Story title number ' + i + ' in the list</a><span>Summary ' + i + ' of the story, a sentence long.</span></td></tr>'; }).join('') + '<tr><td><a class="more" rel="next" href="${href}' + (p + 1) + '">More</a></td></tr></tbody></table></body></html>';
+  globalThis.__fetched = []; globalThis.fetch = async (u) => { globalThis.__fetched.push(String(u)); const p = Number(String(u).split('=').pop()); return { ok: true, text: async () => pg(p) }; }; })();`;
+const nextPage = doc('', `<table><tbody>${Array.from({ length: 25 }, (_, i) => `<tr class="story"><td><a href="p/${i}">Story title number ${i} in the list</a><span>Summary ${i} of the story, a sentence long.</span></td></tr>`).join('')}<tr><td><a class="more" rel="next" href="/news?p=1">More</a></td></tr></tbody></table>`);
+
+test('load more pressed again: a list in the window, filled when the window nears its end, grows on every press and the layer is never the list read', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(windowList, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.n2 = await press(); out.learned = L.state.shapeSession && L.state.shapeSession.learned && L.state.shapeSession.learned.ids; out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1}`);
+  assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2}`);
+  assert.doesNotMatch(o.learned, /#/, `the reader learned the layer's own shadow root as the list: ${o.learned}`);
+  assert.equal(o.cards, o.n2);
+});
+
+test('more control: a "Show more" button after the list is pressed when scrolling brings nothing', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(buttonList('Show more'), scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.note = layerOf().querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `press ${o.n0} -> ${o.n1}`);
+  assert.match(o.note, /used the page's "more" control/);
+});
+
+test('more control: a menu or a form submit that says "More" is not pressed', { skip: skipChromium || skipBuild }, () => {
+  for (const attrs of ['aria-haspopup="menu"', 'aria-expanded="false"']) {
+    const o = runInPage(buttonList('More', attrs), scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length;`), { base: 'https://feed.test/', stripScripts: false });
+    assert.equal(o.n0, 25, attrs);
+  }
+});
+
+test('more control: HN-style "More" link to the next page of the same site is fetched into the list, page after page; a link off the site is not', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.fetched = globalThis.__fetched; out.injected = L.state.injected.length; out.links = [...layerOf().querySelectorAll('article a')].map((a) => a.href).filter((h) => !h.startsWith('https://news.test/')).length;`, { pre: pagesOf('/news?p=') }), { base: 'https://news.test/news', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `press ${o.n0} -> ${o.n1}`);
+  assert.deepEqual(o.fetched.slice(0, 2), ['https://news.test/news?p=1', 'https://news.test/news?p=2'], 'one page after the other, each once');
+  assert.equal(new Set(o.fetched).size, o.fetched.length);
+  assert.equal(o.links, 0);
+  assert.ok(o.injected > 0);
+  assert.equal(o.pageSame, true, 'closing the layer takes the fetched rows out of the page again');
+  const off = runInPage(nextPage.replace('/news?p=1', 'https://elsewhere.test/news?p=1'), scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length; out.fetched = globalThis.__fetched;`, { pre: pagesOf('/news?p=') }), { base: 'https://news.test/news', stripScripts: false });
+  assert.equal(off.n0, 25);
+  assert.deepEqual(off.fetched, []);
+});
+
+// ---- round 2: video stills and slow lazy pictures ----
+test('lazy thumbnails: a page that needs a moment on screen before it sets the address gets that moment', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('', `<div style="height:300px"></div><div id="contents">${videoItems.replace(/height:180px/g, 'height:900px').replace(/<img class="th" alt=""/g, '<img class="th lazy" alt=""')}</div>
+    <script>setInterval(() => document.querySelectorAll('.lazy:not([src])').forEach((i) => { const r = i.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) { i._t = (i._t || 0) + 10; if (i._t >= 90) i.src = 'https://img.test/slow-' + Math.random() + '.jpg'; } }), 10);</script>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = r.querySelectorAll('article img').length; out.scroll = window.scrollY;`, { runOpts: ', autoFill: false' }), { base: 'https://video.test/watch?v=now', stripScripts: false });
+  assert.equal(o.scroll, 0);
+  assert.equal(o.srcs, 8, 'each picture was kept on screen long enough to load');
+});
+
+const ytLinks = Array.from({ length: 5 }, (_, i) => `https://www.youtube.com/watch?v=dQw4w9WgXc${i}`);
+const linkList = (hrefs) => doc('', `<ul>${hrefs.map((h, i) => `<li><a href="${h}">Story title number ${i} in the list</a> <span>by someone ${i}</span> <a href="/s/${i}">${i} comments</a></li>`).join('')}</ul>`);
+test('video stills: a card whose link is a YouTube video gets its published still; a host with no public still keeps no invented one', { skip: skipChromium || skipBuild }, () => {
+  const hrefs = [...ytLinks, 'https://youtu.be/abcdefghij1', 'https://vimeo.com/123456789', 'https://example.org/a-story'];
+  const o = runInPage(linkList(hrefs), scenario(`const r = layerOf(); out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = r.querySelectorAll('a.vph').length; out.cards = r.querySelectorAll('article').length;`, { runOpts: ', autoFill: false' }), { base: 'https://lobste.rs/' });
+  assert.equal(o.cards, 8);
+  assert.deepEqual(o.imgs, [...ytLinks.map((h) => `https://i.ytimg.com/vi/${h.split('=')[1]}/hqdefault.jpg`), 'https://i.ytimg.com/vi/abcdefghij1/hqdefault.jpg']);
+  assert.equal(o.ph, 0);
+});
+
+test('video stills: on a video page, cards that link back to that same video (its comments) get no still; other videos do', { skip: skipChromium || skipBuild }, () => {
+  const hrefs = ['https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx1', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx2', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx3', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx4', 'https://www.youtube.com/watch?v=otherVideo1'];
+  const o = runInPage(linkList(hrefs), scenario(`const r = layerOf(); out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = r.querySelectorAll('a.vph').length; out.cards = r.querySelectorAll('article').length;`, { runOpts: ', autoFill: false' }), { base: 'https://www.youtube.com/watch?v=dQw4w9WgXc0' });
+  assert.equal(o.ph, 0, 'no video box on a comment either');
+  assert.equal(o.cards, 5);
+  assert.deepEqual(o.imgs, ['https://i.ytimg.com/vi/otherVideo1/hqdefault.jpg']);
+});
+
+test('more control: a next page that cannot be fetched is said, and the loop ends normally with what it has', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length; out.note = layerOf().querySelector('.note').textContent;`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked by the page policy'); };" }), { base: 'https://news.test/news', stripScripts: false });
+  assert.equal(o.n0, 25);
+  assert.match(o.note, /nothing new in 3 tries.*the next page could not be fetched \(blocked by the page policy\)/);
+  assert.doesNotMatch(o.note, /failed:/);
+});

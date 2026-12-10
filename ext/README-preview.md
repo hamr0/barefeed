@@ -56,8 +56,10 @@ The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have t
 
 - Time is not a focus: relative times ("3 hours ago") are shown as the page gives them.
 - X and LinkedIn: set the chronological view by hand first (X "Following", LinkedIn "Recent"). The preview reads the view you are on and does not switch it.
-- Pictures are fetched by the browser from the site's own servers, like on the page.
-- Load more waits about a second per round; a slow site may need another press of "Load 50 more".
+- Pictures are fetched by the browser from the site's own servers, like on the page. The one exception: a card whose link is a YouTube video (watch, shorts, embed, live, youtu.be) and that has no picture of its own shows YouTube's published still for that video (i.ytimg.com/vi/<id>/hqdefault.jpg), so that request goes to YouTube. The table of such hosts is ext/lib/extract/video-still.mjs; Vimeo and others publish no fixed still address and are not in it. On a video page, cards that link back to that same video (its comments) get neither still nor video box.
+- Load more waits about a second per round, longer on each round that brings nothing (a slow page is not an empty page); a slow site may still need another press of "Load 50 more".
+- When scrolling brings nothing, Load more looks for the page's own "Show more" / "Load more" / "More" / "Next" control after the last post (or a rel=next link). A button is pressed; a link to another page of the same site is fetched and its items are put at the end of the list under the layer (taken out again when the layer closes), page after page, each page once. Menus, navigation, form buttons and links to other sites are never used. A page that blocks the fetch is said in the note. The strip note says how often the control was used.
+- While Load more reads, the layer is taken off the screen for the length of the read, so the readers never mistake the layer's own cards for the page's list.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge.
 - The preview was tested on saved pages in Chromium; this is its first run in Firefox.

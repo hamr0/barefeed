@@ -2,6 +2,7 @@
 // stats strip on top. Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs
 // reach href or src.
 import { whenOf } from '../lib/extract/markdown.mjs';
+import { videoStill } from '../lib/extract/video-still.mjs';
 
 const CSS = `:host{all:initial}
 .layer{position:fixed;inset:0;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
@@ -26,6 +27,10 @@ const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i 
 
 // a video with no still: a plain box with the link, so the card never shows nothing where the video is
 const placeholder = (href) => { const u = safeUrl(href); if (!u) return null; const a = el('a', 'vph', '▶ Video (no still available): open it'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+// the still of the video a link points to, unless that is the video of the page itself (its comments link back to it: a still on
+// every comment says nothing)
+const ownVideo = (href) => { const own = videoStill(document.baseURI); return !!own && videoStill(href) === own; };
+const stillOf = (href) => (ownVideo(href) ? null : videoStill(href));
 const VIDEO_LINK = /\/watch\?(?:[^#]*&)?v=|\/shorts\/|\/videos?\/|^https?:\/\/youtu\.be\//i;
 
 export function card(p) {
@@ -33,7 +38,7 @@ export function card(p) {
   a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
   for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
   for (const v of p.videos || []) {
-    const i = picture(v.poster), l = link(v.link, '▶ video');
+    const i = picture(v.poster || stillOf(v.link)), l = link(v.link, '▶ video');
     const ph = i ? null : placeholder(v.link);
     if (i) a.appendChild(i);
     if (ph) a.appendChild(ph);
@@ -41,7 +46,11 @@ export function card(p) {
   }
   const shown = [];
   for (const s of p.images || []) { const i = picture(s); if (i) { a.appendChild(i); shown.push(i); } }
-  if (!shown.length && !(p.videos || []).length && VIDEO_LINK.test(p.link || '')) { const ph = placeholder(p.link); if (ph) a.appendChild(ph); }
+  if (!shown.length && !(p.videos || []).length && VIDEO_LINK.test(p.link || '') && !ownVideo(p.link)) {   // a video link and no picture: its published still, else the plain box
+    const still = picture(stillOf(p.link)), ph = still ? null : placeholder(p.link);
+    if (still) a.appendChild(still);
+    if (ph) a.appendChild(ph);
+  }
   const links = el('div', 'links');
   const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
   if (o) links.appendChild(o);
