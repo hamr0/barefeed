@@ -44,6 +44,19 @@ test('manifest: MV3 keys Firefox reads, files it names exist', () => {
   assert.match(fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8'), /dist\/barefeed\.js/);
 });
 
+test('build: vendor/ and dist/ are never missing or half-written while a build runs (test files run in parallel and read them)', { skip: skipBuild }, async () => {
+  const { spawn } = await import('node:child_process');
+  const files = ['vendor/prune.js', 'vendor/aria.js', 'vendor/links.js', 'vendor/ax-inpage.js', 'dist/barefeed.js'].map((f) => path.join(EXT, f));
+  let running = 0, missing = 0, empty = 0, n = 0;
+  const startBuild = () => { running++; spawn('node', [path.join(EXT, 'build.mjs')], { stdio: 'ignore' }).on('exit', () => { running--; if (n++ < 6) startBuild(); }); };
+  startBuild();
+  while (running) {
+    for (const f of files) { try { if (!fs.statSync(f).size) empty++; } catch { missing++; } }
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(missing + empty, 0, `${missing} reads found a file missing and ${empty} found it empty while building`);
+});
+
 test('bundle: one classic script that parses and does not load modules', { skip: skipBuild }, () => {
   new Function(built);   // parse only
   assert.doesNotMatch(built, /^(import|export)\s/m);
@@ -219,8 +232,12 @@ render();
 box.addEventListener('scroll', () => { if (box.scrollTop + box.clientHeight >= box.scrollHeight - 120 && loaded < ${limit}) setTimeout(() => { loaded = Math.min(${limit}, loaded + 10); render(); }, 10); });
 </script>`);
 
+// A headless page gets scroll events only when it gets a frame, which a virtual-time run gives at its own pace; these pages watch
+// the scroll position on a short timer instead, so what is tested is the reader's loop and not the browser's event timing.
+const press = `const L = globalThis.__barefeedLayer; const press = async () => { layerOf().querySelector('.more').click(); await new Promise((r) => setTimeout(r, 30)); while (L.state.loading) await new Promise((r) => setTimeout(r, 30)); return L.state.posts.length; };`;
+const polled = (limit) => endless(limit).replace(/box\.addEventListener\('scroll', \(\) => \{(.*)\}\);/, (m, body) => `setInterval(() => {${body}}, 5);`);
 test('load more: an inner scroll box that unloads old items is walked step by step until 50 posts are read', { skip: skipChromium || skipBuild }, () => {
-  const o = runInPage(endless(300), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.links = new Set(S().posts.map((p) => p.link)).size; out.inPage = document.querySelectorAll('.item').length; out.firstGone = !document.querySelector('a[href="/p/0"]'); out.note = (r.querySelector('.note') || {}).textContent; out.btn = r.querySelector('.more').textContent; out.winScroll = window.scrollY;
+  const o = runInPage(polled(300), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.links = new Set(S().posts.map((p) => p.link)).size; out.inPage = document.querySelectorAll('.item').length; out.firstGone = !document.querySelector('a[href="/p/0"]'); out.note = (r.querySelector('.note') || {}).textContent; out.btn = r.querySelector('.more').textContent; out.winScroll = window.scrollY;
   out.more = await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.after = S().posts.length; out.afterNote = r.querySelector('.note').textContent;`.replace(/S\(\)/g, 'globalThis.__barefeedLayer.state')), { base: 'https://feed.test/', stripScripts: false });
   assert.ok(o.cards >= 50, `cards ${o.cards}`);
   assert.equal(o.links, o.cards, 'no post twice');
@@ -231,16 +248,12 @@ test('load more: an inner scroll box that unloads old items is walked step by st
 });
 
 test('load more: a list that ends stops after three rounds with nothing new and says so', { skip: skipChromium || skipBuild }, () => {
-  const o = runInPage(endless(35), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.note = r.querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+  const o = runInPage(polled(35), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.note = r.querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
   assert.equal(o.cards, 35);
   assert.match(o.note, /nothing new in 3 tries/);
 });
 
 // ---- round 2: "Load 50 more" pressed again and again ----
-// A headless page gets scroll events only when it gets a frame, which a virtual-time run gives at its own pace; these pages watch
-// the scroll position on a short timer instead, so what is tested is the reader's loop and not the browser's event timing.
-const press = `const L = globalThis.__barefeedLayer; const press = async () => { layerOf().querySelector('.more').click(); await new Promise((r) => setTimeout(r, 30)); while (L.state.loading) await new Promise((r) => setTimeout(r, 30)); return L.state.posts.length; };`;
-const polled = (limit) => endless(limit).replace(/box\.addEventListener\('scroll', \(\) => \{(.*)\}\);/, (m, body) => `setInterval(() => {${body}}, 5);`);
 const polledFeed = (limit) => polled(limit).replace('<div id="list"></div>', '<div id="list" role="feed"></div>').replace("d.className = 'item';", "d.className = 'item'; d.setAttribute('role', 'article'); d.setAttribute('aria-label', 'Post ' + i);");
 
 for (const [name, html] of [['inner scroller (repeated blocks)', polled(5000)], ['inner scroller (labelled feed)', polledFeed(5000)]]) {
@@ -355,4 +368,17 @@ test('prose with several inline links is not cut into pieces', { skip: skipChrom
   const para = (i) => `<p>Paragraph ${i} of an essay that goes on for a good while about one subject, with <a href="/a/${i}">a long link text number one ${i}</a> and <a href="/b/${i}">a long link text number two ${i}</a> inside the sentence.</p>`;
   const o = runInPage(doc('', `<article><h1>An essay</h1>${Array.from({ length: 12 }, (_, i) => para(i)).join('')}</article>`), scenario(describe), { base: 'https://blog.test/' });
   assert.ok(o.cards <= 12, `cards ${o.cards}`);
+});
+
+// A front page of mixed sections: single-story items and sections of 3 to 5 stories side by side. The median item is already a
+// section, so "far longer than the median" finds nothing to cut; the reference is a single card. Each section also repeats
+// one short label link (3 times): those are labels, not stories.
+test('mixed sections: sections of several stories are cut into their stories whatever the median item is; a repeated label link is no story', { skip: skipChromium || skipBuild }, () => {
+  const lab = '<div class="lab"><a href="/t/sport">Sport news</a></div>';
+  const blk = (id, n) => `<div class="blk">${Array.from({ length: n }, (_, k) => (k % 2 ? lab : '') + storyCard(`${id}-${k}`)).join('')}${lab}</div>`;
+  const html = doc('', `<main>${[1, 1, 1, 1, 1, 1, 3, 4, 5, 3, 4, 5].map((n, i) => blk(i, n)).join('')}</main>`);
+  const o = runInPage(html, scenario(`${describe} out.links = [...layerOf().querySelectorAll('article a[href]')].map((a) => a.getAttribute('href'));`), { base: 'https://news.test/' });
+  assert.equal(o.cards, 6 + 24, 'every story is its own card');
+  assert.equal(o.links.filter((h) => /\/t\/sport/.test(h)).length, 0, 'no label card');
+  assert.doesNotMatch(o.caption, /Warning|many sections/);
 });

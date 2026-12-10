@@ -12,11 +12,13 @@ const OUT = path.join(HERE, 'vendor');
 const BB = [process.env.BAREBROWSE_SRC, path.join(HERE, '..', '..', 'barebrowse', 'src'), path.join(HERE, '..', 'm0', 'node_modules', 'barebrowse', 'src')]
   .filter(Boolean).find((d) => fs.existsSync(path.join(d, 'ax-snapshot.js')));
 if (!BB) { console.error('barebrowse/src not found: set BAREBROWSE_SRC or check out barebrowse next to this repo'); process.exit(1); }
-fs.rmSync(OUT, { recursive: true, force: true });
+// Other processes (the test files run in parallel) read vendor/ and dist/ while this runs: never remove them, and replace each file
+// in one step (write beside, rename over), so a reader sees the old file or the new one, never a missing or half-written one.
+const put = (file, data) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, data); fs.renameSync(tmp, file); };
 fs.mkdirSync(OUT, { recursive: true });
 
 // pure modules, copied byte for byte (prune.js has no imports; aria.js imports ./links.js)
-for (const f of ['prune.js', 'aria.js', 'links.js']) fs.copyFileSync(path.join(BB, f), path.join(OUT, f));
+for (const f of ['prune.js', 'aria.js', 'links.js']) put(path.join(OUT, f), fs.readFileSync(path.join(BB, f)));
 
 // ax-snapshot.js keeps its in-page function private and exports only axSnapshotExpression(base, keep), which is
 // "(<function source>)(<base>, "data-bb-ref", <keep>)". Take the function source from that export and wrap it as a
@@ -26,14 +28,13 @@ const expr = axSnapshotExpression(0, false);
 const tail = `)(0, ${JSON.stringify(REF_ATTR)}, false)`;
 if (!expr.startsWith('(') || !expr.endsWith(tail)) throw new Error('axSnapshotExpression shape changed; update build.mjs');
 const fn = expr.slice(1, expr.length - tail.length);
-fs.writeFileSync(path.join(OUT, 'ax-inpage.js'),
+put(path.join(OUT, 'ax-inpage.js'),
   `(() => {\n  const a = globalThis.__bfAX || { base: 0, keep: false };\n  return (${fn})(a.base, ${JSON.stringify(REF_ATTR)}, a.keep);\n})();\n`);
 console.log('vendor/ built from', BB, ':', fs.readdirSync(OUT).join(', '));
 
 // The extension script. The in-page tree reader is a script whose completion value is the JSON, so it is wrapped as a function.
 const ax = fs.readFileSync(path.join(OUT, 'ax-inpage.js'), 'utf8');
 const DIST = path.join(HERE, 'dist');
-fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
-fs.writeFileSync(path.join(DIST, 'barefeed.js'), bundle(path.join(HERE, 'layer', 'run.mjs'), { prologue: `function axInPage() {\nreturn ${ax}}\n` }));
+put(path.join(DIST, 'barefeed.js'), bundle(path.join(HERE, 'layer', 'run.mjs'), { prologue: `function axInPage() {\nreturn ${ax}}\n` }));
 console.log('dist/ built:', fs.statSync(path.join(DIST, 'barefeed.js')).size, 'bytes barefeed.js');
