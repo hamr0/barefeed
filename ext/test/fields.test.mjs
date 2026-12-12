@@ -51,6 +51,10 @@ test('pictures: same picture in two sizes collapses to the original; document pa
   const s = splitPictures(['https://a.b/img/abcdefgh12.jpg', 'https://a.b/img/qrstuvwx34.jpg'], ['https://a.b/img/abcdefgh12.jpg?x=1']);
   assert.deepEqual(s.images, ['https://a.b/img/qrstuvwx34.jpg']);
   assert.deepEqual(s.stills, ['https://a.b/img/abcdefgh12.jpg?x=1']);
+  // the largest variant wins: no width asked (the original), else the widest
+  const w = (n) => `https://preview.redd.it/slug-v0-lvs7m2yuka6i1.jpeg?width=${n}&crop=smart&s=x${n}`;
+  assert.deepEqual(dedupeImages([w(320), w(1080), w(640)]), [w(1080)]);
+  assert.deepEqual(dedupeImages([w(1080), 'https://preview.redd.it/slug-v0-lvs7m2yuka6i1.jpeg?auto=webp&s=y']), ['https://preview.redd.it/slug-v0-lvs7m2yuka6i1.jpeg?auto=webp&s=y']);
   assert.equal(imageKey('not a url'), 'not a url');
 });
 

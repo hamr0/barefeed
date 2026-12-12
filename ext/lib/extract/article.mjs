@@ -2,6 +2,7 @@
 // The main text is found from the page's first <h1>: climb until the block holds a real amount of paragraph text, then read that
 // block's paragraphs, pictures and video stills. Runs in the page (it reads the DOM); readArticle() -> a post, or null.
 import { readFields } from './page-fields.mjs';
+import { splitPictures } from './fields.mjs';
 
 export const ARTICLE = { minChars: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.2 };
 const BLOCKS = 'p,li,blockquote,pre,h2,h3,h4';
@@ -34,9 +35,10 @@ export function readArticle(document, { site, base } = {}) {
   const title = squash(h1.textContent).replace(/^Post Title:\s*/i, '');
   const f = readFields([{ els: [box] }], { base })[0] || {};
   const body = lines.filter((l) => l !== title);
+  const { images, stills } = splitPictures(f.images, f.posters);
   return {
     chars: total, linkShare: linkText / Math.max(1, squash(box.textContent).length),
-    post: { source: site, author: null, time: f.time || null, time_text: null, text: [title, ...body].join('\n'), images: f.images || [], videos: (f.posters || []).map((poster) => ({ poster, link: base })), link: base, link_kind: 'post', route: 4 },
+    post: { source: site, author: null, time: f.time || null, time_text: null, text: [title, ...body].join('\n'), images, videos: stills.map((poster) => ({ poster, link: base })), link: base, link_kind: 'post', route: 4 },
   };
 }
 

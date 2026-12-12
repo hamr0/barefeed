@@ -223,6 +223,20 @@ test('single post page: the main text (below the video) and the video still are 
   assert.equal(o.more, false);
 });
 
+// The same picture comes twice on one post page: a blurred background copy and the picture itself, one path, different signature
+test('single post page: one picture shown as a blurred copy and again (same path, other query) is one picture; a different picture stays', { skip: skipChromium || skipBuild }, () => {
+  const paras = Array.from({ length: 6 }, (_, i) => `<p>Paragraph ${i} of the post body that goes on for a while to make real text of it, below the media.</p>`).join('');
+  const u = (id, q) => `https://preview.test/p/some-slug-v0-${id}.jpeg?${q}`;
+  const html = doc('', `<main><div class="post"><h1>Post Title: I built a thing</h1>
+    <img src="${u('abcdefgh12345', 'width=640&s=aaa')}" style="width:400px;height:300px;filter:blur(6px)" alt="">
+    <img src="${u('abcdefgh12345', 'width=640&s=bbb')}" style="width:400px;height:300px" alt="">
+    <img src="${u('zzzzzzzz98765', 'width=640&s=ccc')}" style="width:400px;height:300px" alt="">
+    <div class="body">${paras}</div></div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src'));`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
+  assert.equal(o.srcs.length, 2, o.srcs.join('\n'));
+  assert.ok(o.srcs.some((x) => /abcdefgh12345/.test(x)) && o.srcs.some((x) => /zzzzzzzz98765/.test(x)));
+});
+
 // An endless list in its own scroll box that unloads old items (LinkedIn, BBC style)
 const endless = (limit) => doc('<style>#box{height:400px;overflow:auto}.item{box-sizing:border-box;height:80px}</style>', `<div id="box"><div id="top"></div><div id="list"></div></div>
 <script>

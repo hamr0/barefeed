@@ -46,8 +46,12 @@ export function readFields(reqs, opts = {}) {
     return !!(cs.borderRadius && /50%/.test(cs.borderRadius) && w < 130);
   };
   const readImages = (el) => {
+    // A blurred copy is a backdrop; a copy that is not rendered (a hidden zoom/lightbox layer) is the picture shown again, often
+    // from another host, so it cannot be matched by address. Not rendered pictures count only when nothing on the card is rendered.
+    const imgs = [...el.querySelectorAll('img')].filter((i) => !small(i) && !/blur/.test(getComputedStyle(i).filter));
+    const shown = imgs.filter((i) => i.checkVisibility());
     const out = [];
-    for (const i of el.querySelectorAll('img')) { if (small(i)) continue; const raw = imgUrl(i), u = raw && abs(raw); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }
+    for (const i of shown.length ? shown : imgs) { const raw = imgUrl(i), u = raw && abs(raw); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }
     return out;
   };
   // video stills: any element with a poster-ish attribute (custom players), plus <video> without poster -> nearest <img> in its parent

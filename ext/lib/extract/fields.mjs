@@ -14,13 +14,15 @@ export function imageKey(u) {
   const token = file.split('-').pop();
   return token.length >= 8 ? parts.join('/') + '|' + token : x.host + x.pathname;   // short/odd names: full path
 }
-// One URL per identity; prefer the one with the fewest query params (the original), then the first seen.
+// One URL per identity: the largest variant (no width asked = the original, else the widest), then the fewest query params,
+// then the first seen.
+const widthOf = (x) => { const w = x.searchParams.get('width') || x.searchParams.get('w'); return w ? +w || 0 : Infinity; };
 export function dedupeImages(urls) {
   const best = new Map();
   for (const u of urls) {
-    const k = imageKey(u), n = [...new URL(u).searchParams].length;
+    const x = new URL(u), k = imageKey(u), c = { u, w: widthOf(x), n: [...x.searchParams].length };
     const cur = best.get(k);
-    if (!cur || n < cur.n) best.set(k, { u, n });
+    if (!cur || c.w > cur.w || (c.w === cur.w && c.n < cur.n)) best.set(k, c);
   }
   return [...best.values()].map((b) => b.u);
 }

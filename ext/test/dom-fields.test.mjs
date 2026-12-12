@@ -26,6 +26,15 @@ test('pictures: best srcset entry; no data: URLs; no icons or avatars', { skip: 
   assert.deepEqual(f.images, ['https://site.test/s/big.jpg']);
 });
 
+test('pictures: a blurred backdrop copy and a hidden lightbox copy of the shown picture are not read; hidden-only pictures still are', { skip: skipChromium }, () => {
+  const shown = '<img src="https://cdn-a.test/p/shown-v0-abcdefgh1234.jpg?width=640" width="400" height="300">';
+  const f = run(`<div id="it"><img src="https://cdn-a.test/p/back-v0-zzzzzzzz9999.jpg" width="400" height="300" style="filter:blur(8px)">${shown}
+    <div style="display:none"><img src="https://cdn-b.test/original.jpg" width="3000" height="2000"></div></div>`);
+  assert.deepEqual(f.images, ['https://cdn-a.test/p/shown-v0-abcdefgh1234.jpg?width=640']);
+  const g = run('<div id="it"><div style="display:none"><img src="https://cdn-b.test/only.jpg" width="900" height="600"></div></div>');
+  assert.deepEqual(g.images, ['https://cdn-b.test/only.jpg']);
+});
+
 test('time: a <time datetime> wins; the item has no other time', { skip: skipChromium }, () => {
   const f = run('<div id="it"><a href="/p">A post title here</a><time datetime="2026-12-08T10:00:00Z">2 hours ago</time></div>');
   assert.equal(f.time, '2026-12-08T10:00:00Z');
