@@ -19,6 +19,7 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}
 .caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
+.cover{margin:4px 0;padding:14px;border-radius:4px;background:#e4e7eb}.cover .show{font-size:13px;padding:6px 14px}
 .vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -41,26 +42,42 @@ const ownVideo = (href) => { const own = videoStill(document.baseURI); return !!
 const stillOf = (href) => (ownVideo(href) ? null : videoStill(href));
 const VIDEO_LINK = /\/watch\?(?:[^#]*&)?v=|\/shorts\/|\/videos?\/|^https?:\/\/youtu\.be\//i;
 
-export function card(p) {
-  const a = el('article');
-  a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
-  for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
+// the pictures and videos of a post, as nodes (built only when asked for: a covered post loads nothing before it is shown)
+const mediaOf = (p) => {
+  const out = [];
   for (const v of p.videos || []) {
     const pl = v.src ? player(v.src, v.poster || stillOf(v.link)) : null;
     const i = pl ? null : picture(v.poster || stillOf(v.link)), l = link(v.link, '▶ video');
     const ph = i || pl ? null : placeholder(v.link);
-    if (pl) a.appendChild(pl);
-    if (i) a.appendChild(i);
-    if (ph) a.appendChild(ph);
-    if (l) { const d = el('div', 'links'); d.appendChild(l); a.appendChild(d); }
+    if (pl) out.push(pl);
+    if (i) out.push(i);
+    if (ph) out.push(ph);
+    if (l) { const d = el('div', 'links'); d.appendChild(l); out.push(d); }
   }
   const shown = [];
-  for (const s of p.images || []) { const i = picture(s); if (i) { a.appendChild(i); shown.push(i); } }
+  for (const s of p.images || []) { const i = picture(s); if (i) { out.push(i); shown.push(i); } }
   if (!shown.length && !(p.videos || []).length && VIDEO_LINK.test(p.link || '') && !ownVideo(p.link)) {   // a video link and no picture: its published still, else the plain box
     const still = picture(stillOf(p.link)), ph = still ? null : placeholder(p.link);
-    if (still) a.appendChild(still);
-    if (ph) a.appendChild(ph);
+    if (still) out.push(still);
+    if (ph) out.push(ph);
   }
+  return out;
+};
+// The site marked this post's media sensitive or spoiler: it stays behind a cover until pressed. When nothing was found under the
+// cover (the site renders it only on request), pressing gives the link to the post.
+const covered = (p) => {
+  const box = el('div', 'cover'), b = el('button', 'show', 'Sensitive content: show');
+  b.type = 'button';
+  b.addEventListener('click', () => { box.className = ''; const m = mediaOf(p), l = m.length ? null : link(p.link, 'Open the post to see it'); box.replaceChildren(...(m.length ? m : [l || el('span', '', 'The site shows this only on its own page.')])); });
+  box.appendChild(b);
+  return box;
+};
+
+export function card(p) {
+  const a = el('article');
+  a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
+  for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
+  if (p.sensitive) a.appendChild(covered(p)); else for (const n of mediaOf(p)) a.appendChild(n);
   const links = el('div', 'links');
   const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
   if (o) links.appendChild(o);

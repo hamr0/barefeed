@@ -435,3 +435,36 @@ test('video in the card: a media JSON the page declares that names mp4 files giv
   const bad = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" src="javascript:alert(1)" width="320" height="180" style="display:block"></video><video src="blob:https://video.test/${i}" width="320" height="180" style="display:block"></video>`), scenario(videoFacts), vidBase);
   assert.equal(bad.vids.length, 0);
 });
+
+// Sensitive / spoiler media: the site hides it behind its own cover element; the card shows our cover ("Sensitive content: show")
+// and reveals the still and the player (or the link when the site gave nothing to show) only when pressed. Never uncovered by default.
+const coverFacts = `const r = layerOf(); const art = () => r.querySelector('article');
+  out.before = { cards: r.querySelectorAll('article').length, button: art().querySelector('button.show') && art().querySelector('button.show').textContent, vids: art().querySelectorAll('video').length, imgs: art().querySelectorAll('img').length };
+  art().querySelector('button.show').click();
+  out.after = { button: !!art().querySelector('button.show'), vids: [...art().querySelectorAll('video')].map((v) => ({ src: v.getAttribute('src'), poster: v.getAttribute('poster'), muted: v.muted, autoplay: v.autoplay })), imgs: art().querySelectorAll('img').length, links: [...art().querySelectorAll('a')].map((a) => a.textContent) };
+  out.otherCovered = r.querySelectorAll('article button.show').length;`;
+const coverJson = (i) => JSON.stringify({ playbackMp4s: { permutations: [480, 854].map((w) => ({ source: { dimensions: { width: w, height: w / 2 }, url: `https://cdn.test/${i}/res_${w}.mp4` } })) } }).replace(/"/g, '&quot;');
+
+test('sensitive media: a player and a blurred still under the site\'s own cover are covered in the card, and reveal on press (player muted, no autoplay)', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<shreddit-blurred-container reason="nsfw" style="display:block"><img src="https://img.test/p${i}.jpg" width="320" height="180" style="display:block;filter:blur(20px)"><div class="pl" packaged-media-json="${coverJson(i)}" poster="https://img.test/p${i}.jpg" style="display:block;width:320px;height:180px"></div></shreddit-blurred-container>`), scenario(coverFacts), vidBase);
+  assert.deepEqual(o.before, { cards: 8, button: 'Sensitive content: show', vids: 0, imgs: 0 }, 'covered by default: no player, no picture');
+  assert.equal(o.after.button, false);
+  assert.equal(o.after.vids.length, 1);
+  assert.equal(o.after.vids[0].src, 'https://cdn.test/0/res_854.mp4');
+  assert.equal(o.after.vids[0].muted, true);
+  assert.equal(o.after.vids[0].autoplay, false);
+  assert.equal(o.otherCovered, 7, 'only the pressed card is revealed');
+});
+
+test('sensitive media: a spoiler cover that holds only a blurred picture keeps that picture behind the cover; one that holds nothing reveals the link to the post', { skip: skipChromium || skipBuild }, () => {
+  const pic = runInPage(videoPosts((i) => `<shreddit-spoiler style="display:block"><img src="https://img.test/s${i}.jpg" width="320" height="180" style="display:block;filter:blur(30px)"></shreddit-spoiler>`), scenario(coverFacts), vidBase);
+  assert.equal(pic.before.button, 'Sensitive content: show');
+  assert.equal(pic.before.imgs, 0);
+  assert.equal(pic.after.imgs, 1, 'the blurred picture is kept, shown after the press');
+  const none = runInPage(videoPosts(() => '<shreddit-blurred-container reason="nsfw" style="display:block"><div style="height:200px"></div></shreddit-blurred-container>'), scenario(coverFacts), vidBase);
+  assert.equal(none.before.button, 'Sensitive content: show', 'never dropped silently');
+  assert.ok(none.after.links.includes('Open the post to see it'));
+  const plain = runInPage(videoPosts((i) => `<img src="https://img.test/q${i}.jpg" width="320" height="180" style="display:block">`), scenario(`out.covers = layerOf().querySelectorAll('button.show').length; out.imgs = layerOf().querySelectorAll('article img').length;`), vidBase);
+  assert.equal(plain.covers, 0);
+  assert.equal(plain.imgs, 8);
+});

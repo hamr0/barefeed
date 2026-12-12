@@ -38,7 +38,7 @@ export function readArticle(document, { site, base } = {}) {
   const { images, stills } = splitPictures(f.images, f.posters);
   return {
     chars: total, linkShare: linkText / Math.max(1, squash(box.textContent).length),
-    post: { source: site, author: null, time: f.time || null, time_text: null, text: [title, ...body].join('\n'), images, videos: videosOf(stills, f.files, base), link: base, link_kind: 'post', route: 4 },
+    post: { source: site, author: null, time: f.time || null, time_text: null, text: [title, ...body].join('\n'), images, videos: videosOf(stills, f.files, base), ...(f.sensitive ? { sensitive: true } : {}), link: base, link_kind: 'post', route: 4 },
   };
 }
 

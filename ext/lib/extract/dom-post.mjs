@@ -107,7 +107,7 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   // other links in the item (tags, domain, comment count, channel names) are metadata, not post text
   const side = new Set(facts.anchors.filter((a) => a.href !== link).map((a) => a.text));
   const text = textOf(facts.segs, { author, time_text, side });
-  const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null };
+  const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), ...(f.sensitive ? { sensitive: true } : {}), link, link_kind: link ? 'post' : null };
   if (discussion) post.discussion = discussion;
   return post;
 }
