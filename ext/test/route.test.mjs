@@ -69,3 +69,23 @@ test('non-post notice among dated posts is dropped; a list where nothing has an 
   assert.equal(splitNonPosts(bare).posts.length, 6);
   assert.equal(splitNonPosts([...many(2), notice]).posts.length, 3);   // too short a list to judge
 });
+
+// Label cards: a topic or kicker laid out like a story is not a post; short real posts stay.
+const bare = (text, o) => post({ author: null, time: null, time_text: null, text, ...o });
+const stories = (n) => many(n, (i) => ({ author: null, time: null, text: `A full headline about story number ${i} of the day` }));
+test('label cards are non-posts: "Topic: War", "Analysis by Name", a kicker over a section name, the label read again as the author', () => {
+  const labels = [bare('Topic: War'), bare('Topic:\nAI'), bare('Analysis by Courtney Gould'), bare('Analysis\nAustralian cricket'), bare('Topic: Cyber Crime', { author: 'Topic:Cyber Crime' }), bare('Analysis by Daniel Ziffer', { author: 'DAnalysis by Daniel Ziffer' })];
+  for (const l of labels) { const r = splitNonPosts([...stories(6), l]); assert.equal(r.posts.length, 6, l.text); assert.deepEqual(r.dropped, [l]); }
+});
+test('label cards: a short text repeated across many posts is a label whatever its shape; the same text from different authors is not', () => {
+  const rep = Array.from({ length: 4 }, (_, i) => bare('Live blog', { link: `https://x.test/l/${i}` }));
+  assert.equal(splitNonPosts([...stories(8), ...rep]).posts.length, 8);
+  const social = Array.from({ length: 4 }, (_, i) => post({ author: `user${i}`, text: 'lol same', link: `https://x.test/s/${i}` }));
+  assert.equal(splitNonPosts([...stories(8), ...social]).posts.length, 12);
+});
+test('label cards: short real posts stay (an author, a time, a picture, a sentence, a headline, a repo with its description)', () => {
+  const keep = [post({ author: 'alice', text: 'lol same' }), post({ author: 'bob', text: 'TIL' }), post({ author: 'carol', text: 'Update: fixed it' }),
+    bare('Topic: War', { images: ['https://x.test/p.jpg'] }), bare('Sunset', { images: ['https://x.test/p.jpg'] }), bare('Topic: it works.'), bare('Clayton opens up on emotional debut'), bare('Live blog: the final hour'),
+    post({ author: 'NASA', text: 'NASA Moon Base: The First Six Months' }), bare('k3s-io / k3s\nLightweight Kubernetes\nGo'), bare('Topic: War', { time: '2026-12-08T10:00:00Z' })];
+  for (const k of keep) assert.equal(splitNonPosts([...stories(6), k]).posts.length, 7, k.text);
+});

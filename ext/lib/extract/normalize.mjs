@@ -18,10 +18,38 @@ export const isNonPost = (p) => !p.author && !hasTime(p) && !p.link;
 // An item that shows neither author nor time while most items of its list show one of them is a notice, not a post (X's
 // "Update on X's blue checkmark" block among posts that all carry an author and a time). Needs a list of at least 4 and a 60% majority.
 export const ODD_SHARE = 0.6;
+
+// A label card: a topic or kicker the page lays out like a story ("Topic: War", "Analysis by Name", a kicker line over a section
+// name). Its whole text is short (up to LABEL_MAX characters), has no sentence, and it shows no picture, no time and no author of its own
+// (or an "author" that is the label read again). Real short posts keep an author, a picture, or are not label-shaped ("lol same").
+// A short text that is the same in LABEL_REPEAT posts and LABEL_SHARE of the list (but under half of it: a list that says one
+// thing throughout is not made of labels) is a label too, whatever its shape.
+export const LABEL_MAX = 40, LABEL_REPEAT = 3, LABEL_SHARE = 0.2;
+const words = (t) => t.split(/\s+/).filter(Boolean).length;
+const squash = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const labelShaped = (lines) => {
+  const t = lines.join(' ');
+  if (/[.!?…]/.test(t)) return false;
+  const colon = t.match(/^([^:]+):\s*([\p{Lu}\p{N}].*)$/u);   // a label's name starts a capital; a headline's tail does not
+  if (colon && words(colon[1]) <= 3 && words(colon[2]) <= 6) return true;                                     // "Topic: War"
+  if (/^\p{Lu}\p{L}+ by (?:\p{Lu}[\p{L}'’.-]*\s?){1,4}$/u.test(t)) return true;                                  // "Analysis by Name"
+  return lines.length === 2 && /^\p{Lu}\p{L}+$/u.test(lines[0]) && /^\p{Lu}\p{L}+(?: \p{L}+){1,2}$/u.test(lines[1]);   // kicker over a section name
+};
+const labelBase = (p) => {
+  if (hasPic(p) || hasTime(p)) return false;
+  const lines = String(p.text || '').split('\n').filter(Boolean), t = lines.join(' ');
+  if (!lines.length || t.length > LABEL_MAX) return false;
+  const a = squash(p.author), x = squash(t);
+  return !a || a.includes(x);   // the "author" is the label read again, never a name the text merely contains
+};
+
 export function splitNonPosts(posts) {
   const dated = posts.filter((p) => !isNonPost(p));
   const marked = (p) => !!(p.author || hasTime(p));
   const odd = dated.length >= 4 && dated.filter(marked).length >= ODD_SHARE * dated.length;
-  const keep = (p) => !isNonPost(p) && !(odd && !marked(p));
+  const seen = new Map();
+  for (const p of posts) { const k = squash(p.text); if (k && labelBase(p)) seen.set(k, (seen.get(k) || 0) + 1); }
+  const label = (p) => labelBase(p) && (labelShaped(String(p.text).split('\n').filter(Boolean)) || (seen.get(squash(p.text)) >= Math.max(LABEL_REPEAT, LABEL_SHARE * posts.length) && seen.get(squash(p.text)) < posts.length / 2));
+  const keep = (p) => !isNonPost(p) && !(odd && !marked(p)) && !label(p);
   return { posts: posts.filter(keep), dropped: posts.filter((p) => !keep(p)) };
 }
