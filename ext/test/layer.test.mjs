@@ -585,3 +585,23 @@ test('a modal dialog the page opens over the layer does not make Close unreachab
   assert.equal(o.before, true);
   assert.equal(o.after, true, 'the page dialog sits over the layer and takes its clicks');
 });
+
+// ---- right-to-left pages ----
+test('a right-to-left page keeps the layer frame as it is: column centred in the viewport, left-to-right frame, each post text dir=auto', { skip: skipChromium || skipBuild }, () => {
+  const ar = (i) => `<div class="card"><h3><a href="/n/${i}">${i % 2 ? `عنوان الخبر رقم ${i} عن موضوع مهم جدا` : `Headline number ${i} about a story that matters`}</a></h3><p>${i % 2 ? 'هذا نص الخبر الطويل الذي يشرح ما حدث اليوم في المدينة' : 'A summary sentence in English for story ' + i}</p></div>`;
+  const page = `<!doctype html><html dir="rtl" lang="ar"><head><title>t</title></head><body><main>${Array.from({ length: 8 }, (_, i) => ar(i)).join('')}</main></body></html>`;
+  const o = runInPage(page, scenario(`const r = layerOf(); const c = r.querySelector('.col').getBoundingClientRect(); const L = r.querySelector('.layer');
+  out.vw = L.clientWidth; out.left = c.left; out.right = c.right; out.vwFull = innerWidth;
+  out.dirs = [...r.querySelectorAll('article p')].map((p) => p.getAttribute('dir'));
+  out.frameDir = [getComputedStyle(r.querySelector('.strip')).direction, getComputedStyle(r.querySelector('.col')).direction, getComputedStyle(r.querySelector('.head')).direction];
+  out.barFirst = r.querySelector('.bar').firstElementChild.getBoundingClientRect().left;
+  out.arabicAligned = [...r.querySelectorAll('article p')].filter((p) => /[\\u0600-\\u06ff]/.test(p.textContent)).map((p) => getComputedStyle(p).direction);
+  out.cards = r.querySelectorAll('article').length;`), { base: 'https://news.test/' });
+  assert.ok(o.cards >= 6);
+  assert.ok(o.dirs.length && o.dirs.every((d) => d === 'auto'), o.dirs.join());
+  assert.deepEqual(o.frameDir, ['ltr', 'ltr', 'ltr']);
+  assert.ok(o.left >= 0 && o.right <= o.vwFull, `column ${o.left}..${o.right} in ${o.vwFull}`);
+  assert.ok(Math.abs(o.left - (o.vw - o.right)) < 2 && o.left > 100, `column off centre: ${o.left}..${o.right} in ${o.vw} (scrollbar excluded)`);
+  assert.ok(o.barFirst < 40, 'the layer title starts at the left, as on a left-to-right page');
+  assert.ok(o.arabicAligned.every((d) => d === 'rtl'), 'Arabic text reads right-to-left inside its card');
+});

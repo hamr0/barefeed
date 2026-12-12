@@ -4,8 +4,9 @@
 import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
 
-const CSS = `:host{all:initial}
-.layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
+// direction is the one property `all` leaves alone: a page with dir=rtl would flip the layer (scrollbar side, button order, text side)
+const CSS = `:host{all:initial;direction:ltr}
+.layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
 .strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.bar b{font:600 14px system-ui,sans-serif;margin-right:auto}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
@@ -76,7 +77,7 @@ const covered = (p) => {
 export function card(p) {
   const a = el('article');
   a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
-  for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
+  for (const line of (p.text || '').split('\n')) if (line) { const t = el('p', '', line); t.dir = 'auto'; a.appendChild(t); }   // each post's text reads in its own direction; the frame keeps the layer's
   if (p.sensitive) a.appendChild(covered(p)); else for (const n of mediaOf(p)) a.appendChild(n);
   const links = el('div', 'links');
   const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
@@ -90,6 +91,7 @@ export function card(p) {
 export function createLayer(handlers) {
   const host = document.createElement('div');
   host.id = 'barefeed-layer';
+  host.dir = 'ltr';
   const root = host.attachShadow({ mode: 'open' });
   const style = el('style'); style.textContent = CSS;
   const layer = el('dialog', 'layer'), strip = el('div', 'strip'), col = el('div', 'col');
