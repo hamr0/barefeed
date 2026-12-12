@@ -174,15 +174,16 @@ export function findShape(document, opts = {}) {
   // stack of sections, each a grid of cards. Their items are joined in page order and the scores added.
   const UNITE_SHARE = 0.5;
   const shapeKey = (c) => label(c.container).replace(/:nth-of-type\(\d+\)/g, '') + '|' + c.how;
-  function unite(list) {
+  // share: how big a section must be next to the biggest to join it (a learned feed takes all its sections); keyOf: what makes two alike
+  function unite(list, share = UNITE_SHARE, keyOf = shapeKey) {
     const by = new Map();
-    for (const c of list) (by.get(shapeKey(c)) || by.set(shapeKey(c), []).get(shapeKey(c))).push(c);
+    for (const c of list) (by.get(keyOf(c)) || by.set(keyOf(c), []).get(keyOf(c))).push(c);
     const out = [];
     for (const [key, all] of by) {
       // one list per container (a container can hold several groups of items), each of the unlike containers a section
       const one = [...new Map(all.slice().sort((a, b) => a.score - b.score).map((c) => [c.container, c])).values()];
       // only sections about as big as the biggest are one list (a few small lists of the same kind are not sections of a big one)
-      const top = Math.max(...one.map((c) => c.score)), mem = one.filter((c) => c.score >= UNITE_SHARE * top);
+      const top = Math.max(...one.map((c) => c.score)), mem = one.filter((c) => c.score >= share * top);
       out.push(...all.filter((c) => !mem.includes(c)));
       if (mem.length < 2 || mem.some((m) => mem.some((o) => o !== m && o.items.some((it) => it.nodes.some((n) => n.contains(m.container)))))) { out.push(...mem); continue; }
       mem.sort((a, b) => (a.container.compareDocumentPosition(b.container) & 4 ? -1 : 1));
@@ -237,12 +238,17 @@ export function findShape(document, opts = {}) {
     })(document.documentElement);
   }
 
-  if (opts.only) {   // a feed learned earlier: only its container, same grouping
+  // The places that stand where a container stands: same tag, same tag chain up to the document (a list that grows by adding a
+  // section after the last one: each new batch of results is its own container, like the first)
+  const chainOf = (el) => { const out = []; for (let n = hostOf(el); n && n.nodeType === 1; n = n.parentElement || (n.getRootNode && n.getRootNode().host)) out.push(low(n.tagName)); return out.join('<'); };
+  const likeContainers = (c) => { const k = chainOf(c); return [c, ...Array.from(c.getRootNode().querySelectorAll(low(c.tagName))).filter((e) => e !== c && chainOf(e) === k)]; };
+
+  if (opts.only) {   // a feed learned earlier: its container and the containers that stand where it stands, same grouping
     const c = opts.only.key ? null : byIds(opts.only.ids);
     if (!opts.only.key && !c) return [];
-    if (c) scan(c); else walkAll();
+    if (c) likeContainers(c).forEach(scan); else walkAll();
     const mine = cands.filter((x) => x.how === opts.only.how);
-    const united = opts.only.key ? unite(mine).filter((x) => (x.key || shapeKey(x)) === opts.only.key) : mine;
+    const united = opts.only.key ? unite(mine).filter((x) => (x.key || shapeKey(x)) === opts.only.key) : unite(mine, 0, () => 'learned').map((x) => ({ ...x, key: null }));
     cands.splice(0, cands.length, ...united.sort((a, b) => b.score - a.score).slice(0, 1));
   } else {
     walkAll();

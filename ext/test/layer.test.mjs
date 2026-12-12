@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '../bundle.mjs';
 import { FIX } from './helpers.mjs';
-import { runInPage, skipChromium } from './page.mjs';
+import { runInPage, runInLivePage, skipChromium } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let built = null;
@@ -468,3 +468,27 @@ test('sensitive media: a spoiler cover that holds only a blurred picture keeps t
   assert.equal(plain.covers, 0);
   assert.equal(plain.imgs, 8);
 });
+
+// A list that loads more only when a sentinel below it comes into view (a real IntersectionObserver), after a short network
+// delay. (Run in a painting browser: an IntersectionObserver only reports on a rendered frame.) `sections`: each batch arrives as its own new container after the last one (a result list that adds a section per
+// batch), else into the one container. Batches of 20, 12 in all.
+const sentinelList = (sections) => doc('<style>.item{height:90px;box-sizing:border-box}#end{height:40px}</style>', `<main id="main">${sections ? '<section><div class="c" id="c0"></div></section>' : '<div class="c" id="c0"></div>'}</main><div id="end"></div><script>
+let n = 0, batches = 0, busy = false;
+const add = () => {
+  const html = Array.from({ length: 20 }, (_, k) => { const i = n + k; return '<div class="item"><h3><a href="/v/' + i + '">Video title number ' + i + ' in the list</a></h3><p>Channel number ' + i + '</p></div>'; }).join('');
+  if (${sections} && batches) { const s = document.createElement('section'); s.innerHTML = '<div class="c">' + html + '</div>'; document.getElementById('main').appendChild(s); }
+  else document.querySelector('.c').insertAdjacentHTML('beforeend', html);
+  n += 20; batches++; busy = false;
+};
+add();
+new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && !busy && batches < 12) { busy = true; setTimeout(add, 10); } }).observe(document.getElementById('end'));
+</script>`);
+for (const sections of [false, true]) {
+  test(`load more pressed again: a list that grows when a sentinel below it intersects the window (${sections ? 'each batch is a new section container' : 'one container'}) grows by 50 on every press`, { skip: skipChromium || skipBuild }, async () => {
+    const o = await runInLivePage(sentinelList(sections), scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.n2 = await press(); out.note = layerOf().querySelector('.note').textContent; out.cards = layerOf().querySelectorAll('article').length;`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/' });
+    assert.ok(o.n0 >= 50, `auto ${o.n0} ${o.note}`);
+    assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} ${o.note}`);
+    assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+    assert.equal(o.cards, o.n2);
+  });
+}

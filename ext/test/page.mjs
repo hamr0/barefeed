@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 export const CHROMIUM = process.env.CHROMIUM || 'chromium-browser';
 export const haveChromium = (() => { try { execFileSync(CHROMIUM, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -30,4 +30,33 @@ export function runInPage(html, expression, { base = 'https://example.test/', st
     if (r && r.__error) throw new Error(r.__error.split('\n').slice(0, 3).join(' / '));
     return r;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// Same contract as runInPage, but in a real (new headless) browser run over DevTools: it paints frames, so things that need a
+// rendering opportunity (IntersectionObserver, requestAnimationFrame) run as they do for a user. Async; page scripts are kept.
+export async function runInLivePage(html, expression, { base = 'https://example.test/', width = 1280, timeout = 60000 } = {}) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-live-'));
+  const file = path.join(dir, 'page.html');
+  fs.writeFileSync(file, html.replace(/^(\s*<!doctype[^>]*>)?/i, (m) => `${m}<meta charset="utf-8"><base href="${base}">`));
+  const proc = spawn(CHROMIUM, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', `--window-size=${width},1000`, '--remote-debugging-port=0', '--user-data-dir=' + path.join(dir, 'prof'), 'about:blank'], { stdio: 'ignore' });
+  try {
+    let port;
+    for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = fs.readFileSync(path.join(dir, 'prof', 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* not up yet */ } }
+    if (!port) throw new Error('chromium did not start');
+    const target = (await (await fetch(`http://127.0.0.1:${port}/json`, { headers: { connection: 'close' } })).json()).find((t) => t.type === 'page');
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    let id = 0; const pend = new Map(); const events = [];
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { pend.get(d.id)?.(d); pend.delete(d.id); } else events.push(d); };
+    const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend.set(i, (d) => (d.error ? rej(new Error(d.error.message)) : res(d.result))); ws.send(JSON.stringify({ id: i, method, params })); });
+    await send('Page.enable');
+    await send('Page.navigate', { url: 'file://' + file });
+    for (let i = 0; i < 100 && !events.some((e) => e.method === 'Page.loadEventFired'); i++) await sleep(100);
+    let timer;
+    const r = await Promise.race([send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('page run timed out')), timeout); })]).finally(() => clearTimeout(timer));
+    ws.close();
+    if (r.exceptionDetails) throw new Error(String((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text).split('\n').slice(0, 3).join(' / '));
+    return r.result.value === undefined ? null : r.result.value;
+  } finally { proc.kill(); await sleep(300); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
 }
