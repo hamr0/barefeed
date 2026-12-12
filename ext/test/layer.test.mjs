@@ -492,3 +492,29 @@ for (const sections of [false, true]) {
     assert.equal(o.cards, o.n2);
   });
 }
+
+// A virtualised window-scrolled timeline (labelled feed: <article> rows, each in an absolutely positioned <li> moved by translateY inside one
+// tall <ul>; only the rows near the window are in the page; the next batch of rows is added when the window nears the bottom). Row 0 is a
+// long notice that is no post (a service announcement), so the first read finds few posts while the page holds a lot of text.
+const virtualTimeline = () => doc('<style>body{margin:0}main{width:600px;margin:0 auto}ul{margin:0;padding:0;position:relative}li{list-style:none}article{height:500px;box-sizing:border-box;padding:8px}</style>', `<main><h1>Home</h1><section aria-labelledby="tl"><h2 id="tl">Your Home Timeline</h2><div><ul id="ul" style="height:10400px"></ul></div></section></main><script>
+const H = 520, OVER = 3000, BATCH = 20; let total = 20, busy = false; const ul = document.getElementById('ul'), live = new Map();
+const row = (i) => i === 0 ? '<div><div role="heading" aria-level="1">Update on the service</div><div dir="auto"><span>' + 'This notice explains a policy in many words. '.repeat(60) + '</span></div></div>'
+  : '<div role="link" data-href="/u' + (i % 7) + '/status/' + (9000 + i) + '"><article><div><a href="/u' + (i % 7) + '"><span>User ' + (i % 7) + '</span></a> <a href="/u' + (i % 7) + '/status/' + (9000 + i) + '">' + (1 + i % 23) + 'h</a></div><div dir="auto"><span>Post number ' + i + ' says something distinct about topic ' + (i * 37 % 101) + ' for the reader.</span></div></article></div>';
+const render = () => {
+  const top = ul.getBoundingClientRect().top + scrollY, a = scrollY - top - OVER, b = scrollY + innerHeight - top + OVER;
+  for (const [i, li] of [...live]) if (i * H + H <= a || i * H >= b) { live.delete(i); li.remove(); }
+  for (let i = 0; i < total; i++) if (i * H + H > a && i * H < b && !live.has(i)) {
+    const li = document.createElement('li'); li.dataset.index = i; li.style.cssText = 'left:0;position:absolute;top:0;width:100%;transform:translateY(' + i * H + 'px)'; li.innerHTML = row(i); ul.appendChild(li); live.set(i, li);
+  }
+  if (!busy && scrollY + innerHeight > top + total * H - 1500) { busy = true; setTimeout(() => { total += BATCH; ul.style.height = total * H + 'px'; busy = false; render(); }, 60); }
+};
+let queued = false; addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }); render();
+</script>`);
+test('load more: a labelled timeline whose rows are <article>s is a list even when the first read finds few posts next to a long notice (not one article)', { skip: skipChromium || skipBuild }, async () => {
+  const o = await runInLivePage(virtualTimeline(), scenario(`${press} out.n0 = L.state.posts.length; out.single = L.state.single; out.n1 = await press(); out.n2 = await press(); out.note = (layerOf().querySelector('.note') || {}).textContent; out.cards = layerOf().querySelectorAll('article').length;`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/home' });
+  assert.equal(o.single, false, 'read as one article');
+  assert.ok(o.n0 >= 50, `auto ${o.n0} ${o.note}`);
+  assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} ${o.note}`);
+  assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+  assert.equal(o.cards, o.n2);
+});

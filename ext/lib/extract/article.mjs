@@ -4,7 +4,7 @@
 import { readFields } from './page-fields.mjs';
 import { splitPictures, videosOf } from './fields.mjs';
 
-export const ARTICLE = { minChars: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.2 };
+export const ARTICLE = { minChars: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.2, maxArticles: 3 };
 const BLOCKS = 'p,li,blockquote,pre,h2,h3,h4';
 const SKIP = 'script,style,noscript,template,button,nav,aside,footer,header,form,svg,select,[aria-hidden="true"]';
 const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -28,6 +28,8 @@ export function readArticle(document, { site, base } = {}) {
   const chars = (b) => linesOf(b).reduce((n, l) => n + l.length, 0);
   while (box && box !== document.body && chars(box) < ARTICLE.minChars) box = box.parentElement;
   if (!box || box === document.body) return null;
+  // a block of three or more <article> elements is a feed of posts (a timeline), however little of it the list reading kept: not one article
+  if (box.querySelectorAll('article').length >= ARTICLE.maxArticles) return null;
   const lines = linesOf(box);
   const total = lines.reduce((n, l) => n + l.length, 0);
   // a block of headlines is a list, not an article: most of its text sits in links
