@@ -5,7 +5,7 @@ import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
 
 const CSS = `:host{all:initial}
-.layer{position:fixed;inset:0;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
+.layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
 .strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.bar b{font:600 14px system-ui,sans-serif;margin-right:auto}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
@@ -92,7 +92,7 @@ export function createLayer(handlers) {
   host.id = 'barefeed-layer';
   const root = host.attachShadow({ mode: 'open' });
   const style = el('style'); style.textContent = CSS;
-  const layer = el('div', 'layer'), strip = el('div', 'strip'), col = el('div', 'col');
+  const layer = el('dialog', 'layer'), strip = el('div', 'strip'), col = el('div', 'col');
   const bar = el('div', 'bar'), cap = el('div', 'caption'), lines = el('div');
   const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
@@ -105,13 +105,19 @@ export function createLayer(handlers) {
   col.append(msg, posts, more);
   layer.append(strip, col);
   root.append(style, layer);
+  // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
+  // The layer is itself a modal dialog, and shown again when something else has taken the top: the newest modal wins.
+  const open = () => { if (layer.isConnected && !layer.open) layer.showModal(); };
+  const buried = () => { const r = closeBtn.getBoundingClientRect(); return layer.open && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== host; };
+  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.scrollTop = y; };
+  layer.addEventListener('cancel', (e) => e.preventDefault());   // Esc is handled by the run (close), never by the dialog alone
 
   let moreLabel = 'Load more';
   const line = (parts, cls) => { const d = el('div', 'line' + (cls ? ' ' + cls : '')); for (const [k, v] of parts) { if (k) d.appendChild(el('span', 'k', k + ' ')); d.appendChild(document.createTextNode(v + '  ')); } return d; };
   const ms = (n) => (n == null ? '-' : n + ' ms');
 
   return {
-    host, root,
+    host, root, open, raise,
     // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
       lines.replaceChildren();

@@ -15,7 +15,8 @@ import { prune } from '../vendor/prune.js';
 import { formatTree } from '../vendor/aria.js';
 import { createLayer } from './draw.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a sleep that ends at once when the layer is closed (sig = the run's AbortSignal)
+const sleep = (ms, sig) => new Promise((r) => { if (sig && sig.aborted) return r(); const t = setTimeout(r, ms); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 const ms = (t) => Math.round(performance.now() - t);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 const siteOf = (host) => { const p = host.replace(/^www\./, '').split('.'); return (p.length > 1 ? p[p.length - 2] : p[0]).replace(/[^a-z0-9-]/gi, '') || 'site'; };
@@ -66,17 +67,17 @@ function scrollStep(state, anchor) {
   let boxes = anchor ? scrollersAbove(anchor) : state.scrollers.filter((e) => e.isConnected);
   if (anchor) { anchor.scrollIntoView({ block: 'end' }); state.scrollers = boxes; }
   else if (!boxes.length) { const b = biggestScroller(); boxes = b ? [b] : []; state.scrollers = boxes; }
-  for (const e of boxes) e.scrollTop += Math.max(200, e.clientHeight * 0.6);
+  for (const e of boxes) { if (!state.scrolled.has(e)) state.scrolled.set(e, e.scrollTop); e.scrollTop += Math.max(200, e.clientHeight * 0.6); }
   window.scrollBy(0, Math.max(200, window.innerHeight * 0.6));
 }
 // Wait `ms`, longer (up to three times) while the page is still changing: an item that arrives from the network after the scroll.
-async function settlePage(ms) {
+async function settlePage(ms, sig) {
   let last = 0;
   const mo = new MutationObserver(() => { last = performance.now(); });
   mo.observe(document, { childList: true, subtree: true });
   const t0 = performance.now();
-  await sleep(ms);
-  while (last && performance.now() - last < ms / 3 && performance.now() - t0 < ms * 3) await sleep(Math.max(10, ms / 4));
+  await sleep(ms, sig);
+  while (last && !sig.aborted && performance.now() - last < ms / 3 && performance.now() - t0 < ms * 3) await sleep(Math.max(10, ms / 4), sig);
   mo.disconnect();
 }
 
@@ -135,7 +136,7 @@ async function followPage(href, ids) {
 // Pictures a page loads only when they come near the screen: an <img> with no address yet. Bring each into view once, so the page
 // sets its address, then put the scroll back.
 const tried = new WeakSet();   // pictures already brought into view once
-async function primeLazy(limit = 40) {
+async function primeLazy(sig, limit = 40) {
   const todo = () => [...document.images].filter((i) => !tried.has(i) && !i.getAttribute('src') && !i.getAttribute('srcset') && !i.currentSrc && i.getBoundingClientRect().width >= 90).slice(0, limit);
   let total = 0, x = window.scrollX, y = window.scrollY;
   // a few passes: bringing pictures into view makes the page render more of them (a list adds its rows as you go)
@@ -144,13 +145,15 @@ async function primeLazy(limit = 40) {
     if (!imgs.length) break;
     total += imgs.length;
     for (const i of imgs) {
+      if (sig.aborted) break;
       tried.add(i);
       i.scrollIntoView({ block: 'center' });
-      for (let w = 0; w < 5 && !(i.getAttribute('src') || i.currentSrc); w++) await sleep(25);   // the page sets the address a moment after
+      for (let w = 0; w < 5 && !sig.aborted && !(i.getAttribute('src') || i.currentSrc); w++) await sleep(25, sig);   // the page sets the address a moment after
     }
-    await sleep(150);
+    await sleep(150, sig);
+    if (sig.aborted) break;
   }
-  if (total) window.scrollTo(x, y);
+  if (total && !sig.aborted) window.scrollTo(x, y);
   return total;
 }
 
@@ -161,19 +164,35 @@ const TIME_CAP_MS = 20000;  // and a time cap
 export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, capMs = TIME_CAP_MS, autoFill = true } = {}) {
   const old = globalThis.__barefeedLayer;
   if (old) { old.close(); return { closed: true }; }
+  // a layer left by an earlier copy of this script (the extension was reloaded: that copy is dead and its buttons do nothing): this press removes it
+  const orphan = document.getElementById('barefeed-layer');
+  if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
-  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], closed: false, check: null, fallback: false, loading: false, single: false, loadNote: null, injected: [], moreError: null };
+  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, loadNote: null, injected: [], moreError: null };
 
+  const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
+  const scroll0 = [window.scrollX, window.scrollY];
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const keepOnTop = () => { try { layer.raise(); } catch { /* the layer is gone */ } };
+  const watch = new MutationObserver(keepOnTop);   // a page dialog opening (its `open` attribute) or a popover showing
+  // Close works at any moment and cannot be skipped by one failing step: stop everything first, take our node off, then undo
+  // what the run did to the page, each step on its own.
   function close() {
+    if (s.closed) return;
     s.closed = true;
+    ctl.abort();
+    watch.disconnect();
+    document.removeEventListener('toggle', keepOnTop, true);
     window.removeEventListener('keydown', onKey, true);
-    layer.host.remove();
-    for (const n of s.injected) n.remove();   // the next pages put into the list
-    unmark(document);
     if (globalThis.__barefeedLayer === handle) delete globalThis.__barefeedLayer;
-    treeState.top = 0; treeState.keep = false;
+    layer.host.remove();
+    for (const step of [
+      () => { for (const n of s.injected) n.remove(); },   // the next pages put into the list
+      () => unmark(document),
+      () => { for (const [e, top] of s.scrolled) e.scrollTop = top; window.scrollTo(scroll0[0], scroll0[1]); },
+      () => { treeState.top = 0; treeState.keep = false; },
+    ]) { try { step(); } catch { /* the page changed under us: the rest still runs */ } }
   }
   // The caption: what was drawn and where it came from, in plain words.
   const PAGE_HOW = { 3: 'labelled feed (tree finder)', 4: 'repeated blocks (DOM shape)' };
@@ -232,6 +251,9 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
   document.documentElement.appendChild(layer.host);
+  layer.open();
+  watch.observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
+  document.addEventListener('toggle', keepOnTop, true);
   layer.setMessage('Reading this page...');
   refresh();
   await sleep(0);   // let the layer paint before the reading blocks the page
@@ -241,9 +263,11 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.detected = detectRoute(pageSignals(document, { base }));
     timings.feed = ms(t);
     t = performance.now();
-    await primeLazy();
+    await primeLazy(sig);
+    if (s.closed) return { closed: true };
     s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
     timings.read = ms(t);
+    if (s.closed) return { closed: true };
     // one post or article, not a list: its main text is the reading
     const art = readArticle(document, { site, base });
     if (articleBeats(art, s.page.posts)) {
@@ -305,7 +329,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // Load more: scroll the page under the layer a step at a time, read after each step, until `want` more posts are in, or
   // IDLE_ROUNDS rounds in a row brought nothing, or the time cap. Progress shows in the strip.
   async function loadMore({ settle = settleMs, want = target, cap = capMs } = {}) {
-    if (s.mode !== 'page' || !s.page || s.loading || s.single) return { added: 0 };
+    if (s.closed || s.mode !== 'page' || !s.page || s.loading || s.single) return { added: 0 };
     s.loading = true; s.moreError = null;
     layer.busy(true, 'Loading...');
     const t = performance.now(), start = s.posts.length, goal = start + want;
@@ -323,12 +347,13 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         if (performance.now() - t >= cap) { why = `time cap ${Math.round(cap / 1000)} s`; break; }
         const anchor = anchorOf(s.posts[s.posts.length - 1]);
         scrollStep(s, anchor);
-        await settlePage(settle * (1 + idle));   // an idle round waits longer: a slow page is not an empty one
-        await primeLazy();
+        await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
+        await primeLazy(sig);
+        if (s.closed) break;
         let fresh = await readNew(route, shown);
-        if (!fresh.length) {   // scrolling gave nothing: the page's own "more" control, when it has one
+        if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
           const added = await useMore(anchor, route);
-          if (added) { controls++; await settlePage(settle * (1 + idle)); await primeLazy(); fresh = await readNew(route, shown); }
+          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await readNew(route, shown); }
         }
         if (s.closed) break;
         idle = fresh.length ? 0 : idle + 1;

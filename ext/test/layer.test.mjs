@@ -518,3 +518,70 @@ test('load more: a labelled timeline whose rows are <article>s is a list even wh
   assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
   assert.equal(o.cards, o.n2);
 });
+
+// ---- close works at any moment ----
+const listPage = (extra = '', tall = true) => doc('', `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>${extra}${tall ? '<div style="height:4000px"></div>' : ''}`);
+const esc = "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));";
+const tick = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
+
+test('close during a running load: the loop stops, the page own control is not pressed afterwards, scroll is put back, no layer reappears', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('<button id="more" onclick="window.__pressed=(window.__pressed||0)+1">Load more</button>'), scenario(`
+  window.__pressed = 0;
+  const p = globalThis.__barefeedLayer.loadMore({ settle: 150, want: 50, cap: 60000 });
+  ${tick(40)}
+  ${esc}
+  out.closedAtOnce = !document.getElementById('barefeed-layer') && !globalThis.__barefeedLayer;
+  const pressedAtClose = window.__pressed;
+  const r = await p;
+  ${tick(1200)}
+  out.pressedAfterClose = window.__pressed - pressedAtClose;
+  out.scrollY = window.scrollY;
+  out.layers = document.querySelectorAll('#barefeed-layer').length;
+  out.settled = r.added === 0;`), { base: 'https://news.test/', stripScripts: false });
+  assert.equal(o.closedAtOnce, true);
+  assert.equal(o.pressedAfterClose, 0, 'the load went on after close and pressed the page control');
+  assert.equal(o.scrollY, 0, 'scroll position restored');
+  assert.equal(o.layers, 0);
+  assert.equal(o.settled, true);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('close after the page replaces its body: the button still closes, and a toggle closes too', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('', false), scenario(`
+  const nb = document.createElement('body'); nb.innerHTML = '<p>the page drew itself again</p>';
+  document.body.replaceWith(nb);
+  out.stillThere = !!layerOf();
+  const close = [...layerOf().querySelectorAll('button')].find((b) => /Close/.test(b.textContent));
+  close.click();
+  out.closedByButton = !document.getElementById('barefeed-layer') && !globalThis.__barefeedLayer;`).replace('const body0 = document.body.outerHTML;', 'const body0 = null;'), { base: 'https://news.test/' });
+  assert.equal(o.stillThere, true);
+  assert.equal(o.closedByButton, true);
+});
+
+test('toggle twice: the second press closes the open layer, the third opens a new one; a layer left by a dead earlier copy is removed by the press', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('', false), scenario(`
+  out.opened = !!layerOf();
+  out.second = (await globalThis.__barefeed.run({ settleMs: 20 })).closed === true && !document.getElementById('barefeed-layer');
+  await globalThis.__barefeed.run({ settleMs: 20 });
+  out.third = document.querySelectorAll('#barefeed-layer').length;
+  delete globalThis.__barefeedLayer;   // what a reloaded extension looks like: the layer is in the page, nothing alive owns it
+  out.orphanPress = (await globalThis.__barefeed.run({ settleMs: 20 })).closed === true;
+  out.orphanGone = document.querySelectorAll('#barefeed-layer').length;`), { base: 'https://news.test/' });
+  assert.equal(o.opened, true);
+  assert.equal(o.second, true);
+  assert.equal(o.third, 1);
+  assert.equal(o.orphanPress, true);
+  assert.equal(o.orphanGone, 0, 'a layer nothing owns stayed on the page');
+});
+
+test('a modal dialog the page opens over the layer does not make Close unreachable', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('<dialog id="wall">Sign in to continue</dialog>', false), scenario(`
+  const closeBtn = () => [...layerOf().querySelectorAll('button')].find((b) => /Close/.test(b.textContent));
+  const reachable = () => { const r = closeBtn().getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === document.getElementById('barefeed-layer'); };
+  out.before = reachable();
+  document.getElementById('wall').showModal();
+  ${tick(50)}
+  out.after = reachable();`), { base: 'https://news.test/' });
+  assert.equal(o.before, true);
+  assert.equal(o.after, true, 'the page dialog sits over the layer and takes its clicks');
+});
