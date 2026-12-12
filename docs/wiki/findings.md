@@ -283,3 +283,46 @@ A median-sized gate of 1 or 0 gave more cards on Guardian and smh (51-54, 39-45)
 - Not a regression of rounds 2 and 3: the reader's picture code is unchanged since the page-side reader commit, and 012bbf9 and the current tree give the same cards on the three captures. A logged-in feed could not be tested live.
 - Fix: the page-side reader skips blurred pictures and pictures that are not rendered while the card has a rendered one; the post page runs the same `splitPictures`; `dedupeImages` keeps the largest variant (no width asked, else the widest). Real galleries (distinct ids) are untouched. Side effect: a carousel that hides its inactive slides with `display:none` shows only the rendered slide.
 - Survey "pictures-variants" row: 4 sites (arstechnica, dw, tagesschau, ted), 25 of 108 posts before; 2 sites (tagesschau, ted), 6 of 63 after, and both are icon matches, not variants.
+
+## 2026-12-12 — Preview in real Firefox (rounds 1–4)
+
+Source: the user's live runs of the preview extension in Firefox, and commits 012bbf9, dfaad9f, c3684c7, 33eb58c, 9d13b88, 6fc7aa1 (stash barefeed-m1-preview-rounds, ext/README-preview.md). The sectioned-pages and same-picture entries above hold the details for those two fixes; they are not repeated here.
+
+### What the user tested live
+
+| Site | Result |
+|---|---|
+| Lobsters, Hacker News | Clean |
+| YC jobs | Clean, better than Firefox's own reader, which keeps one block on list pages |
+| Al Jazeera | Clean, via RSS |
+| Reddit post page | Works |
+| dev.to | Switched to its RSS and looked cleaner. The cause of the switch was not reproduced |
+
+Round 1 problems: YouTube thumbnails missing; Lobsters video stills missing; "Load 50 more" did nothing on BBC, LinkedIn and YC jobs; BBC read as merged section blocks; repeated pictures on Reddit.
+
+### Causes found
+
+| Problem | Cause |
+|---|---|
+| Load more found nothing on tied pages (HN, Lobsters, plain lists) | The layer's own cards were learned as the page's list on the second read. Fix: the layer is hidden while reading |
+| Load more on YC jobs ("More", rel=next) | Real pagination needs the page's own control, pressed or fetched (same site only) |
+| YouTube thumbnails missing | Lazy thumbnails have no src until near the screen. Fix: a still derived from the video link, as a declared URL scheme (one small host table) |
+| Pictures at `/null` | A missing image address resolved to the page's own URL. Fix: an img without an address is no picture |
+| dev.to featured card lost | It sits beside the list, not in it. Fix: siblings that look like the items are read too |
+| Reddit post page read as its sidebar | No single-post reader. Fix: article.mjs reads one post as one card |
+| BBC as 5 merged blocks | Sections are separate grid containers, and slots hold several stories. Fix: unite and split (20 cards) |
+| Repeated pictures on Reddit | A hidden zoom copy on another host plus a blurred backdrop |
+| One flaky test in 138 | A build race: the build removed vendor/ and dist/ while parallel test files read them. Likely, not proven |
+
+### Not yet verified live
+
+LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1.
+
+### What this means for the new priority (Reddit, Instagram, Facebook, Threads)
+
+- Media identity matters most. One picture appears as a blurred backdrop, a hidden zoom copy on another host and size variants. Dedupe by identity, keep the largest, read only what is rendered.
+- Lazy media has no address until near the screen. Wait for it, or derive the still from the link.
+- Social feeds are virtualised inner scrollers: old items leave the page. Scroll the feed's own box in small steps and read after each step.
+- "More" is the page's own control: press the button, or fetch the same-site next page. Never menus or other sites.
+- These sites are signed in and change their markup. Live runs in real Firefox show more than saved-page breadth, so the saved sets become regression guards.
+- General rules held up across sites (unite/split, dedupe, hide-while-reading, own-control pagination); no per-site code was added. Keep it that way, and add a per-site hint only where a live measure shows a failure.

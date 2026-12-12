@@ -1,22 +1,32 @@
 # barefeed — PRD
 
-Status: round 6, 2026-12-08. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done (DOM-shape finder, open protocols, combined four routes; findings 2026-12-08); layout reference accepted. Round 6 adds the automatic, self-checking flow, the quality floor, the per-site lookup table and the two views (page reader, daily paper), after the breakage survey and the comparison reader (findings 2026-12-08, last section). The judge is not calibrated yet; calibration comes before the flow is trusted. Module 1 in progress.
+Status: round 7, 2026-12-12. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the automatic flow, quality floor, lookup table and two views came in round 6. The Firefox preview has had four live rounds (findings 2026-12-12). The judge is still not calibrated; calibration comes before the flow is trusted. Round 7 sets the priority: the hard social sources and ad-free news first, with video in scope; X and LinkedIn stay as they are; Instagram, Facebook and Threads become next targets. Module 1 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
 ## Problem & goal
 
-Reading what you follow means visiting each site and taking its algorithm, its ads and its noise. RSS fixes this for sites that still publish feeds. Reddit, X and LinkedIn do not.
+Reading what you follow means visiting each site and taking its algorithm, its ads and its noise. RSS and open protocols fix this for sites that offer them. The hard sources are social media with no RSS and no open protocol, and news without ads.
 
-**Goal.** A Firefox extension you open to read everything you follow in one place: one chronological scroll of text and pictures, no ads, no recommendation algorithm, your own choice of sources. It uses your own logins in your own browser. No server, no account, no paid service.
+**Goal.** A Firefox extension you open to read everything you follow in one place: text, video and pictures, easy and lightweight, no ads, no recommendation algorithm, your own choice of sources. It uses your own logins in your own browser. No server, no account, no paid service.
+
+**Priority (decided 2026-12-12).** Effort goes where no easy route exists.
+
+| Order | What | Effort |
+|---|---|---|
+| Now | Reddit, YouTube, news outlets | Tuned, tested live |
+| Now (easy) | Bluesky, Mastodon, Lemmy (protocols), any RSS site | Tried first because cheap; no tuning |
+| Next | Instagram, Facebook, Threads (after Reddit) | Capture and measure first, like M0 |
+| Kept | X, LinkedIn | Stay as they are, no regressions, no tuning |
 
 ## How it works in plain words
 
-- **RSS first, always.** If a site has a feed (RSS, Atom, JSON Feed), barefeed uses it. That covers news (nos.nl), blogs and YouTube subscriptions (per-channel RSS).
-- **Extractor only as a fallback**, for sites with no feed: Reddit, X, LinkedIn. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
+- **RSS first, always.** If a site has a feed (RSS, Atom, JSON Feed), barefeed uses it. That covers news (nos.nl), blogs and YouTube subscriptions (per-channel RSS). News: the feed when there is one; the page only when there is none, and partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
+- **Open protocols next**: Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort.
+- **Extractor for the hard sources**, with no feed and no protocol: Reddit first, then Instagram, Facebook, Threads; X and LinkedIn as they are. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
 - **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post.
-- **Images shown in full. Videos are a still image plus a link back.**
+- **Images shown in full, each once.** Video: a plain file Firefox plays (mp4, webm, ogg) plays in the card, muted, no autoplay, preload none. Every video shows a still, derived from the link for known hosts when the page gives none. Streaming formats (HLS, DASH) stay still plus link.
 - **Storage** in the browser's built-in database (IndexedDB). Posts older than 30 days are deleted on refresh, unless starred.
 
 ## Architecture: four routes, one post shape
@@ -24,7 +34,7 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 For each source barefeed tries the routes in this order and uses the first that fits:
 
 1. **RSS.** Detected from the page's feed links (RSS, Atom, JSON Feed). Covers news, blogs, YouTube channels.
-2. **Open protocol.** Detected from the page: a Bluesky handle or a Mastodon instance. Public API, no login. The user gives only their public handle. The follow list is read publicly, then one feed per followed account is read and merged by time.
+2. **Open protocol.** Detected from the page: a Bluesky handle or a Mastodon instance. Public API, no login. The user gives only their public handle. The follow list is read publicly, then one feed per followed account is read and merged by time. Lemmy joins here (M3, not built): its public API or per-community RSS is the way in.
 3. **Labelled page.** The accessibility-tree finder (site labels, growing container, same column). For pages that label their posts: Reddit, X.
 4. **Unlabelled page.** The DOM-shape finder (the repeated-shape container). For pages with no labels: Hacker News, Lobsters, YouTube, Stack Overflow, GitHub.
 
@@ -45,6 +55,14 @@ One hard-coded reader does not hold: the breakage survey on 21 sites found failu
 
 **Field priority:** text + pictures/video + link first. Author only when the page shows it. Time is not a focus now (shown content is assumed recent).
 
+**Preview checks and single posts.** The preview runs the quality floor itself (`ext/lib/extract/quality.mjs`): a page reading that fails it opens on the site's feed when one exists, else stays with a warning. A page that is one post or article is read as one card (`ext/lib/extract/article.mjs`).
+
+**Loading more (preview).** The layer reads about 50 posts, then "Load 50 more":
+- It scrolls the feed's own scroll box (and the window) in small steps, reading after each.
+- When scrolling gives nothing, it presses the page's own "Show more" / "Load more", or fetches a same-site "More" / "Next" / rel=next page.
+- Never menus, navigation, header, footer, forms or other sites.
+- These are read-only actions, consistent with "never write to a site".
+
 **Quality floor** (a page is published only if all hold):
 
 | Measure | Floor |
@@ -55,6 +73,8 @@ One hard-coded reader does not hold: the breakage survey on 21 sites found failu
 | Post count | within ±20% of the repeated-controls count, when controls exist |
 | Recall against the site's feed | ≥ 70%, when it has one |
 | Author | only when shown; never a category or label |
+| Pictures | each picture once: no blurred backdrop, no hidden zoom copy, size variants keep the largest |
+| Label-only posts | none ("Topic: War", "Analysis by ..."): a card of only a label is not a post (check not built yet) |
 
 **Per-site lookup table.** Key = domain + path pattern. Value = winning method, its scores, failure history. The next visit uses it directly (no search: first visit slower, later ones fast) and still measures. If the score drops below the floor the preference is released, the full selection reruns, and the winner becomes the new default. Real storage is M2.
 
@@ -90,7 +110,7 @@ Pass bar, per site, on real logged-in pages:
 
 Answer key: a screenshot of the same page, labelled by the main session and spot-checked by the user.
 
-Fails on a site → that site gets per-site hints, or is dropped. Fails on all three → stop.
+Fails on a site → that site gets per-site hints, or is dropped. Fails on all three → stop. This question was answered by M0 (go).
 
 ## Out of scope (whole build)
 
@@ -100,9 +120,9 @@ Fails on a site → that site gets per-site hints, or is dropped. Fails on all t
 - Posting, liking, replying or any write to a site. barefeed only reads.
 - Comment threads.
 - Expanding cut-off posts or fetching full articles automatically. Click through instead.
-- Video playback. Videos link back to the site.
+- Streaming video (HLS, DASH) in the card: still plus link only.
 - Notifications. Sharing.
-- Instagram, Facebook, TikTok, Threads (not in the site list; can be added later as extractor sources).
+- TikTok (later, as an extractor source; no reason to move it up).
 - Generative or newspaper layouts, A2UI (see Later).
 
 ## Modules
@@ -149,15 +169,24 @@ Test bar for step 2, three parts:
 - **Held-out set.** About 5 public sites nobody tuned on, for example a Discourse forum, a WordPress blog index, dev.to, a Lemmy community, a news listing page. The 0.5 share and the fill-in weights are re-checked here, not only on the 12 saved pages. A threshold that only works on the 12 is a bug.
 - **Live pages.** Runs on live Reddit, X and LinkedIn. These also settle the X/LinkedIn missing-link question: whether links are missing because the saved pages lost earlier posts, or because the reader misses them.
 
+Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, the held-out sets and the sealed set are now regression guards, not tuning targets. Tuning effort goes to live signed-in runs on the target sites, with the user as final judge in real Firefox. XenForo's forum index going from 75 to 101 entries is accepted.
+
 | Group | Sites | Bar |
 |---|---|---|
-| Must pass (M0 bar) | Reddit, X, LinkedIn | As M0, no regressions |
-| Must pass | NOS, Stack Overflow, GitHub Trending, Bluesky, Mastodon | Posts found match the visible items; author, text, link and time where the page shows them; no UI text in items |
-| Must work | Hacker News, Lobsters, YouTube channel | Items found and readable (from 0 today) |
+| Must pass | Reddit (signed in, live Firefox) | M0 bar plus media: pictures once, video still or player |
+| Must work | YouTube (home, subscriptions, watch page), news outlets (feed first; front pages read as separate stories, partial OK) | Items readable, media present |
+| Easy routes, regression only | Bluesky, Mastodon, Lemmy, any RSS site | As now |
+| Kept, not tuned | X, LinkedIn, HN, Lobsters, Stack Overflow, GitHub, NOS | No regressions (X was an M0 must-pass site; kept, not tuned) |
+| Next targets (capture and measure first) | Instagram, Facebook, Threads | Module-0-style test before any build |
 | Readability | nos.nl article, one blog article | Clean text with pictures |
-| Known limit | BBC News homepage (many sections) | Use its RSS; the layer may show the largest section only |
 
-Done when: the rewritten extractor passes the golden reference, the held-out set and the live runs, and on Reddit, X, LinkedIn, nos.nl and one blog article the layer shows the content with its pictures and no ads, and closing it returns the page.
+BBC front page (many sections): read as separate stories (about 20 cards, partial accepted) or its RSS; no longer a known limit.
+
+Done when: the rewritten extractor passes the golden reference, the held-out set and the live runs, and on signed-in Reddit, YouTube, a news outlet and one blog article the layer shows the content with its pictures (each once), video as still or player, and no ads; X and LinkedIn do not regress; closing the layer returns the page.
+
+### M1b — Next social targets
+
+Instagram, Facebook, Threads, in that order after Reddit. Each starts with an M0-style capture and measure (signed in, live Firefox, the M0 bar); nothing is built until it says go. Not started.
 
 ### M2 — Extension shell
 
@@ -167,7 +196,7 @@ The extractor runs inside the extension. Follow button on the current page (uses
 
 ### M3 — Feeds
 
-RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current page. OPML import and export. YouTube channel list → per-channel RSS. The protocol route (Bluesky, Mastodon): public handle in, follow list read publicly, one feed per followed account merged by time. Mastodon accounts with a hidden follow list use a manual list. Mastodon allows 300 calls per 5 minutes per host, so polling is batched.
+RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current page. OPML import and export. YouTube channel list → per-channel RSS. The protocol route (Bluesky, Mastodon, and Lemmy through its public API or per-community RSS): public handle in, follow list read publicly, one feed per followed account merged by time. Mastodon accounts with a hidden follow list use a manual list. Mastodon allows 300 calls per 5 minutes per host, so polling is batched.
 
 ### M4 — Reader
 
@@ -187,4 +216,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - ~~Refresh interval~~ Answered round 6: once a day per source (also lowers ban risk).
 - Ban risk of a hidden-tab refresh on X and LinkedIn, even once a day (M2 answers).
 - Exact shape of barebrowse's page-side export (decided when M2 starts).
+- Login, bans and rate limits on Instagram, Facebook and Threads (M1b measures).
+- How Reddit's HLS video could ever play without a library (today: no, still plus link).
+- Whether the judge calibration should be redone on the target sites only.
 - AT Protocol standardisation (informational, not blocking): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses. Watch for changes.
