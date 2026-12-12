@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 7, 2026-12-12. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the automatic flow, quality floor, lookup table and two views came in round 6. The Firefox preview has had four live rounds (findings 2026-12-12). The judge is still not calibrated; calibration comes before the flow is trusted. Round 7 sets the priority: the hard social sources and ad-free news first, with video in scope; X and LinkedIn stay as they are; Instagram, Facebook and Threads become next targets. Module 1 in progress.
+Status: round 7, 2026-12-12. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the automatic flow, quality floor, lookup table and two views came in round 6. The Firefox preview has had four live rounds (findings 2026-12-12). The judge is still not calibrated; calibration comes before the flow is trusted. Round 7 sets the priority: the hard social sources and ad-free news first, with video in scope; LinkedIn stays as it is; Instagram, Facebook and Threads become next targets. Module 1 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -14,16 +14,16 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 
 | Order | What | Effort |
 |---|---|---|
-| Now | Reddit, YouTube, news outlets | Tuned, tested live |
+| Now | Reddit, X, YouTube, news outlets | Tuned, tested live |
 | Now (easy) | Bluesky, Mastodon, Lemmy (protocols), any RSS site | Tried first because cheap; no tuning |
 | Next | Instagram, Facebook, Threads (after Reddit) | Capture and measure first, like M0 |
-| Kept | X, LinkedIn | Stay as they are, no regressions, no tuning |
+| Kept | LinkedIn | Stays as it is, no regressions, no tuning |
 
 ## How it works in plain words
 
 - **RSS first, always.** If a site has a feed (RSS, Atom, JSON Feed), barefeed uses it. That covers news (nos.nl), blogs and YouTube subscriptions (per-channel RSS). News: the feed when there is one; the page only when there is none, and partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
 - **Open protocols next**: Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort.
-- **Extractor for the hard sources**, with no feed and no protocol: Reddit first, then Instagram, Facebook, Threads; X and LinkedIn as they are. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
+- **Extractor for the hard sources**, with no feed and no protocol: Reddit and X first, then Instagram, Facebook, Threads; LinkedIn as it is. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
 - **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post.
 - **Images shown in full, each once.** Video: a plain file Firefox plays (mp4, webm, ogg) plays in the card, muted, no autoplay, preload none. Every video shows a still, derived from the link for known hosts when the page gives none. Streaming formats (HLS, DASH) stay still plus link.
@@ -173,16 +173,16 @@ Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, 
 
 | Group | Sites | Bar |
 |---|---|---|
-| Must pass | Reddit (signed in, live Firefox) | M0 bar plus media: pictures once, video still or player |
+| Must pass | Reddit and X (signed in, live Firefox) | M0 bar plus media: pictures once, video still or player |
 | Must work | YouTube (home, subscriptions, watch page), news outlets (feed first; front pages read as separate stories, partial OK) | Items readable, media present |
 | Easy routes, regression only | Bluesky, Mastodon, Lemmy, any RSS site | As now |
-| Kept, not tuned | X, LinkedIn, HN, Lobsters, Stack Overflow, GitHub, NOS | No regressions (X was an M0 must-pass site; kept, not tuned) |
+| Kept, not tuned | LinkedIn, HN, Lobsters, Stack Overflow, GitHub, NOS | No regressions |
 | Next targets (capture and measure first) | Instagram, Facebook, Threads | Module-0-style test before any build |
 | Readability | nos.nl article, one blog article | Clean text with pictures |
 
 BBC front page (many sections): read as separate stories (about 20 cards, partial accepted) or its RSS; no longer a known limit.
 
-Done when: the rewritten extractor passes the golden reference, the held-out set and the live runs, and on signed-in Reddit, YouTube, a news outlet and one blog article the layer shows the content with its pictures (each once), video as still or player, and no ads; X and LinkedIn do not regress; closing the layer returns the page.
+Done when: the rewritten extractor passes the golden reference, the held-out set and the live runs, and on signed-in Reddit, X, YouTube, a news outlet and one blog article the layer shows the content with its pictures (each once), video as still or player, and no ads; LinkedIn does not regress; closing the layer returns the page.
 
 ### M1b — Next social targets
 
