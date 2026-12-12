@@ -33,6 +33,13 @@ export function splitPictures(images, posters) {
   return { images: dedupeImages(images || []).filter((u) => !skip.has(imageKey(u))), stills };
 }
 
+// The videos of one post: one per still, each with the playable file the reader found for it (same order), plus a file with no still.
+// Fields replayed from before files were read have none: then the videos are the stills alone.
+export function videosOf(stills, files, link) {
+  const n = Math.max(stills.length, (files || []).length);
+  return Array.from({ length: n }, (_, i) => ({ poster: stills[i] || null, link, ...(files && files[i] ? { src: files[i] } : {}) }));
+}
+
 // ---------- relative time ----------
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
 const UNIT = { s: 1, m: 60, min: 60, h: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };

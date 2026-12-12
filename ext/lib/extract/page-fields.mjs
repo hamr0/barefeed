@@ -7,11 +7,12 @@
 //     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
-//   -> [{ ref, missing } | { ref, images, posters, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
+//   -> [{ ref, missing } | { ref, images, posters, files, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
   // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
-  const SITE_HINTS = { urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
+  // mediaJson: attribute on a player element whose value is a media JSON listing progressive mp4 files (seen on Reddit's player).
+  const SITE_HINTS = { mediaJson: 'packaged-media-json', urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
   const urnToLink = (urn, origin) => { for (const h of SITE_HINTS.urnLink) if (h.re.test(urn)) return origin + h.path(urn); return null; };
   const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
   const urnsIn = (v) => (decode(String(v == null ? '' : v)).match(/urn:[a-z]+:[a-zA-Z]+:\d{6,}/g) || []);
@@ -63,6 +64,43 @@ export function readFields(reqs, opts = {}) {
       for (const a of POSTER_ATTRS) { const v = e.getAttribute(a); if (v && /^(https?:)?\/|^https?:/i.test(v)) { add(v); break; } }
     }
     for (const v of el.querySelectorAll('video:not([poster])')) { const i = v.parentElement && v.parentElement.querySelector('img'); if (i && !small(i)) add(imgUrl(i)); }
+    return out;
+  };
+
+  // video files Firefox plays by itself: <video src> / <video><source> with an mp4, webm or ogg type or extension, or a media JSON
+  // the page declares that names such files. HLS (.m3u8) and DASH (.mpd) are not playable without a library and are skipped.
+  // One file per video; a block with a declared media JSON uses only that (its other <video> is a tiny muted preview clip).
+  const PLAY_EXT = /\.(?:mp4|m4v|webm|ogv|ogg)$/i, PLAY_TYPE = /^video\/(?:mp4|webm|ogg)\b/i;
+  const playable = (raw, type) => {
+    const u = raw && abs(raw); if (!u || !/^https?:/i.test(u)) return null;
+    let path = ''; try { path = new URL(u).pathname; } catch { return null; }
+    return PLAY_EXT.test(path) || PLAY_TYPE.test(type || '') ? u : null;
+  };
+  const jsonFile = (j) => {   // the largest listed file up to 854 px on its long side, else the smallest
+    const found = [];
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (typeof n.url === 'string') { const d = n.dimensions || {}; found.push({ u: playable(n.url), s: Math.max(+d.width || 0, +d.height || 0) }); }
+      for (const k of Object.keys(n)) walk(n[k]);
+    };
+    walk(j);
+    const ok = found.filter((f) => f.u), fit = ok.filter((f) => f.s <= 854);
+    const pick = fit.length ? fit.reduce((a, b) => (b.s > a.s ? b : a)) : ok.reduce((a, b) => (!a || b.s < a.s ? b : a), null);
+    return pick && pick.u;
+  };
+  const readFiles = (el) => {
+    const declared = [];
+    for (const e of el.querySelectorAll('[' + SITE_HINTS.mediaJson + ']')) {
+      let j = null; try { j = JSON.parse(e.getAttribute(SITE_HINTS.mediaJson)); } catch { /* not JSON: no file */ }
+      const u = j && jsonFile(j); if (u && !declared.includes(u)) declared.push(u);
+    }
+    if (declared.length) return declared;
+    const out = [];
+    for (const v of el.querySelectorAll('video:not([aria-hidden=true])')) {
+      let u = playable(v.getAttribute('src'));
+      if (!u) for (const s of v.querySelectorAll('source')) { u = playable(s.getAttribute('src'), s.getAttribute('type')); if (u) break; }
+      if (u && !out.includes(u)) out.push(u);
+    }
     return out;
   };
 
@@ -197,7 +235,7 @@ export function readFields(reqs, opts = {}) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
-    const res = { ref, images: readImages(el), posters: readPosters(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (req.facts) res.facts = readFacts(req.els || [el]);
     out.push(res);
   }

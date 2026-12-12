@@ -396,3 +396,42 @@ test('mixed sections: sections of several stories are cut into their stories wha
   assert.equal(o.links.filter((h) => /\/t\/sport/.test(h)).length, 0, 'no label card');
   assert.doesNotMatch(o.caption, /Warning|many sections/);
 });
+
+// Playable video in the card: a plain file Firefox plays itself (<video src>, <source type=mp4/webm/ogg>) is played in the card;
+// HLS / DASH is not playable without a library, so such a card keeps its still and the link.
+const videoPosts = (inner) => doc('', `<div id="contents">${Array.from({ length: 8 }, (_, i) => `<div class="v"><h3><a href="/watch/${i}">Video title number ${i} for the list</a></h3><span>Channel ${i}</span>${inner(i)}</div>`).join('')}</div>`);
+const videoFacts = `const r = layerOf(); out.cards = r.querySelectorAll('article').length;
+  out.vids = [...r.querySelectorAll('article video')].map((v) => ({ src: v.getAttribute('src'), poster: v.getAttribute('poster'), controls: v.controls, preload: v.getAttribute('preload'), muted: v.muted, autoplay: v.autoplay }));
+  out.imgs = r.querySelectorAll('article img').length; out.links = [...r.querySelectorAll('article a')].filter((a) => /video/.test(a.textContent)).length;`;
+const vidBase = { base: 'https://video.test/' };
+
+test('video in the card: a <video><source type=video/mp4> post plays in the card (controls, preload none, muted, no autoplay) and keeps the video link', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"><source src="https://cdn.test/v${i}.mp4" type="video/mp4"><source src="https://cdn.test/v${i}.m3u8" type="application/vnd.apple.mpegURL"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 8);
+  assert.deepEqual(o.vids[0], { src: 'https://cdn.test/v0.mp4', poster: 'https://img.test/p0.jpg', controls: true, preload: 'none', muted: true, autoplay: false });
+  assert.equal(o.links, 8, 'the video link stays');
+  assert.equal(o.imgs, 0, 'the still is the player poster, not a second picture');
+});
+
+test('video in the card: a post whose video is only HLS keeps the still and the link, no player', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"><source src="https://cdn.test/v${i}/HLSPlaylist.m3u8?f=hd" type="application/vnd.apple.mpegURL"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 0);
+  assert.equal(o.imgs, 8);
+  assert.equal(o.links, 8);
+});
+
+test('video in the card: a post with a poster only keeps the still and the link, no player', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 0);
+  assert.equal(o.imgs, 8);
+  assert.equal(o.links, 8);
+});
+
+test('video in the card: a media JSON the page declares that names mp4 files gives the file up to 854 px; HLS beside it is ignored; a non-http file is never kept', { skip: skipChromium || skipBuild }, () => {
+  const json = (i) => JSON.stringify({ playbackMp4s: { permutations: [220, 480, 854, 1920].map((w) => ({ source: { dimensions: { width: w, height: w * 2 }, url: `https://cdn.test/${i}/res_${w}.mp4?m=DASH` } })) } }).replace(/"/g, '&quot;');
+  const o = runInPage(videoPosts((i) => `<div class="pl" media-json="x" packaged-media-json="${json(i)}" src="https://cdn.test/${i}/HLSPlaylist.m3u8" poster="https://img.test/p${i}.jpg" style="display:block;width:320px;height:180px"></div>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 8);
+  assert.equal(o.vids[0].src, 'https://cdn.test/0/res_220.mp4?m=DASH', 'largest listed file whose long side is up to 854 px (width 220, height 440)');
+  const bad = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" src="javascript:alert(1)" width="320" height="180" style="display:block"></video><video src="blob:https://video.test/${i}" width="320" height="180" style="display:block"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(bad.vids.length, 0);
+});

@@ -14,6 +14,7 @@ button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
 article p{margin:6px 0}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
+article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}
@@ -25,6 +26,13 @@ export const safeUrl = (v) => { try { const u = new URL(String(v)); return u.pro
 const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
 
+// a playable file (the reader only keeps plain mp4/webm/ogg): the browser's own player, muted, never autoplay, nothing loads before play
+const player = (src, poster) => {
+  const u = safeUrl(src); if (!u) return null;
+  const v = el('video'); v.controls = true; v.preload = 'none'; v.playsInline = true; v.muted = true; v.src = u;
+  const p = safeUrl(poster); if (p) v.poster = p;
+  return v;
+};
 // a video with no still: a plain box with the link, so the card never shows nothing where the video is
 const placeholder = (href) => { const u = safeUrl(href); if (!u) return null; const a = el('a', 'vph', '▶ Video (no still available): open it'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 // the still of the video a link points to, unless that is the video of the page itself (its comments link back to it: a still on
@@ -38,8 +46,10 @@ export function card(p) {
   a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
   for (const line of (p.text || '').split('\n')) if (line) a.appendChild(el('p', '', line));
   for (const v of p.videos || []) {
-    const i = picture(v.poster || stillOf(v.link)), l = link(v.link, '▶ video');
-    const ph = i ? null : placeholder(v.link);
+    const pl = v.src ? player(v.src, v.poster || stillOf(v.link)) : null;
+    const i = pl ? null : picture(v.poster || stillOf(v.link)), l = link(v.link, '▶ video');
+    const ph = i || pl ? null : placeholder(v.link);
+    if (pl) a.appendChild(pl);
     if (i) a.appendChild(i);
     if (ph) a.appendChild(ph);
     if (l) { const d = el('div', 'links'); d.appendChild(l); a.appendChild(d); }
