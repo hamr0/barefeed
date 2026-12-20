@@ -53,7 +53,7 @@ export function readFields(reqs, opts = {}) {
     // from another host, so it cannot be matched by address. Not rendered pictures count only when nothing on the card is rendered.
     // Under the site's own cover every picture is blurred: they are kept (the layer covers them again), not taken for backdrops.
     const cov = covered(el);
-    const imgs = [...el.querySelectorAll('img')].filter((i) => !small(i) && (cov || !/blur/.test(getComputedStyle(i).filter)));
+    const imgs = [...(el.matches && el.matches('img') ? [el] : []), ...el.querySelectorAll('img')].filter((i) => !small(i) && (cov || !/blur/.test(getComputedStyle(i).filter)));
     const shown = imgs.filter((i) => i.checkVisibility());
     const out = [];
     for (const i of shown.length ? shown : imgs) { const raw = imgUrl(i), u = raw && abs(raw); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }

@@ -205,7 +205,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read in preview). ` : '';
     if (!s.page || !s.stats) return { text: proto + 'Reading the page...', tone: 'info' };
     if (!s.posts.length) return { text: proto + 'Nothing could be read from this page', tone: 'warn' };
-    if (s.single) return { text: proto + 'Read from the page — a single post or article (main text)', tone: 'info' };
+    if (s.single) return { text: proto + 'Article (Readability)', tone: 'info' };
     const how = `Read from the page — ${PAGE_HOW[s.stats.route.id] || s.stats.route.name}`;
     if (s.check && !s.check.ok) return { text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
     return { text: proto + how, tone: 'info' };
@@ -268,13 +268,13 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
     timings.read = ms(t);
     if (s.closed) return { closed: true };
-    // one post or article, not a list: its main text is the reading
-    const art = readArticle(document, { site, base });
+    // one post or article, not a list: Readability's main text is the reading
+    const art = readArticle(document, { site, base, lib: readabilityLib });
     if (articleBeats(art, s.page.posts)) {
       const posts = [normPost(art.post, 4)];
       s.single = true;
       s.page.posts = posts;
-      s.page.stats = buildStats({ route: { id: 4, reason: 'one post or article: the main text under the first heading' }, found: 1, posts });
+      s.page.stats = buildStats({ route: { id: 4, reason: 'one article: its main text, found by Readability' }, found: 1, posts });
     }
     s.check = qualityCheck(s.page.posts);
     show(s.page.posts, s.page.stats);

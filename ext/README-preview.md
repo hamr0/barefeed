@@ -27,7 +27,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 5. If the site advertises a feed, "Use this site's feed" appears in the strip and redraws from that feed. "Read the page again" goes back.
 6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with the caption saying why and a "Show page reading anyway" button. Without a feed the page reading stays, with a warning in the caption.
 7. If nothing passes, you get a "Can't read this page cleanly" panel with the same stats instead of an empty layer.
-8. A page that is one post or article (a Reddit post page, a blog post) is read as one card: the title, the main text, the pictures and video still.
+8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: only its text, headings and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
 
 ## The caption
 
@@ -36,7 +36,7 @@ The first line under the title says what was drawn and from where:
 - "Read from this site's RSS feed": the site's own feed.
 - "Read from the page — labelled feed (tree finder)": route 3, a page that labels its posts.
 - "Read from the page — repeated blocks (DOM shape)": route 4, found from the page's repeated blocks.
-- "Read from the page — a single post or article (main text)": one post page.
+- "Article (Readability)": one article or post page, read by Readability (no "Load more").
 - "Open protocol detected: Bluesky (not read in preview)": the page is on an open protocol (Bluesky, Mastodon); the preview does not use it and shows the page reading, said in front of the caption.
 - "This page is many sections (...); showing its RSS feed. [Show page reading anyway]": the page reading failed the self-check and the feed took over.
 - "...Warning: this reading may be unreliable (...)": the page reading failed the self-check and there is no feed to fall back to.

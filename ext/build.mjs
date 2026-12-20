@@ -4,6 +4,7 @@
 // barebrowse source: $BAREBROWSE_SRC, else a sibling checkout (../../barebrowse/src), else m0/node_modules.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bundle } from './bundle.mjs';
 
@@ -30,11 +31,17 @@ if (!expr.startsWith('(') || !expr.endsWith(tail)) throw new Error('axSnapshotEx
 const fn = expr.slice(1, expr.length - tail.length);
 put(path.join(OUT, 'ax-inpage.js'),
   `(() => {\n  const a = globalThis.__bfAX || { base: 0, keep: false };\n  return (${fn})(a.base, ${JSON.stringify(REF_ATTR)}, a.keep);\n})();\n`);
+// Mozilla Readability: the same two files barebrowse's readable.js reads (resolved from barebrowse's own node_modules, as it does),
+// wrapped as one function that returns { Readability, isProbablyReaderable } so nothing leaks into the page's globals.
+const rq = createRequire(path.join(BB, 'readable.js'));
+const rd = ['Readability.js', 'Readability-readerable.js'].map((f) => fs.readFileSync(rq.resolve('@mozilla/readability/' + f), 'utf8')).join('\n');
+put(path.join(OUT, 'readability.js'), `(() => {\n${rd}\nreturn { Readability, isProbablyReaderable };\n})();\n`);
 console.log('vendor/ built from', BB, ':', fs.readdirSync(OUT).join(', '));
 
 // The extension script. The in-page tree reader is a script whose completion value is the JSON, so it is wrapped as a function.
 const ax = fs.readFileSync(path.join(OUT, 'ax-inpage.js'), 'utf8');
+const readability = fs.readFileSync(path.join(OUT, 'readability.js'), 'utf8');
 const DIST = path.join(HERE, 'dist');
 fs.mkdirSync(DIST, { recursive: true });
-put(path.join(DIST, 'barefeed.js'), bundle(path.join(HERE, 'layer', 'run.mjs'), { prologue: `function axInPage() {\nreturn ${ax}}\n` }));
+put(path.join(DIST, 'barefeed.js'), bundle(path.join(HERE, 'layer', 'run.mjs'), { prologue: `function axInPage() {\nreturn ${ax}}\nconst readabilityLib = ${readability}` }));
 console.log('dist/ built:', fs.statSync(path.join(DIST, 'barefeed.js')).size, 'bytes barefeed.js');

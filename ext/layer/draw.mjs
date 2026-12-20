@@ -14,7 +14,7 @@ button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
-article p{margin:6px 0}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
+article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
@@ -76,10 +76,23 @@ const covered = (p) => {
 
 export function card(p) {
   const a = el('article');
-  a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
-  for (const line of (p.text || '').split('\n')) if (line) { const t = el('p', '', line); t.dir = 'auto'; a.appendChild(t); }   // each post's text reads in its own direction; the frame keeps the layer's
-  if (p.sensitive) a.appendChild(covered(p)); else for (const n of mediaOf(p)) a.appendChild(n);
+  a.appendChild(el('div', 'head', [p.author || (p.blocks ? '' : 'Unknown'), whenOf(p)].filter(Boolean).join(' · ')));   // an article shows a byline only when it has one
+  const text = (tag, cls, line) => { const t = el(tag, cls, line); t.dir = 'auto'; return t; };   // each post's text reads in its own direction; the frame keeps the layer's
+  const media = () => (p.sensitive ? [covered(p)] : mediaOf(p.blocks ? { ...p, images: [] } : p));
+  if (p.blocks) {   // an article: its headings, paragraphs and pictures in page order, the video (if any) under the title; pictures of a covered one only under the cover
+    const TAGS = { h1: ['h2'], h: ['h3'], li: ['p', '', '\u2022 '], quote: ['blockquote'], pre: ['pre'], cap: ['p', 'cap'] };
+    p.blocks.forEach((b, i) => {
+      if (b.img) { const pic = p.sensitive ? null : picture(b.img); if (pic) a.appendChild(pic); return; }
+      const [tag, cls, pre] = TAGS[b.tag] || ['p'];
+      a.appendChild(text(tag, cls, (pre || '') + b.text));
+      if (i === 0) for (const n of media()) a.appendChild(n);
+    });
+  } else {
+    for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
+    for (const n of media()) a.appendChild(n);
+  }
   const links = el('div', 'links');
+  for (const x of p.actions || []) { const l = link(x.href, x.label); if (l) links.appendChild(l); }   // an article's own buttons (Apply, Subscribe)
   const o = link(p.link, p.link_kind === 'author' ? 'Author' : 'Original'), d = link(p.discussion, 'Discussion');
   if (o) links.appendChild(o);
   if (d) links.appendChild(d);

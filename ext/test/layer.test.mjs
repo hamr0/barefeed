@@ -219,8 +219,77 @@ test('single post page: the main text (below the video) and the video still are 
   assert.match(o.text, /I built a thing/);
   assert.match(o.text, /Paragraph 5 of the post body/, 'text below the media is there');
   assert.equal(o.imgs, 1, 'the video still');
-  assert.match(o.caption, /single post or article/);
+  assert.equal(o.caption, 'Article (Readability)');
   assert.equal(o.more, false);
+});
+
+// ---- article pages: Readability finds the main text; a related-stories list, comments or a sidebar never wins ----
+const sentence = (i, w) => `Sentence ${i} of the ${w} text: the council met on Tuesday and discussed the plan for the harbour, the budget for next year and how residents will be told about it.`;
+const para = (i, w = 'story') => `<p>${sentence(i, w)} ${sentence(i + 100, w)}</p>`;
+const artFacts = `const r = layerOf(); const c = r.querySelector('article'); out.cards = r.querySelectorAll('article').length; out.text = c ? c.textContent : ''; out.caption = r.querySelector('.caption').textContent; out.more = !r.querySelector('.more').hidden;
+  out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.heads = [...r.querySelectorAll('article h2,article h3')].map((h) => h.textContent); out.links = [...r.querySelectorAll('article a')].map((a) => a.getAttribute('href'));`;
+const pic = (n) => `<img src="https://img.test/pic-${n}-aaaaaaaa.jpg" width="640" height="360" style="width:640px;height:360px;display:block" alt="">`;
+const BASE = 'https://news.test/world/2026/story-one';
+const asArticle = (o) => {
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.more, false, 'no Load more');
+  assert.match(o.text, /Headline of the story/);
+  assert.match(o.text, /Sentence 7 of the story text/, 'the last paragraph is there');
+  assert.match(o.text, /Sentence 0 of the story text/, 'the first paragraph is there');
+  assert.ok(o.heads.includes('A section heading'), `the heading is a heading: ${o.heads}`);
+  assert.deepEqual(o.imgs, ['https://img.test/pic-1-aaaaaaaa.jpg'], 'the picture, once');
+  assert.ok(o.links.includes(BASE), 'a link to the original');
+  assert.doesNotMatch(o.text, /Teaser headline|Comment by|Most read item|Newsletter/, 'nothing from the related list, comments or sidebar');
+  assert.equal(o.closed && o.pageSame, true);
+};
+const storyBody = `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p>${pic(1)}${[0, 1, 2, 3].map((i) => para(i)).join('')}<h2>A section heading</h2>${[4, 5, 6, 7].map((i) => para(i)).join('')}`;
+
+test('article page with a related-stories list of <article> teasers: the article, not the teasers', { skip: skipChromium || skipBuild }, () => {
+  const teasers = Array.from({ length: 5 }, (_, i) => `<article class="teaser"><h3><a href="/world/2026/t${i}">Teaser headline number ${i} about another story</a></h3><p>Teaser summary ${i} in a sentence or two.</p><time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></article>`).join('');
+  const html = doc('<meta property="og:type" content="article">', `<header><nav><a href="/">Home</a> <a href="/world">World</a></nav></header><main><div class="story">${storyBody}</div><section class="related"><h2>Related stories</h2>${teasers}</section></main>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('article page with comments below it (no og:type): the article, not the comments', { skip: skipChromium || skipBuild }, () => {
+  const comments = Array.from({ length: 14 }, (_, i) => `<li class="comment"><a href="/u/${i}">user${i}</a> <time datetime="2026-12-0${(i % 8) + 1}T10:00:00Z">${i}h ago</time><p>Comment by user ${i}: I think the plan for the harbour is a good idea, and I would like to hear more about the budget.</p></li>`).join('');
+  const html = doc('', `<main><article><div class="story">${storyBody}</div></article><section id="comments"><h2>Comments</h2><ul>${comments}</ul></section></main>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('article page with a long "most read" sidebar and a newsletter box: the article, not the sidebar', { skip: skipChromium || skipBuild }, () => {
+  const side = Array.from({ length: 16 }, (_, i) => `<li><a href="/world/2026/m${i}">Most read item number ${i} with a headline of some length</a></li>`).join('');
+  const html = doc('<meta property="og:type" content="article">', `<div class="page"><div class="story">${storyBody}</div><aside><h2>Most read</h2><ol>${side}</ol><div class="newsletter"><h3>Newsletter</h3><p>Get our newsletter every morning, free, in your inbox.</p></div></aside></div>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('a page with no <h1> (a job posting: title in an <h2>, place and team line, Apply button) is read as an article with its meta line and button', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('', `<div class="posting"><div class="head"><div class="headline"><h2>Field Guide</h2><div class="cats"><div>Oslo</div><div>Expeditions /</div><div>Full time</div></div></div><div class="btn-wrap"><a class="postings-btn" href="https://jobs.test/acme/1/apply">Apply for this job</a></div></div><div class="body"><div><strong>WHO WE ARE</strong></div>${Array.from({ length: 6 }, (_, i) => `<div>${sentence(i, 'job')} ${sentence(i + 50, 'job')}</div>`).join('')}<div><strong>WHAT YOU WILL DO</strong></div>${Array.from({ length: 4 }, (_, i) => `<div>${sentence(i + 9, 'job')}</div>`).join('')}</div></div>`).replace('<title>t</title>', '<title>Acme - Field Guide</title>');
+  const o = runInPage(html, scenario(`${artFacts} out.actions = [...layerOf().querySelectorAll('article .links a')].map((a) => a.textContent + ' ' + a.getAttribute('href'));`), { base: 'https://jobs.test/acme/1' });
+  assert.equal(o.cards, 1);
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.match(o.text, /Field Guide/);
+  assert.match(o.text, /Oslo · Expeditions · Full time/, 'the place and team line');
+  assert.match(o.text, /WHAT YOU WILL DO/);
+  assert.match(o.text, /Sentence 12 of the job text/);
+  assert.deepEqual(o.actions, ['Apply for this job https://jobs.test/acme/1/apply', 'Original https://jobs.test/acme/1']);
+});
+
+test('a feed of long posts is still a feed, never one article', { skip: skipChromium || skipBuild }, () => {
+  const post = (i) => `<article class="post"><h2><a href="/p/${i}">Post title number ${i} of the feed</a></h2><div class="who"><a href="/u/${i}">author${i}</a> <time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></div>${para(i, 'post')}${para(i + 20, 'post')}</article>`;
+  const html = doc('', `<main><h1>Latest posts</h1><div id="feed">${Array.from({ length: 6 }, (_, i) => post(i)).join('')}</div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.caption = r.querySelector('.caption').textContent;`), { base: 'https://blog.test/' });
+  assert.ok(o.cards >= 5, `cards ${o.cards}`);
+  assert.doesNotMatch(o.caption, /Article \(Readability\)/);
+});
+
+test('article HTML is never inserted raw: script, event handlers, iframes, javascript: links and styles from the page do not reach the layer', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story"><h1>Headline of the story</h1>${para(0)}<p>Text with <a href="javascript:1" onclick="1">a bad link</a> and <script>1</script><img src="https://img.test/x-aaaaaaaa.jpg" width="640" height="360" onerror="1" style="width:640px;height:360px"> an image.</p><iframe src="https://evil.test/"></iframe>${[1, 2, 3, 4, 5, 6].map((i) => para(i)).join('')}</div></main>`);
+  const o = runInPage(html, scenario(`${artFacts} const all = [...layerOf().querySelectorAll('*')]; out.on = all.flatMap((e) => [...e.attributes].map((a) => a.name)).filter((n) => /^on|^style$/i.test(n)); out.frames = layerOf().querySelectorAll('iframe,script,object,embed').length; out.bad = [...layerOf().querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => !/^https?:/.test(h));`), { base: BASE, stripScripts: false });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.on, []);
+  assert.equal(o.frames, 0);
+  assert.deepEqual(o.bad, []);
 });
 
 // The same picture comes twice on one post page: a blurred background copy and the picture itself, one path, different signature
