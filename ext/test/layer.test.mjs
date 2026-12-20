@@ -297,6 +297,29 @@ test('a feed of long posts is still a feed, never one article', { skip: skipChro
   assert.doesNotMatch(o.caption, /Article \(Readability\)/);
 });
 
+// An encyclopedia article: no og:type, no <article>, a long text full of links, and a long reference list the list reader takes for posts.
+test('a long article that says nothing about itself, with a long reference list under it: the article, not the references', { skip: skipChromium || skipBuild }, () => {
+  const refs = Array.from({ length: 10 }, (_, i) => `<li id="cite_note-${i}"><a href="#cite_ref-${i}">^</a> <cite>"Source title number ${i} of the references". <a href="https://refs.test/s/${i}">Publisher ${i}</a>. 12 May 2020. Retrieved 3 June 2021.</cite></li>`).join('');
+  const linked = (i) => `${sentence(i, 'story').replace(/harbour/, '<a href="/wiki/Harbour">harbour</a>')} ${[1, 2, 3, 4, 5].map((k) => sentence(i + 100 * k, 'story')).join(' ')}`;
+  const wrap = [(t) => `<div>${t}</div>`, (t) => `<section><p>${t}</p></section>`, (t) => `<p>${t}</p><hr>`, (t) => `<blockquote>${t}</blockquote>`];   // paragraphs that do not repeat one shape, so the list reader finds only the references
+  const text = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => wrap[i % 4](linked(i))).join('<h3>A part</h3>');
+  const html = doc('', `<div id="content"><h1>Headline of the story</h1><div id="body">${pic(1)}${text}<h2>References</h2><ol class="references">${refs}</ol></div></div>`);
+  const o = runInPage(html, scenario(artFacts), { base: 'https://wiki.test/wiki/Story' });
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.match(o.text, /Headline of the story/);
+  assert.match(o.text, /Sentence 7 of the story text/);
+  assert.deepEqual(o.imgs, ['https://img.test/pic-1-aaaaaaaa.jpg']);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('a short page of 12 short items that says nothing about itself stays a list', { skip: skipChromium || skipBuild }, () => {
+  const items = Array.from({ length: 12 }, (_, i) => `<li><a href="/n/${i}">Item headline ${i} that is long enough to count as a block</a> <span>by author${i}, 3 hours ago</span></li>`).join('');
+  const html = doc('', `<div id="content"><h1>Newest items</h1><ol>${items}</ol></div>`);
+  const o = runInPage(html, scenario(artFacts), { base: 'https://list.test/new' });
+  assert.notEqual(o.caption, 'Article (Readability)');
+});
+
 test('article HTML is never inserted raw: script, event handlers, iframes, javascript: links and styles from the page do not reach the layer', { skip: skipChromium || skipBuild }, () => {
   const html = doc('<meta property="og:type" content="article">', `<main><div class="story"><h1>Headline of the story</h1>${para(0)}<p>Text with <a href="javascript:1" onclick="1">a bad link</a> and <script>1</script><img src="https://img.test/x-aaaaaaaa.jpg" width="640" height="360" onerror="1" style="width:640px;height:360px"> an image.</p><iframe src="https://evil.test/"></iframe>${[1, 2, 3, 4, 5, 6].map((i) => para(i)).join('')}</div></main>`);
   const o = runInPage(html, scenario(`${artFacts} const all = [...layerOf().querySelectorAll('*')]; out.on = all.flatMap((e) => [...e.attributes].map((a) => a.name)).filter((n) => /^on|^style$/i.test(n)); out.frames = layerOf().querySelectorAll('iframe,script,object,embed').length; out.bad = [...layerOf().querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => !/^https?:/.test(h));`), { base: BASE, stripScripts: false });

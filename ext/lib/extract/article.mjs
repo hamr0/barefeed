@@ -135,13 +135,15 @@ export function readArticle(document, { site, base, lib } = {}) {
 //   - the page says it is an article (og:type, or the text sits in one <article> element) and Readability finds a long, readable text: whatever the list readers found is the
 //     article's own paragraphs, related teasers, comments or a sidebar;
 //   - the page says nothing, and the list reading is small next to the text, and the page is not a run of <article> rows (a timeline
-//     that opens with few posts next to a long notice): the Reddit post page, a plain blog post.
+//     that opens with few posts next to a long notice): the Reddit post page, a plain blog post. Few posts, unless the text is long and
+//     readable by the same test as above: then a long list is the article's own references or footnotes (an encyclopedia page).
 // A list of posts as long as the text is a feed, whatever Readability found.
 export function articleBeats(art, posts) {
   if (!art) return false;
   const f = art.facts;
   if (f.linkShare > ARTICLE.maxLinkShare || f.articles >= ARTICLE.maxArticles) return false;
-  if ((f.og || f.wrapped) && f.readerable && f.chars >= ARTICLE.minChars && f.paras >= ARTICLE.minParas) return true;
+  const long = f.readerable && f.chars >= ARTICLE.minChars && f.paras >= ARTICLE.minParas;
+  if ((f.og || f.wrapped) && long) return true;
   const read = posts.reduce((n, p) => n + String(p.text || '').length, 0);
-  return f.docArticles < ARTICLE.maxArticles && f.chars >= ARTICLE.minShort && posts.length <= ARTICLE.maxPosts && f.chars >= ARTICLE.ratio * read;
+  return f.docArticles < ARTICLE.maxArticles && f.chars >= ARTICLE.minShort && (posts.length <= ARTICLE.maxPosts || long) && f.chars >= ARTICLE.ratio * read;
 }
