@@ -69,6 +69,8 @@ const scenario = (steps, { pre = '', runOpts = '' } = {}) => `(async () => {
   globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
   const body0 = document.body.outerHTML;
   const layerOf = () => { const h = document.getElementById('barefeed-layer'); return h && h.shadowRoot; };
+  const capText = (r) => { const c = r.querySelector('.caption').cloneNode(true); c.querySelectorAll('.tag').forEach((t) => t.remove()); return c.textContent; };
+  const capTag = (r) => { const t = r.querySelector('.caption .tag'); return t ? t.textContent : null; };
   const out = {};
   ${pre}
   await globalThis.__barefeed.run({ settleMs: 20${runOpts} });
@@ -79,13 +81,14 @@ const scenario = (steps, { pre = '', runOpts = '' } = {}) => `(async () => {
   return out;
 })()`;
 const describe = `const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.strip = r.querySelector('.strip').textContent; out.heads = [...r.querySelectorAll('.head')].slice(0, 3).map((e) => e.textContent);
-  out.hasMore = !r.querySelector('.more').hidden; out.caption = r.querySelector('.caption').textContent; out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
+  out.hasMore = !r.querySelector('.more').hidden; out.caption = capText(r); out.tag = capTag(r); out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
 // pages saved by the M0 run still carry its tree marks; a live page does not, and the page-unchanged check needs it clean
 const clean = (f) => fs.readFileSync(f, 'utf8').replace(/ data-bb-ref="\d+"/g, '');
 const need = (p) => (fs.existsSync(p) ? false : `fixture missing: ${path.relative(EXT, p)} (private, gitignored)`);
 const survey = (name) => { const d = path.join(FIX, 'survey', 'dev'); const f = fs.existsSync(d) && fs.readdirSync(d).find((x) => x.startsWith(name)); return f ? path.join(d, f) : path.join(d, name); };
 const STRIP_PARTS = [/route \d \w+/, /why /, /found \d+/, /kept \d+/, /author \d+/, /picture \d+/, /dropped /, /injection \d+ ms/, /finding the feed \d+ ms/, /reading posts \d+ ms/, /drawing \d+ ms/];
 
+const TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };
 const CAPTION = { 3: /^Read from the page — labelled feed \(tree finder\)$/, 4: /^Read from the page — repeated blocks \(DOM shape\)$/ };
 for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'page.html'), 'https://www.reddit.com/', 3], ['ycombinator', path.join(FIX, 'ycombinator', 'page.html'), 'https://news.ycombinator.com/', 4]]) {
   test(`layer on saved ${name}: cards and stats strip in a shadow root, Esc restores the page`, { skip: skipChromium || skipBuild || need(file) }, () => {
@@ -95,6 +98,7 @@ for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'pa
     for (const re of STRIP_PARTS) assert.match(o.strip, re);
     assert.match(o.strip, new RegExp(`route ${route} `));
     assert.match(o.caption, CAPTION[route]);
+    assert.equal(o.tag, TAG[route]);
     assert.match(o.strip, /Load 50 more|Load more/);
     assert.equal(o.badLinks, 0);
     assert.ok(o.hasMore);
@@ -116,21 +120,23 @@ test('layer on saved lemmy: feed advertised, button fetches it (stubbed) and red
   out.failNote = layerOf().querySelector('.note').textContent; out.cardsAfterFail = layerOf().querySelectorAll('article').length;
   globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });
   btn.click(); await new Promise((r) => setTimeout(r, 200));
-  out.feedCaption = layerOf().querySelector('.caption').textContent; out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
+  out.feedCaption = capText(layerOf()); out.feedTag = capTag(layerOf()); out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
   assert.ok(o.feedBtn, 'button shown');
   assert.match(o.failNote, /could not fetch the feed/);
   assert.equal(o.cardsAfterFail, o.cards, 'a failed fetch leaves the page reading in place');
   assert.match(o.feedStrip, /route 1 rss/);
   assert.equal(o.feedCaption, "Read from this site's RSS feed");
+  assert.equal(o.feedTag, 'RSS');
   assert.ok(o.feedCards > 0);
   assert.equal(o.feedMore, false, 'no Load more on a feed');
   assert.equal(o.closed && o.pageSame, true);
 });
 
 test('layer on a page with no posts: honest "cannot read" panel with the stats, not an empty layer', { skip: skipChromium || skipBuild }, () => {
-  const o = runInPage('<!doctype html><body><h1>About</h1><p>Just one paragraph of text, nothing like a feed.</p></body>', scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.panel = (r.querySelector('.empty') || {}).textContent; out.strip = r.querySelector('.strip').textContent;`));
+  const o = runInPage('<!doctype html><body><h1>About</h1><p>Just one paragraph of text, nothing like a feed.</p></body>', scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.panel = (r.querySelector('.empty') || {}).textContent; out.strip = r.querySelector('.strip').textContent; out.tag = capTag(r); out.caption = capText(r);`));
   assert.equal(o.cards, 0);
   assert.match(o.panel, /Can't read this page cleanly/);
+  assert.equal(o.tag, null, 'nothing read: no tag');
   assert.match(o.strip, /found 0/);
   assert.equal(o.closed && o.pageSame, true);
 });
@@ -139,7 +145,7 @@ test('layer on a page with no posts: honest "cannot read" panel with the stats, 
 const doc = (head, body) => `<!doctype html><html><head><title>t</title>${head}</head><body>${body}</body></html>`;
 const rss = (n) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Site</title>${Array.from({ length: n }, (_, i) => `<item><title>Feed item ${i}</title><link>https://feeds.test/i/${i}</link><description>Feed body ${i}</description></item>`).join('')}</channel></rss>`;
 const stubFeed = (xml) => `globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });`;
-const caps = `const r = layerOf(); out.caption = r.querySelector('.caption').textContent; out.cards = r.querySelectorAll('article').length; out.feedBtn = [...r.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);`;
+const caps = `const r = layerOf(); out.caption = capText(r); out.tag = capTag(r); out.cards = r.querySelectorAll('article').length; out.feedBtn = [...r.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);`;
 
 // BBC-like: many teasers of one section merged into one post (one card holds six headlines)
 const mergedCards = Array.from({ length: 8 }, (_, i) => (i % 4 === 1
@@ -151,12 +157,14 @@ test('quality floor: a page of merged teasers falls back to its advertised feed,
   const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="News">'), scenario(`${caps}
   out.btn = [...layerOf().querySelectorAll('.caption button')].map((b) => b.textContent); out.strip = layerOf().querySelector('.strip').textContent;
   layerOf().querySelector('.caption button').click(); await new Promise((r) => setTimeout(r, 50));
-  out.after = layerOf().querySelector('.caption').textContent; out.cardsAfter = layerOf().querySelectorAll('article').length;`, { pre: stubFeed(rss(3)) }), { base: 'https://news.test/' });
+  out.after = capText(layerOf()); out.afterTag = capTag(layerOf()); out.cardsAfter = layerOf().querySelectorAll('article').length;`, { pre: stubFeed(rss(3)) }), { base: 'https://news.test/' });
   assert.match(o.caption, /^This page is many sections \(.*merged.*\); showing its RSS feed\./);
   assert.equal(o.cards, 3, 'the feed is drawn');
   assert.match(o.strip, /route 1 rss/);
   assert.deepEqual(o.btn, ['Show page reading anyway']);
   assert.match(o.after, /^Read from the page/);
+  assert.equal(o.tag, 'RSS');
+  assert.equal(o.afterTag, 'Page · DOM');
   assert.ok(o.cardsAfter >= 6);
   assert.equal(o.closed && o.pageSame, true);
 });
@@ -164,18 +172,21 @@ test('quality floor: a page of merged teasers falls back to its advertised feed,
 test('quality floor: no feed advertised -> the page reading stays, with a visible warning', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(mergedHtml(''), scenario(caps), { base: 'https://news.test/' });
   assert.match(o.caption, /^Read from the page — repeated blocks \(DOM shape\)\. Warning: this reading may be unreliable \(.*merged.*\); the site advertises no feed to fall back to\./);
+  assert.equal(o.tag, 'Page · DOM');
   assert.ok(o.cards >= 6);
 });
 
 test('quality floor: a feed that cannot be fetched leaves the page reading, with the warning and the fetch error', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml">'), scenario(`${caps} out.note = layerOf().querySelector('.note').textContent;`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked'); };" }), { base: 'https://news.test/' });
   assert.match(o.caption, /Warning: this reading may be unreliable/);
+  assert.equal(o.tag, 'Page · DOM');
   assert.match(o.note, /could not fetch the feed/);
 });
 
 test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
   const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
   assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);
+  assert.equal(o.tag, 'Page · DOM');
 });
 
 // YouTube: related videos whose thumbnails the page has not loaded yet (<img> with no src until near the screen)
@@ -204,7 +215,7 @@ test('lazy thumbnails: the page is scrolled to each unloaded picture once so it 
 test('lead item: a featured card beside the list, same kind as the items, is read too (its cover shows)', { skip: skipChromium || skipBuild }, () => {
   const story = (i) => `<div class="story"><h2><a href="/p/${i}">Story title number ${i} in the list</a></h2><p>Summary ${i} of the story.</p><time datetime="2026-12-0${(i % 8) + 1}T10:00:00Z">Dec</time></div>`;
   const html = doc('', `<main><div class="story featured"><img src="https://img.test/cover.jpg" style="width:640px;height:260px;display:block" alt=""><h2><a href="/p/featured">The featured story with the cover image</a></h2><p>Featured summary text.</p><time datetime="2026-12-08T10:00:00Z">Dec</time></div><div id="substories">${Array.from({ length: 8 }, (_, i) => story(i)).join('')}</div><div class="loading">loading</div></main>`);
-  const o = runInPage(html, scenario(`const r = layerOf(); out.first = r.querySelector('article').textContent; out.firstImg = !!r.querySelector('article img'); out.cards = r.querySelectorAll('article').length; out.cap = r.querySelector('.caption').textContent;`), { base: 'https://dev.test/' });
+  const o = runInPage(html, scenario(`const r = layerOf(); out.first = r.querySelector('article').textContent; out.firstImg = !!r.querySelector('article img'); out.cards = r.querySelectorAll('article').length; out.cap = capText(r);`), { base: 'https://dev.test/' });
   assert.match(o.first, /featured story/);
   assert.equal(o.firstImg, true, 'the cover picture is on the card');
   assert.equal(o.cards, 9);
@@ -214,25 +225,27 @@ test('lead item: a featured card beside the list, same kind as the items, is rea
 test('single post page: the main text (below the video) and the video still are read, not the sidebar list', { skip: skipChromium || skipBuild }, () => {
   const paras = Array.from({ length: 6 }, (_, i) => `<p>Paragraph ${i} of the post body that goes on for a while to make real text of it, below the media.</p>`).join('');
   const html = doc('', `<main><div class="post"><h1>Post Title: I built a thing</h1><video poster="https://img.test/poster.jpg" style="width:400px;height:300px"></video><div class="body">${paras}</div></div><div id="side"><ul><li><a href="/r/popular/">Popular</a></li><li><a href="/r/all/">All things</a></li><li><a href="/r/x/">Best of Reddit</a></li><li><a href="/r/y/">Rules and more</a></li></ul></div></main>`);
-  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.text = r.querySelector('article').textContent; out.imgs = r.querySelectorAll('article img').length; out.caption = r.querySelector('.caption').textContent; out.more = !r.querySelector('.more').hidden;`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.text = r.querySelector('article').textContent; out.imgs = r.querySelectorAll('article img').length; out.caption = capText(r); out.tag = capTag(r); out.more = !r.querySelector('.more').hidden;`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
   assert.equal(o.cards, 1);
   assert.match(o.text, /I built a thing/);
   assert.match(o.text, /Paragraph 5 of the post body/, 'text below the media is there');
   assert.equal(o.imgs, 1, 'the video still');
   assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
   assert.equal(o.more, false);
 });
 
 // ---- article pages: Readability finds the main text; a related-stories list, comments or a sidebar never wins ----
 const sentence = (i, w) => `Sentence ${i} of the ${w} text: the council met on Tuesday and discussed the plan for the harbour, the budget for next year and how residents will be told about it.`;
 const para = (i, w = 'story') => `<p>${sentence(i, w)} ${sentence(i + 100, w)}</p>`;
-const artFacts = `const r = layerOf(); const c = r.querySelector('article'); out.cards = r.querySelectorAll('article').length; out.text = c ? c.textContent : ''; out.caption = r.querySelector('.caption').textContent; out.more = !r.querySelector('.more').hidden;
+const artFacts = `const r = layerOf(); const c = r.querySelector('article'); out.cards = r.querySelectorAll('article').length; out.text = c ? c.textContent : ''; out.caption = capText(r); out.tag = capTag(r); out.more = !r.querySelector('.more').hidden;
   out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.heads = [...r.querySelectorAll('article h2,article h3')].map((h) => h.textContent); out.links = [...r.querySelectorAll('article a')].map((a) => a.getAttribute('href'));`;
 const pic = (n) => `<img src="https://img.test/pic-${n}-aaaaaaaa.jpg" width="640" height="360" style="width:640px;height:360px;display:block" alt="">`;
 const BASE = 'https://news.test/world/2026/story-one';
 const asArticle = (o) => {
   assert.equal(o.cards, 1, 'one card');
   assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
   assert.equal(o.more, false, 'no Load more');
   assert.match(o.text, /Headline of the story/);
   assert.match(o.text, /Sentence 7 of the story text/, 'the last paragraph is there');
@@ -268,6 +281,7 @@ test('a page with no <h1> (a job posting: title in an <h2>, place and team line,
   const o = runInPage(html, scenario(`${artFacts} out.actions = [...layerOf().querySelectorAll('article .links a')].map((a) => a.textContent + ' ' + a.getAttribute('href'));`), { base: 'https://jobs.test/acme/1' });
   assert.equal(o.cards, 1);
   assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
   assert.match(o.text, /Field Guide/);
   assert.match(o.text, /Oslo · Expeditions · Full time/, 'the place and team line');
   assert.match(o.text, /WHAT YOU WILL DO/);
@@ -278,7 +292,7 @@ test('a page with no <h1> (a job posting: title in an <h2>, place and team line,
 test('a feed of long posts is still a feed, never one article', { skip: skipChromium || skipBuild }, () => {
   const post = (i) => `<article class="post"><h2><a href="/p/${i}">Post title number ${i} of the feed</a></h2><div class="who"><a href="/u/${i}">author${i}</a> <time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></div>${para(i, 'post')}${para(i + 20, 'post')}</article>`;
   const html = doc('', `<main><h1>Latest posts</h1><div id="feed">${Array.from({ length: 6 }, (_, i) => post(i)).join('')}</div></main>`);
-  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.caption = r.querySelector('.caption').textContent;`), { base: 'https://blog.test/' });
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.caption = capText(r); out.tag = capTag(r);`), { base: 'https://blog.test/' });
   assert.ok(o.cards >= 5, `cards ${o.cards}`);
   assert.doesNotMatch(o.caption, /Article \(Readability\)/);
 });

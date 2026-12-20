@@ -19,7 +19,7 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}
-.caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
+.caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption .tag{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:9px;background:#fff;color:#1f2933;font:700 11px system-ui,sans-serif;letter-spacing:.02em;vertical-align:1px}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
 .cover{margin:4px 0;padding:14px;border-radius:4px;background:#e4e7eb}.cover .show{font-size:13px;padding:6px 14px}
 .vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
 
@@ -139,6 +139,7 @@ export function createLayer(handlers) {
       cap.replaceChildren();
       const c = info.caption || { text: '', tone: 'info' };
       cap.className = 'caption ' + c.tone; cap.hidden = !c.text;
+      if (c.tag) cap.append(el('span', 'tag', c.tag));
       cap.append(c.text);
       if (c.action) cap.appendChild(btn(c.action.label, c.action.fn));
       const s = info.stats;

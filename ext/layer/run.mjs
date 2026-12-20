@@ -197,18 +197,20 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // The caption: what was drawn and where it came from, in plain words.
   const PAGE_HOW = { 3: 'labelled feed (tree finder)', 4: 'repeated blocks (DOM shape)' };
   const NETWORKS = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+  const TAG_RSS = 'RSS', TAG_ARTICLE = 'Article', PAGE_TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };   // 'Protocol' is for a protocol route actually read: the preview reads none
   const caption = () => {
     if (s.mode === 'feed') {
-      if (s.fallback) return { text: `This page is many sections (${s.check.problems.join('; ')}); showing its RSS feed.`, tone: 'warn', action: { label: 'Show page reading anyway', fn: () => handlers.usePage() } };
-      return { text: "Read from this site's RSS feed", tone: 'info' };
+      if (s.fallback) return { tag: TAG_RSS, text: `This page is many sections (${s.check.problems.join('; ')}); showing its RSS feed.`, tone: 'warn', action: { label: 'Show page reading anyway', fn: () => handlers.usePage() } };
+      return { tag: TAG_RSS, text: "Read from this site's RSS feed", tone: 'info' };
     }
     const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read in preview). ` : '';
-    if (!s.page || !s.stats) return { text: proto + 'Reading the page...', tone: 'info' };
-    if (!s.posts.length) return { text: proto + 'Nothing could be read from this page', tone: 'warn' };
-    if (s.single) return { text: proto + 'Article (Readability)', tone: 'info' };
+    if (!s.page || !s.stats) return { tag: '', text: proto + 'Reading the page...', tone: 'info' };
+    if (!s.posts.length) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
+    if (s.single) return { tag: TAG_ARTICLE, text: proto + 'Article (Readability)', tone: 'info' };
+    const tag = PAGE_TAG[s.stats.route.id] || 'Page';
     const how = `Read from the page — ${PAGE_HOW[s.stats.route.id] || s.stats.route.name}`;
-    if (s.check && !s.check.ok) return { text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
-    return { text: proto + how, tone: 'info' };
+    if (s.check && !s.check.ok) return { tag, text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
+    return { tag, text: proto + how, tone: 'info' };
   };
   const info = () => ({ stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
   const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (not used in the preview)` : 'no feed advertised');

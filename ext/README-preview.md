@@ -31,7 +31,17 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 
 ## The caption
 
-The first line under the title says what was drawn and from where:
+The first line under the title says what was drawn and from where. It starts with a small bold pill saying what was rendered, then the text:
+
+| Pill | Rendered |
+|---|---|
+| RSS | the site's feed (also while the quality floor shows the feed) |
+| Protocol | reserved for a protocol route that is actually read; the preview reads none, so it never shows yet |
+| Page · labelled | route 3, the tree finder |
+| Page · DOM | route 4, repeated blocks |
+| Article | Readability, or a single post |
+
+A detected-but-unread protocol keeps its note in the text and the pill shows what was really drawn (for example Page · DOM). A warning on a page reading keeps the page pill. "Nothing could be read" and "Reading the page..." get no pill.
 
 - "Read from this site's RSS feed": the site's own feed.
 - "Read from the page — labelled feed (tree finder)": route 3, a page that labels its posts.
