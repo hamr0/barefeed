@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 7, 2026-12-12. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the automatic flow, quality floor, lookup table and two views came in round 6. The Firefox preview has had four live rounds (findings 2026-12-12). The judge is still not calibrated; calibration comes before the flow is trusted. Round 7 sets the priority: the hard social sources and ad-free news first, with video in scope; LinkedIn stays as it is; Instagram, Facebook and Threads become next targets. Module 1 in progress.
+Status: round 7b, 2026-12-20. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the flow design, quality floor, lookup table and two views came in round 6. Round 7 set the priority: the hard social sources and ad-free news first, video in scope, LinkedIn as it is, Instagram, Facebook and Threads next. Round 7b: the full judge leaves M1 (the preview's quality check is the gate), request blocking moves to M2, protocol reading to M3, articles move to Readability, and M2 gets a build-edition button with real tabs. Confirmed live in Firefox by the user: Reddit and X (reading, Load more, pictures once, Reddit video plays), YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page, Bluesky (page reading), HN, Lobsters, YC jobs. Still to check live: the sensitive cover, the Close fixes (page dialog over the layer, layer left after an add-on reload), articles. Module 1 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -26,7 +26,9 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 - **Extractor for the hard sources**, with no feed and no protocol: Reddit and X first, then Instagram, Facebook, Threads; LinkedIn as it is. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
 - **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post.
-- **Images shown in full, each once.** Video: a plain file Firefox plays (mp4, webm, ogg) plays in the card, muted, no autoplay, preload none. Every video shows a still, derived from the link for known hosts when the page gives none. Streaming formats (HLS, DASH) stay still plus link.
+- **Images shown in full, each once.** Video: a plain file Firefox plays (mp4, webm, ogg) plays in the card, muted, no autoplay, preload none. Every video shows a still, derived from the link for known hosts when the page gives none. Reddit's own videos play from the progressive mp4 the page lists. YouTube and streaming formats (HLS, DASH) stay still plus link.
+- **Sensitive content.** The site's own sensitive or spoiler warning is followed: the media sits behind a "Sensitive content: show" cover, is never shown uncovered by default and is never dropped silently.
+- **Plain look.** Styling beyond the plain layer waits for the newspaper layout. The article view only shows a larger title.
 - **Storage** in the browser's built-in database (IndexedDB). Posts older than 30 days are deleted on refresh, unless starred.
 
 ## Architecture: four routes, one post shape
@@ -41,9 +43,11 @@ For each source barefeed tries the routes in this order and uses the first that 
 - **Route rule between 3 and 4:** the tree finder wins when it keeps at least half as many items as the DOM finder's best container and its posts fill more fields (author, time, text, own link); a tie goes to the DOM finder. The two numbers (0.5 share, fill-in weights) are fitted to 12 pages and must be re-checked (see M1 test bar).
 - Routes 3 and 4 always end in our own field reader and the same filters (ads, social activity, not followed, reposts, non-posts, off-column). No page-to-Markdown converter touches a whole item.
 - **One post shape and one Markdown writer** for all four routes. The model is `docs/wiki/layout.md`; the golden output is the private reference folder `ext/test/fixtures/reference/2026-12-08/`.
-- **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages.**
+- **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages** (barebrowse's `readable.js`): being switched in now, replacing the small own single-post reader where Readability can do the job. Job postings and similar single pages count as articles.
 
-### Automatic, self-checking flow (signed off 2026-12-08, round 6)
+### Automatic, self-checking flow (signed off 2026-12-08, round 6; later: M2 or after)
+
+**Round 7b: this flow is not in M1.** Breadth was the old goal; the target sites (Reddit, X, YouTube) now come first. The candidates judge stays in the poc, uncalibrated. M1's gate is the preview's quality check (below) with RSS fallback. The design is kept for later.
 
 One hard-coded reader does not hold: the breakage survey on 21 sites found failures of every kind (findings, last section). Instead the extension builds several readings of a page and picks the best, without an answer key.
 
@@ -55,7 +59,7 @@ One hard-coded reader does not hold: the breakage survey on 21 sites found failu
 
 **Field priority:** text + pictures/video + link first. Author only when the page shows it. Time is not a focus now (shown content is assumed recent).
 
-**Preview checks and single posts.** The preview runs the quality floor itself (`ext/lib/extract/quality.mjs`): a page reading that fails it opens on the site's feed when one exists, else stays with a warning. A page that is one post or article is read as one card (`ext/lib/extract/article.mjs`).
+**Preview checks and single posts (the M1 gate).** The preview runs the quality check itself (`ext/lib/extract/quality.mjs`): a page reading that fails it opens on the site's feed when one exists, else stays with a warning. It checks posts without text or link, chrome repeated across posts, and merged posts. A page that is one post or article is read as one card (`ext/lib/extract/article.mjs`).
 
 **Loading more (preview).** The layer reads about 50 posts, then "Load 50 more":
 - It scrolls the feed's own scroll box (and the window) in small steps, reading after each.
@@ -78,7 +82,7 @@ One hard-coded reader does not hold: the breakage survey on 21 sites found failu
 
 **Per-site lookup table.** Key = domain + path pattern. Value = winning method, its scores, failure history. The next visit uses it directly (no search: first visit slower, later ones fast) and still measures. If the score drops below the floor the preference is released, the full selection reruns, and the winner becomes the new default. Real storage is M2.
 
-**Calibration first.** The judge must be shown to pick what the feed truth says is best before the flow is trusted. Then one run on the 11 sealed sites. Status: not calibrated yet (findings).
+**Calibration (later).** If the judge returns, it must first be shown to pick what the feed truth says is best, calibrated on the target sites only (Reddit, X, YouTube). Status: not calibrated (findings).
 
 **Two views of the same posts.** (1) The page reader (M1): click on any page. (2) The daily paper (M2 to M4): a ledger, one edition per day, dated by capture (not the posts' own times), holding only posts new since the last edition. Built at a fixed daily time, plus a "build today's edition now" button. A source that fails that day is shown with its stats, never skipped silently. Each source is refreshed once a day with its stored method. Editions are kept by date (30-day prune). Later: a dated journal to flip back 7 days; newspaper layout (front page, sections, flip pages) over the stored posts.
 
@@ -86,14 +90,14 @@ One hard-coded reader does not hold: the breakage survey on 21 sites found failu
 
 - Firefox only. Manifest V3 extension.
 - Generic extractor first, no per-site code. Small per-site hints only where module 0 measures a failure.
-- How new posts arrive: try both and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. Keep whichever works, or both. Round 6: the refresh runs once a day per source with its stored method (not every 30–60 min), see the daily paper.
+- How new posts arrive: try three ways and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. (c) A "build today's edition" button (round 7b, see M2): real tabs in a separate minimised window. Keep whichever works, or several. Plain fetch stays for RSS and protocol sources. Round 6: the refresh runs once a day per source with its stored method (not every 30–60 min), see the daily paper.
 - Standard feeds are parsed with the browser's own XML and JSON parsers. No feed library unless that takes more than 100 lines.
 - Reader UI: plain HTML and CSS, no UI library.
 - Storage: IndexedDB. No SQLite (it would need a ~1 MB WebAssembly dependency).
 - 30-day auto-prune. A star keeps a post past 30 days.
 - YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS.
 - New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M2 starts.
-- Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads; ad and tracker requests are blocked with barebrowse's blocklist patterns to lighten it.
+- Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads untouched; the M1 layer blocks no requests (blocking moves to M2, see M1 step 3).
 
 ## Go / no-go
 
@@ -123,7 +127,8 @@ Fails on a site → that site gets per-site hints, or is dropped. Fails on all t
 - Streaming video (HLS, DASH) in the card: still plus link only.
 - Notifications. Sharing.
 - TikTok (later, as an extractor source; no reason to move it up).
-- Generative or newspaper layouts, A2UI (see Later).
+- Generative or newspaper layouts, A2UI (see Later). Styling beyond the plain layer waits for them.
+- Reading Bluesky and Mastodon through their protocol in the preview (M3). The preview reads them as pages, which works; the caption says "Open protocol detected … (not read in preview)".
 
 ## Modules
 
@@ -161,13 +166,13 @@ Click the extension on any page and it redraws the page cleanly in a full-screen
 
 Plan, in order (signed off 2026-12-08):
 1. **Rewrite the extractor cleanly**, not copy the M0 POC. One small module built on barebrowse's page-side tree code (`ax-snapshot`, `prune`), with the M0 rules: layered feed finder (site labels → growing container → same column), ad / activity / repost / not-followed filters, Markdown-style output. Designed to learn the feed container once and read only new posts (M2 needs this), not to re-read the whole page per screen.
-2. **Bring the four routes into `ext/lib` cleanly**, not copied from `poc/`. Round 6: this step now means the candidates (finders x readers), the self-check judge and the gate, with the repeated-controls count as an independent post-count reference (calibrated first, see Architecture). Move the DOM-shape finder, its field reading and the route rule out of `poc/dom` and `poc/combined` into the extractor. Route detection for routes 1 and 2 (feed links in the page, Bluesky handle, Mastodon instance) replaces the hand-made per-site table. Generic fixes still to make (findings 2026-12-08, "public sites"): "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks). Site gaps: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
-3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles, ad and tracker requests blocked with barebrowse's blocklist to lighten the page underneath. The layer also shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools. Round 6: the stats strip also shows timings (per stage and total), and the extension is a preview with the layer, being built now.
+2. **Bring the four routes into `ext/lib` cleanly**, not copied from `poc/`. Round 7b: the gate is the preview's quality check (`ext/lib/extract/quality.mjs`: posts without text or link, chrome repeated across posts, merged posts) with RSS fallback. The full candidates judge (finders x readers) stays in the poc, uncalibrated, and is later (see Architecture). Move the DOM-shape finder, its field reading and the route rule out of `poc/dom` and `poc/combined` into the extractor. Route detection for routes 1 and 2 (feed links in the page, Bluesky handle, Mastodon instance) replaces the hand-made per-site table. Generic fixes still to make (findings 2026-12-08, "public sites"): "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks). Site gaps: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
+3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles (readable.js, larger title; job postings count). No request blocking in M1: the page has loaded its ads before the click, so barebrowse's blocklist moves to M2, where it pays off when barefeed loads pages itself. In M1 the reader handles ads: promoted, sponsored and suggested posts are dropped and counted, non-posts never appear. The layer shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools. The strip also shows timings (per stage and total). Round 7b: the caption line says what was rendered (it exists), and a short tag starts it: RSS / Protocol / Page · labelled / Page · DOM / Article (being built). The preview is built and in live testing.
 
 Test bar for step 2, three parts:
 - **Golden reference.** The rewritten extractor reproduces the accepted combined output (`ext/test/fixtures/reference/2026-12-08/`, gitignored, private) from the saved trees and page HTML of every M0 run, checked against each site's RSS where it has one.
 - **Held-out set.** About 5 public sites nobody tuned on, for example a Discourse forum, a WordPress blog index, dev.to, a Lemmy community, a news listing page. The 0.5 share and the fill-in weights are re-checked here, not only on the 12 saved pages. A threshold that only works on the 12 is a bug.
-- **Live pages.** Runs on live Reddit, X and LinkedIn. These also settle the X/LinkedIn missing-link question: whether links are missing because the saved pages lost earlier posts, or because the reader misses them.
+- **Live pages.** Runs on live Reddit, X and YouTube (signed in, real Firefox).
 
 Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, the held-out sets and the sealed set are now regression guards, not tuning targets. Tuning effort goes to live signed-in runs on the target sites, with the user as final judge in real Firefox. XenForo's forum index going from 75 to 101 entries is accepted.
 
@@ -180,7 +185,7 @@ Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, 
 | Next targets (capture and measure first) | Instagram, Facebook, Threads | Module-0-style test before any build |
 | Readability | nos.nl article, one blog article | Clean text with pictures |
 
-BBC front page (many sections): read as separate stories (about 20 cards, partial accepted) or its RSS; no longer a known limit.
+BBC front page: confirmed live (separate stories, partial accepted).
 
 Done when: the rewritten extractor passes the golden reference, the held-out set and the live runs, and on signed-in Reddit, X, YouTube, a news outlet and one blog article the layer shows the content with its pictures (each once), video as still or player, and no ads; LinkedIn does not regress; closing the layer returns the page.
 
@@ -190,13 +195,13 @@ Instagram, Facebook, Threads, in that order after Reddit. Each starts with an M0
 
 ### M2 — Extension shell
 
-The extractor runs inside the extension. Follow button on the current page (uses the site's feed if it has one, else the extractor). Both ways of getting new posts (capture as you browse, scheduled hidden-tab refresh), compared on the three sites. IndexedDB storage, 30-day prune, star. Round 6: the refresh is once a day per source with its stored method; the daily edition (ledger: one per day, dated by capture, only posts new since the last edition, built at a fixed time plus a "build today's edition now" button, failing sources shown with their stats) is stored by date. A bare list view to check what was stored; it shows the same stats as the M1 layer (route, found/kept, fields present, dropped per filter), per source over time.
+The extractor runs inside the extension. Follow button on the current page (uses the site's feed if it has one, else the extractor). Ways of getting new posts, compared on the target sites: (a) capture as you browse, (b) scheduled hidden-tab refresh, (c) a "build today's edition" button that opens each hard source in real tabs in a separate minimised window, reads them and closes them. (c) is user-started, visible, loads like a normal signed-in visit and runs once a day. Plain fetch stays for RSS and protocol sources. Known risk of hidden tabs: pages often do not lazy-load or load more when hidden (visibility hidden, throttled timers and IntersectionObserver); that is why the visible or minimised variant is measured. Network ad and tracker blocking (barebrowse blocklist) lands here, for pages barefeed loads itself. IndexedDB storage, 30-day prune, star. Round 6: the refresh is once a day per source with its stored method; the daily edition (ledger: one per day, dated by capture, only posts new since the last edition, built at a fixed time plus a "build today's edition now" button, failing sources shown with their stats) is stored by date. A bare list view to check what was stored; it shows the same stats as the M1 layer (route, found/kept, fields present, dropped per filter), per source over time.
 - **Per-site memory of the winning route**, with automatic fallback to the next route when the current one returns 0 posts, stale dates or duplicates. Round 6: this is the lookup table (domain + path pattern -> method, scores, failure history) stored in IndexedDB; below the quality floor the preference is released and the full selection reruns.
 - **Click-to-fix:** the user clicks one post to correct a wrong feed guess; saved per site.
 
 ### M3 — Feeds
 
-RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current page. OPML import and export. YouTube channel list → per-channel RSS. The protocol route (Bluesky, Mastodon, and Lemmy through its public API or per-community RSS): public handle in, follow list read publicly, one feed per followed account merged by time. Mastodon accounts with a hidden follow list use a manual list. Mastodon allows 300 calls per 5 minutes per host, so polling is batched.
+RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current page. OPML import and export. YouTube channel list → per-channel RSS. The protocol route (Bluesky, Mastodon, and Lemmy through its public API or per-community RSS): public handle in, follow list read publicly, one feed per followed account merged by time. Reading Bluesky and Mastodon through the protocol in the preview is left here (the preview uses the page reading). Mastodon accounts with a hidden follow list use a manual list. Mastodon allows 300 calls per 5 minutes per host, so polling is batched.
 
 ### M4 — Reader
 
@@ -218,5 +223,6 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - Exact shape of barebrowse's page-side export (decided when M2 starts).
 - Login, bans and rate limits on Instagram, Facebook and Threads (M1b measures).
 - How Reddit's HLS video could ever play without a library (today: no, still plus link).
-- Whether the judge calibration should be redone on the target sites only.
+- If the full judge returns, recalibrate it on the target sites only (Reddit, X, YouTube); later.
+- Which sites load properly in a hidden or minimised tab, measured on signed-in Reddit, X and YouTube (M2).
 - AT Protocol standardisation (informational, not blocking): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses. Watch for changes.
