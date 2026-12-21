@@ -147,9 +147,24 @@ function headerOf(title, firstPara, time) {
 }
 
 export function readArticle(document, { site, base, lib } = {}) {
-  let r = null;
-  try { r = new lib.Readability(document.cloneNode(true)).parse(); } catch { /* a page Readability cannot parse is not an article */ }
+  const parse = (doc) => { try { return new lib.Readability(doc).parse(); } catch { return null; /* a page Readability cannot parse is not an article */ } };
+  let r = parse(document.cloneNode(true));
   if (!r || !r.content) return null;
+  // Readability keeps its top block and only the siblings that score >= 10; a body cut into chunks by ad slots under deep wrappers (BBC)
+  // loses every chunk but the first. On a page that is one <article>, when Readability found under 60% of that article's own text
+  // blocks, those blocks are read gathered in one box instead; its text and pictures replace the first reading's, the title and byline stay.
+  if (document.querySelectorAll('article').length === 1) {
+    const d = document.cloneNode(true), art = d.querySelector('article');
+    const blocks = [...art.querySelectorAll('p,h2,h3,h4,blockquote,ul,ol,figure,pre')].filter((e) => !e.parentElement.closest('p,blockquote,ul,ol,figure,pre,a,nav,aside,footer,button'));
+    const have = squash(r.textContent).length, total = blocks.reduce((n, e) => n + squash(e.textContent).length, 0);
+    if (have < 0.6 * total) {
+      const box = d.createElement('div');
+      box.append(...blocks);
+      d.body.replaceChildren(box);
+      const g = parse(d);
+      if (g && g.content && squash(g.textContent).length > have) r = { ...r, content: g.content, textContent: g.textContent };
+    }
+  }
   const blocks = blocksOf(r.content, base);
   const cdoc = new DOMParser().parseFromString(r.content, 'text/html');
   const linkShare = [...cdoc.querySelectorAll('a')].reduce((n, a) => n + squash(a.textContent).length, 0) / Math.max(1, squash(cdoc.body.textContent).length);

@@ -258,6 +258,26 @@ const asArticle = (o) => {
 };
 const storyBody = `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p>${pic(1)}${[0, 1, 2, 3].map((i) => para(i)).join('')}<h2>A section heading</h2>${[4, 5, 6, 7].map((i) => para(i)).join('')}`;
 
+// a body cut into chunks by empty ad slots, each chunk under its own single-child wrappers inside one <article> (BBC): Readability keeps
+// only the first (largest) chunk, the rest score under its sibling threshold
+const chunked = (chunks = 3) => {
+  const chunk = (k) => `<div><div><div>${Array.from({ length: k ? 3 : 8 }, (_, i) => para(k * 20 + i, 'chunk')).join('')}</div></div></div>`;
+  return `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p><article><div>${Array.from({ length: chunks }, (_, k) => chunk(k)).join('<div class="ad"></div>')}</div></article>`;
+};
+test('article cut into chunks by ad slots under deep wrappers: one Article card with every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked()}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.tag, 'Article');
+  const at = [2, 22, 42].map((i) => o.text.indexOf(`Sentence ${i} of the chunk text`));
+  assert.ok(at.every((n) => n >= 0) && at[0] < at[1] && at[1] < at[2], `all three chunks in order: ${at}`);
+});
+test('article in one chunk: read as Readability finds it, not gathered', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked(1)}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.match(o.text, /Sentence 7 of the chunk text/);
+  assert.match(o.text, /Headline of the story/);
+});
+
 test('article page with a related-stories list of <article> teasers: the article, not the teasers', { skip: skipChromium || skipBuild }, () => {
   const teasers = Array.from({ length: 5 }, (_, i) => `<article class="teaser"><h3><a href="/world/2026/t${i}">Teaser headline number ${i} about another story</a></h3><p>Teaser summary ${i} in a sentence or two.</p><time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></article>`).join('');
   const html = doc('<meta property="og:type" content="article">', `<header><nav><a href="/">Home</a> <a href="/world">World</a></nav></header><main><div class="story">${storyBody}</div><section class="related"><h2>Related stories</h2>${teasers}</section></main>`);
