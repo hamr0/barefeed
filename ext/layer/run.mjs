@@ -11,6 +11,7 @@ import { normPost, splitNonPosts } from '../lib/extract/normalize.mjs';
 import { buildStats } from '../lib/extract/stats.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { readArticle, articleBeats } from '../lib/extract/article.mjs';
+import { safeUrl } from '../lib/extract/fields.mjs';
 import { prune } from '../vendor/prune.js';
 import { formatTree } from '../vendor/aria.js';
 import { createLayer } from './draw.mjs';
@@ -125,6 +126,12 @@ async function followPage(href, ids) {
   for (const k of Array.from(from.children)) {
     if (k.matches('script,style,link,noscript')) continue;
     const n = document.importNode(k, true);
+    // what the fetched page carries is markup only: no event attribute runs in this page, no address but http(s) is kept
+    for (const e of [n, ...n.querySelectorAll('*')]) {
+      for (const a of Array.from(e.attributes)) {
+        if (/^on/i.test(a.name) || (/^(href|src|action|formaction)$/i.test(a.name) && !safeUrl(a.value, href))) e.removeAttribute(a.name);
+      }
+    }
     for (const a of n.querySelectorAll('a[href]')) a.setAttribute('href', new URL(a.getAttribute('href'), href).href);
     for (const i of n.querySelectorAll('img[src]')) i.setAttribute('src', new URL(i.getAttribute('src'), href).href);
     to.appendChild(n);

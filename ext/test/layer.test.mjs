@@ -527,6 +527,19 @@ test('more control: HN-style "More" link to the next page of the same site is fe
   assert.deepEqual(off.fetched, []);
 });
 
+test('more control: items fetched from the next page keep no event attributes and no javascript: addresses, so nothing of the fetched page runs in the host page', { skip: skipChromium || skipBuild }, () => {
+  const hostile = `<tr class="story"><td><img src="data:image/x,bad" onerror="window.__onerror=(window.__onerror||0)+1"><a href="javascript:window.__js=1">Hostile story title in the list</a><span onclick="window.__c=1">Summary of it, a sentence long.</span></td></tr>`;
+  const pre = pagesOf('/news?p=').replace("<table><tbody>' +", `<table><tbody>${hostile}' +`);
+  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); await new Promise((r) => setTimeout(r, 300));
+    out.injected = L.state.injected.length; out.fired = window.__onerror || 0; out.handlers = document.querySelectorAll('[onerror],[onclick]').length;
+    out.jsHrefs = [...document.querySelectorAll('a')].filter((a) => /^javascript:/i.test(a.getAttribute('href') || '')).length; out.kept = document.querySelectorAll('a[href^="https://news.test/news/p/"],a[href^="https://news.test/p/"]').length;`, { pre }), { base: 'https://news.test/news', stripScripts: false });
+  assert.ok(o.injected > 0, 'rows were fetched into the page');
+  assert.equal(o.fired, 0, 'an onerror of the fetched page ran in the host page');
+  assert.equal(o.handlers, 0, 'event attributes were kept');
+  assert.equal(o.jsHrefs, 0, 'a javascript: address was kept');
+  assert.ok(o.kept > 0, 'ordinary links are still there');
+});
+
 // ---- round 2: video stills and slow lazy pictures ----
 test('lazy thumbnails: a page that needs a moment on screen before it sets the address gets that moment', { skip: skipChromium || skipBuild }, () => {
   const html = doc('', `<div style="height:300px"></div><div id="contents">${videoItems.replace(/height:180px/g, 'height:900px').replace(/<img class="th" alt=""/g, '<img class="th lazy" alt=""')}</div>
