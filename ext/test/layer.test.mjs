@@ -271,6 +271,30 @@ test('article cut into chunks by ad slots under deep wrappers: one Article card 
   const at = [2, 22, 42].map((i) => o.text.indexOf(`Sentence ${i} of the chunk text`));
   assert.ok(at.every((n) => n >= 0) && at[0] < at[1] && at[1] < at[2], `all three chunks in order: ${at}`);
 });
+const chunksOnly = (chunks = 3) => chunked(chunks).replace(/<\/?article>/g, '');
+const inOrder = (o) => {
+  const at = [2, 22, 42].map((i) => o.text.indexOf(`Sentence ${i} of the chunk text`));
+  assert.ok(at.every((n) => n >= 0) && at[0] < at[1] && at[1] < at[2], `all three chunks in order: ${at}`);
+};
+test('chunks in <main> or a plain <div> with no <article>: every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  for (const wrap of ['<main>%</main>', '<div class="content">%</div>']) {
+    const o = runInPage(doc('<meta property="og:type" content="article">', wrap.replace('%', chunksOnly())), scenario(artFacts), { base: BASE });
+    assert.equal(o.cards, 1, 'one card');
+    inOrder(o);
+  }
+});
+test('one <article> and a promo <article>: every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  const promo = '<article class="promo"><h3><a href="/x">Promo</a></h3><p>Short.</p></article>';
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked()}${promo}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1, 'one card');
+  inOrder(o);
+});
+test('comments inside the article never reach the card, however many', { skip: skipChromium || skipBuild }, () => {
+  const comments = Array.from({ length: 40 }, (_, i) => `<p>Comment by user${i}: I think the harbour plan is a good idea, and the budget for next year seems reasonable to me overall.</p>`).join('');
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main><article>${storyBody}<section class="comments">${comments}</section></article></main>`), scenario(artFacts), { base: BASE });
+  assert.doesNotMatch(o.text, /Comment by/);
+  assert.match(o.text, /Sentence 7 of the story text/);
+});
 test('article in one chunk: read as Readability finds it, not gathered', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked(1)}</main>`), scenario(artFacts), { base: BASE });
   assert.equal(o.cards, 1);
