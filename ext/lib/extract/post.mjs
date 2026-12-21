@@ -43,7 +43,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
     author, text: postText(block, author, ctx && !ctx.only ? ctx.hdr : null),
-    images, videos: videosOf(stills, m.files, link), ...(m.sensitive ? { sensitive: true } : {}),
+    images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
     time: m.time || null,
     y: m.y, h: m.h, x: m.x, w: m.w, dbg: m.dbg,

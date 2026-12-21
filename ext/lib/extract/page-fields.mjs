@@ -11,9 +11,8 @@
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
   // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
-  // cover: the elements with which the site itself hides media it marks sensitive or spoiler (seen on Reddit).
   // mediaJson: attribute on a player element whose value is a media JSON listing progressive mp4 files (seen on Reddit's player).
-  const SITE_HINTS = { mediaJson: 'packaged-media-json', cover: 'shreddit-blurred-container, shreddit-spoiler', urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
+  const SITE_HINTS = { mediaJson: 'packaged-media-json', urnLink: [{ re: /^urn:li:(?:activity|share|ugcPost):\d{15,20}$/, path: (u) => '/feed/update/' + u + '/' }] };
   const urnToLink = (urn, origin) => { for (const h of SITE_HINTS.urnLink) if (h.re.test(urn)) return origin + h.path(urn); return null; };
   const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
   const urnsIn = (v) => (decode(String(v == null ? '' : v)).match(/urn:[a-z]+:[a-zA-Z]+:\d{6,}/g) || []);
@@ -53,13 +52,10 @@ export function readFields(reqs, opts = {}) {
     const cs = getComputedStyle(i);
     return !!(cs.borderRadius && /50%/.test(cs.borderRadius) && w < 130);
   };
-  const covered = (el) => !!(el.querySelector(SITE_HINTS.cover) || (el.closest && el.closest(SITE_HINTS.cover)));   // the site marks this block's media sensitive
   const readImages = (el) => {
     // A blurred copy is a backdrop; a copy that is not rendered (a hidden zoom/lightbox layer) is the picture shown again, often
     // from another host, so it cannot be matched by address. Not rendered pictures count only when nothing on the card is rendered.
-    // Under the site's own cover every picture is blurred: they are kept (the layer covers them again), not taken for backdrops.
-    const cov = covered(el);
-    const imgs = [...(el.matches && el.matches('img') ? [el] : []), ...el.querySelectorAll('img')].filter((i) => !small(i) && (cov || !/blur/.test(getComputedStyle(i).filter)));
+    const imgs = [...(el.matches && el.matches('img') ? [el] : []), ...el.querySelectorAll('img')].filter((i) => !small(i) && !/blur/.test(getComputedStyle(i).filter));
     const shown = imgs.filter((i) => i.checkVisibility());
     const out = [];
     for (const i of shown.length ? shown : imgs) { const raw = imgUrl(i), u = raw && abs(raw); if (u && !u.startsWith('data:') && !out.includes(u)) out.push(u); }
@@ -243,7 +239,7 @@ export function readFields(reqs, opts = {}) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
-    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), sensitive: covered(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (req.facts) res.facts = readFacts(req.els || [el]);
     out.push(res);
   }

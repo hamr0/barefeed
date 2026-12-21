@@ -200,7 +200,7 @@ export function readArticle(document, { site, base, lib } = {}) {
       source: site, author: byline && byline.length <= 80 && !/\d/.test(byline) ? byline : null, time: when, time_text: null, meta: head.meta, minutes: Math.max(1, Math.round(words / READ_WPM)),
       text: [title, ...(head.meta ? [head.meta] : []), ...all.map((b) => b.text)].join('\n'),
       blocks: [{ tag: 'h1', runs: [title], text: title }, ...body], actions: head.actions, images: body.filter((b) => b.img).map((b) => b.img), videos: videosOf(stills, f.files, base),
-      ...(f.sensitive ? { sensitive: true } : {}), link: base, link_kind: 'post', route: 4,
+      link: base, link_kind: 'post', route: 4,
     },
   };
 }
