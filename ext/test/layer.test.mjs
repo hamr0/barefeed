@@ -737,6 +737,14 @@ test('toggle twice: the second press closes the open layer, the third opens a ne
   assert.equal(o.orphanGone, 0, 'a layer nothing owns stayed on the page');
 });
 
+test('a page element that uses the id barefeed-layer is not taken for a leftover layer: it stays and the layer opens on the first press', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('', `<div id="barefeed-layer" class="page-own">mine</div><main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>`), scenario(`
+  out.pageOwn = document.querySelectorAll('.page-own').length;
+  out.layers = [...document.querySelectorAll('#barefeed-layer')].filter((e) => e.shadowRoot).length;`), { base: 'https://news.test/' });
+  assert.equal(o.pageOwn, 1, 'the page element was removed');
+  assert.equal(o.layers, 1, 'the layer did not open on the first press');
+});
+
 test('a modal dialog the page opens over the layer does not make Close unreachable', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(listPage('<dialog id="wall">Sign in to continue</dialog>', false), scenario(`
   const closeBtn = () => [...layerOf().querySelectorAll('button')].find((b) => /Close/.test(b.textContent));

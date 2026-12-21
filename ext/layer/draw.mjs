@@ -138,6 +138,7 @@ export function card(p) {
 export function createLayer(handlers) {
   const host = document.createElement('div');
   host.id = 'barefeed-layer';
+  host.dataset.barefeed = '';   // with the id, what tells our layer from a page element that happens to use the id
   host.dir = 'ltr';
   const root = host.attachShadow({ mode: 'open' });
   const style = el('style'); style.textContent = CSS;

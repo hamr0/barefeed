@@ -165,7 +165,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const old = globalThis.__barefeedLayer;
   if (old) { old.close(); return { closed: true }; }
   // a layer left by an earlier copy of this script (the extension was reloaded: that copy is dead and its buttons do nothing): this press removes it
-  const orphan = document.getElementById('barefeed-layer');
+  const orphan = document.querySelector('#barefeed-layer[data-barefeed]');
   if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
