@@ -278,6 +278,22 @@ test('article in one chunk: read as Readability finds it, not gathered', { skip:
   assert.match(o.text, /Headline of the story/);
 });
 
+// a hidden button must not draw: the layer's own `.more{display:block}` once beat the UA [hidden] rule, so "Load 50 more" showed under an article
+const moreDraws = `const m = layerOf().querySelector('.more'); out.hidden = m.hidden; out.display = getComputedStyle(m).display; out.drawn = m.getBoundingClientRect().height > 0;`;
+test('Load more button: not drawn under an article card (hidden), drawn under a feed', { skip: skipChromium || skipBuild }, () => {
+  const art = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked(1)}</main>`), scenario(`${moreDraws} out.cards = layerOf().querySelectorAll('article').length;`), { base: BASE });
+  assert.equal(art.cards, 1);
+  assert.equal(art.hidden, true);
+  assert.equal(art.display, 'none', 'hidden attribute wins over the .more rule');
+  assert.equal(art.drawn, false);
+  const cards = Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('');
+  const feed = runInPage(doc('', `<main>${cards}</main>`), scenario(`${moreDraws} out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://news.test/' });
+  assert.ok(feed.cards > 1, `feed cards ${feed.cards}`);
+  assert.equal(feed.hidden, false);
+  assert.equal(feed.display, 'block');
+  assert.equal(feed.drawn, true);
+});
+
 test('article page with a related-stories list of <article> teasers: the article, not the teasers', { skip: skipChromium || skipBuild }, () => {
   const teasers = Array.from({ length: 5 }, (_, i) => `<article class="teaser"><h3><a href="/world/2026/t${i}">Teaser headline number ${i} about another story</a></h3><p>Teaser summary ${i} in a sentence or two.</p><time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></article>`).join('');
   const html = doc('<meta property="og:type" content="article">', `<header><nav><a href="/">Home</a> <a href="/world">World</a></nav></header><main><div class="story">${storyBody}</div><section class="related"><h2>Related stories</h2>${teasers}</section></main>`);
