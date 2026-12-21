@@ -289,6 +289,36 @@ test('a page with no <h1> (a job posting: title in an <h2>, place and team line,
   assert.deepEqual(o.actions, ['Apply for this job https://jobs.test/acme/1/apply', 'Original https://jobs.test/acme/1']);
 });
 
+test('article header: author, date and reading time are separate dir=auto parts, so Arabic and Latin do not scramble', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('<p class="by">By Jane Reporter</p>', '<p class="byline">أحمد السباعي</p><time datetime="2026-03-05T10:00:00Z">5 March</time>')}</div></main>`);
+  const o = runInPage(html, scenario(`${richFacts} out.parts = q('.by bdi').map((e) => [e.textContent, getComputedStyle(e).unicodeBidi]); out.byDir = c.querySelector('.by').dir;`), { base: BASE });
+  assert.equal(o.parts.length, 3, JSON.stringify(o.parts));
+  assert.equal(o.parts[0][0], 'أحمد السباعي');
+  assert.match(o.parts[1][0], /^2026-03-05/);
+  assert.match(o.parts[2][0], /min read$/);
+  assert.ok(o.parts.every((x) => /isolate/.test(x[1])), 'each part is its own isolate');
+  assert.equal(o.byDir, 'ltr', 'an English title: the line reads left to right');
+  assert.equal(o.by, 'أحمد السباعي · ' + o.parts[1][0] + ' · ' + o.parts[2][0]);
+});
+
+test('article header: an Arabic article has its byline line right to left', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('Headline of the story', 'عنوان الخبر الرئيسي اليوم')}</div></main>`);
+  const o = runInPage(html, scenario(`${richFacts} out.byDir = c.querySelector('.by').dir;`), { base: BASE });
+  assert.equal(o.byDir, 'rtl');
+});
+
+test('article header: a date in the meta line that names the byline day is dropped; another day and non-date parts stay', { skip: skipChromium || skipBuild }, () => {
+  const mk = (meta) => doc('<meta property="og:type" content="article">', `<main><header><h1>Headline of the story</h1><div class="m">${meta}</div><time datetime="2026-03-05T10:00:00Z">Mar 5, 2026</time></header><div class="story">${[0, 1, 2, 3, 4, 5, 6].map((i) => para(i)).join('')}</div></main>`);
+  const run = (meta) => runInPage(mk(meta), scenario(`${artFacts} out.meta = [...layerOf().querySelectorAll('article .cap')].map((e) => e.textContent);`), { base: BASE });
+  const same = run('<span>The economics of jobs</span><span>Mar 5, 2026</span>');
+  assert.ok(same.meta.some((m) => m === 'The economics of jobs'), JSON.stringify(same.meta));
+  assert.ok(!same.meta.some((m) => /Mar 5, 2026/.test(m)), 'same day dropped: ' + JSON.stringify(same.meta));
+  const other = run('<span>The economics of jobs</span><span>Mar 6, 2026</span>');
+  assert.ok(other.meta.some((m) => m === 'The economics of jobs · Mar 6, 2026'), 'other day kept: ' + JSON.stringify(other.meta));
+  const only = run('<span>Mar 5, 2026</span>');
+  assert.ok(!only.meta.some((m) => /2026/.test(m)), 'a meta line that is only the date goes: ' + JSON.stringify(only.meta));
+});
+
 test('a feed of long posts is still a feed, never one article', { skip: skipChromium || skipBuild }, () => {
   const post = (i) => `<article class="post"><h2><a href="/p/${i}">Post title number ${i} of the feed</a></h2><div class="who"><a href="/u/${i}">author${i}</a> <time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></div>${para(i, 'post')}${para(i + 20, 'post')}</article>`;
   const html = doc('', `<main><h1>Latest posts</h1><div id="feed">${Array.from({ length: 6 }, (_, i) => post(i)).join('')}</div></main>`);
@@ -710,4 +740,110 @@ test('a right-to-left page keeps the layer frame as it is: column centred in the
   assert.ok(Math.abs(o.left - (o.vw - o.right)) < 2 && o.left > 100, `column off centre: ${o.left}..${o.right} in ${o.vw} (scrollbar excluded)`);
   assert.ok(o.barFirst < 40, 'the layer title starts at the left, as on a left-to-right page');
   assert.ok(o.arabicAligned.every((d) => d === 'rtl'), 'Arabic text reads right-to-left inside its card');
+});
+
+// ---- the article card reads like a reader view: inline links and emphasis, lists, quotes, tables, a header ----
+const richBody = `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p>${pic(1)}
+  <p>Intro with <a href="/wiki/Harbour">a good link</a>, <a href="javascript:alert(1)" onclick="1">a bad link</a>, <em>some emphasis</em> and <b>bold <i>both</i></b>. ${sentence(0, 'story')} ${sentence(1, 'story')}</p>
+  <ul><li>First item with <a href="https://other.test/x">a link</a><ul><li>Nested item</li></ul></li><li>Second item</li></ul>
+  <ol><li>Step one</li><li>Step two</li></ol>
+  <blockquote><p>A quoted <em>line</em> from someone.</p></blockquote>
+  <table><tr><th>Name</th><th colspan="2">Score</th></tr><tr><td>Ann</td><td>1</td><td><a href="/ann">2</a></td></tr></table>
+  <figure><img src="https://img.test/fig-bbbbbbbb.jpg" width="640" height="360" alt=""><figcaption>The caption of the figure</figcaption></figure>
+  ${[2, 3, 4, 5].map((i) => para(i)).join('')}`;
+const richFacts = `const c = layerOf().querySelector('article'); const q = (s) => [...c.querySelectorAll(s)];
+  out.cards = layerOf().querySelectorAll('article').length; out.cls = c.className;
+  out.links = q('p a').map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel]); out.em = q('em').map((e) => e.textContent); out.strong = q('strong').map((e) => e.textContent);
+  out.nested = q('ul > li > ul > li').map((e) => e.textContent); out.ul = q('.read > ul > li').map((e) => e.firstChild.textContent); out.ol = q('ol > li').map((e) => e.textContent);
+  out.quote = q('blockquote').map((e) => e.textContent); out.cells = q('.tw table tr').map((tr) => [...tr.children].map((x) => x.tagName + x.textContent + x.colSpan)); out.cellLink = q('td a').map((a) => a.getAttribute('href'));
+  out.order = [...c.children].map((e) => e.tagName === 'DIV' && e.className === 'tw' ? 'table' : e.tagName === 'FIGURE' ? 'fig' : e.tagName + (e.className ? '.' + e.className : ''));
+  out.site = (q('.site a')[0] || {}).textContent; out.siteHref = (q('.site a')[0] || {}).getAttribute('href'); out.h1 = q('h1').map((e) => e.textContent); out.by = (q('.by')[0] || {}).textContent; out.hr = q('hr').length;
+  out.badEls = q('script,iframe,style,form,[onclick],[style]').length;`;
+// The frame is always ltr (all:initial leaves direction inherited), so every block the article renderer makes reads in the direction of
+// its own text. A list left without dir=auto kept its markers on the left of Arabic text (Al Jazeera).
+const dirFacts = `const c = layerOf().querySelector('article'); const q = (s) => [...c.querySelectorAll(s)]; const d = (e) => getComputedStyle(e).direction;
+  out.dirs = { h1: q('h1').map(d), ul: q('ul').map(d), ol: q('ol').map(d), li: q('li').map(d), quote: q('blockquote').map(d), cells: q('th,td').map(d) };
+  out.liOffsets = (() => { const l = q('.read > ul')[0], t = l.getBoundingClientRect(), b = l.firstElementChild.getBoundingClientRect(); return [b.left - t.left, t.right - b.right]; })();`;
+const arBody = `<h1>عنوان الخبر الرئيسي</h1><p class="by">بقلم محرر</p>${pic(1)}
+  <p>مقدمة طويلة عن الخبر ${sentence(0, 'story')} ${sentence(1, 'story')}</p>
+  <ul><li>البند الأول من القائمة</li><li>البند الثاني من القائمة</li></ul>
+  <ol><li>الخطوة الأولى</li><li>الخطوة الثانية</li></ol>
+  <blockquote><p>اقتباس من أحد المتحدثين.</p></blockquote>
+  <table><tr><th>الاسم</th><th>النتيجة</th></tr><tr><td>أحمد</td><td>ممتاز</td></tr></table>
+  <figure><img src="https://img.test/fig-bbbbbbbb.jpg" width="640" height="360" alt=""><figcaption>شرح الصورة</figcaption></figure>
+  ${[2, 3, 4, 5].map((i) => para(i)).join('')}`;
+test('article card: an Arabic article reads right-to-left block by block (lists, quote, table); an English one stays left-to-right', { skip: skipChromium || skipBuild }, () => {
+  const run = (body) => runInPage(doc('<meta property="og:type" content="article">', `<main><div class="story">${body}</div></main>`), scenario(dirFacts), { base: BASE });
+  const ar = run(arBody), en = run(richBody);
+  for (const k of ['h1', 'ul', 'ol', 'li', 'quote', 'cells']) assert.ok(ar.dirs[k].length && ar.dirs[k].every((x) => x === 'rtl'), `${k} rtl: ${ar.dirs[k]}`);
+  assert.ok(ar.liOffsets[1] > ar.liOffsets[0], `the list's indent is on the right: ${ar.liOffsets}`);
+  for (const k of ['h1', 'ul', 'ol', 'quote', 'cells']) assert.ok(en.dirs[k].every((x) => x === 'ltr'), `English ${k} ltr: ${en.dirs[k]}`);
+  assert.ok(en.liOffsets[0] > en.liOffsets[1], `English indent on the left: ${en.liOffsets}`);
+});
+test('article card keeps links, emphasis, lists, quote, table and a figure caption as structure (data, never raw HTML)', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main><div class="story">${richBody}</div></main>`), scenario(richFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.links.find((l) => l[0] === 'a good link'), ['a good link', 'https://news.test/wiki/Harbour', '_blank', 'noopener noreferrer']);
+  assert.ok(!o.links.some((l) => /javascript/.test(l[1])), 'a javascript: link is not a link');
+  assert.ok(o.links.some((l) => l[0] === 'a link' && l[1] === 'https://other.test/x'), 'a link inside a list item');
+  assert.deepEqual(o.em.slice(0, 3), ['some emphasis', 'both', 'line']);
+  assert.deepEqual(o.strong, ['bold both']);
+  assert.deepEqual(o.nested, ['Nested item']);
+  assert.deepEqual(o.ul, ['First item with a link', 'Second item']);
+  assert.deepEqual(o.ol, ['Step one', 'Step two']);
+  assert.deepEqual(o.quote, ['A quoted line from someone.']);
+  assert.deepEqual(o.cells, [['THName1', 'THScore2'], ['TDAnn1', 'TD11', 'TD21']]);
+  assert.deepEqual(o.cellLink, ['https://news.test/ann']);
+  assert.equal(o.badEls, 0);
+  const t = o.order.indexOf('table'), f = o.order.indexOf('IMG', t), cap = o.order.indexOf('P.cap', f);
+  assert.ok(f > t && cap === f + 1, `the caption directly under its picture: ${o.order}`);
+});
+
+test('article card header: site (links to the article), the title large, byline, date and reading time, then a rule', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('<p class="by">By Jane Reporter</p>', '<p class="byline">Jane Reporter</p><time datetime="2026-03-05T10:00:00Z">5 March</time>')}</div></main>`);
+  const o = runInPage(html, scenario(richFacts), { base: BASE });
+  assert.equal(o.cls, 'read');
+  assert.equal(o.site, 'news.test');
+  assert.equal(o.siteHref, BASE);
+  assert.deepEqual(o.h1, ['Headline of the story']);
+  assert.match(o.by, /Jane Reporter/);
+  assert.match(o.by, /2026-03-05/);
+  assert.match(o.by, /\b\d+ min read$/);
+  assert.equal(o.hr, 1);
+  assert.deepEqual(o.order.slice(0, 4).map((x) => x.split('.')[0]), ['DIV', 'H1', 'DIV', 'HR'], o.order.join());
+});
+
+test('article title: the <h1> the page title agrees with, not a section heading set in an earlier <h1>', { skip: skipChromium || skipBuild }, () => {
+  const html = `<!doctype html><html><head><title>The Real Title of the Post</title><meta property="og:title" content="The Real Title of the Post"><meta property="og:type" content="article"></head><body><main><div class="story"><h1>Ghosts of a Section</h1>${para(0)}<h1 class="post-title">The Real Title of the Post</h1>${[1, 2, 3, 4, 5].map((i) => para(i)).join('')}</div></main></body></html>`;
+  const o = runInPage(html, scenario(richFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.h1.slice(0, 1), ['The Real Title of the Post']);
+});
+
+// saved real pages (gitignored): ext/test/fixtures/articles/ and ext/test/fixtures/wikipedia/
+const savedPage = (rel) => path.join(FIX, rel);
+const haveSaved = (rel) => (fs.existsSync(savedPage(rel)) ? false : `fixture missing: ext/test/fixtures/${rel} (gitignored)`);
+test('real page: Substack post is titled by its own <h1>, with its byline', { skip: skipChromium || skipBuild || haveSaved('articles/substack-imas.html') }, () => {
+  const o = runInPage(fs.readFileSync(savedPage('articles/substack-imas.html'), 'utf8'), scenario(richFacts), { base: 'https://aleximas.substack.com/p/how-will-ai-driven-automation-actually' });
+  assert.equal(o.cards, 1);
+  assert.equal(o.h1[0], 'How Will AI-driven Automation Actually Affect Jobs?');
+  assert.match(o.by, /^Alex Imas/);
+  assert.match(o.by, /2026-03-23/);
+});
+for (const name of ['firefox', 'netherlands']) {
+  test(`real page: Wikipedia ${name}: no date made up from a link's title text, no stray "video" marker`, { skip: skipChromium || skipBuild || haveSaved(`wikipedia/${name}.html`) }, () => {
+    const o = runInPage(fs.readFileSync(savedPage(`wikipedia/${name}.html`), 'utf8'), scenario(`${richFacts} out.markers = q('a').filter((a) => /^\u25b6 video/.test(a.textContent)).map((a) => a.textContent); out.player = q('video').length;`), { base: `https://en.wikipedia.org/wiki/${name[0].toUpperCase()}${name.slice(1)}` });
+    assert.equal(o.cards, 1);
+    assert.doesNotMatch(o.by, /\d{4}-\d\d-\d\d/, `no date: ${o.by}`);
+    assert.deepEqual(o.markers, []);
+    if (name === 'firefox') assert.equal(o.player, 1, 'the page video itself stays');
+  });
+}
+
+test('article date: a link title that only has a number in it ("Windows Server 2016", "ISO 4217") is not a date; a real date label still is', { skip: skipChromium || skipBuild }, () => {
+  const mk = (extra) => doc('<meta property="og:type" content="article">', `<main><div class="story"><h1>Headline of the story</h1>${para(0)}<p>See <a href="/a" title="Windows Server 2016">one</a> and <a href="/b" title="ISO 4217">two</a> ${extra}.</p>${[1, 2, 3, 4, 5].map((i) => para(i)).join('')}</div></main>`);
+  const none = runInPage(mk(''), scenario(richFacts), { base: BASE });
+  assert.doesNotMatch(none.by || '', /\d{4}-\d\d/, none.by);
+  const dated = runInPage(mk('<a href="/c" title="Thursday, December 5, 2024 at 3:12 PM">three</a>'), scenario(richFacts), { base: BASE });
+  assert.match(dated.by, /2024-12-05/);
 });

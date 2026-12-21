@@ -16,6 +16,11 @@ article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;b
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
 article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
+.read{max-width:38em;margin:0 auto 10px;padding:20px 24px 26px;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222}.col:has(.read){max-width:780px}
+.read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h1{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
+.read p{margin:0 0 1em}.read h3{font:700 21px/1.3 system-ui,sans-serif;margin:1.4em 0 .4em}.read a{color:#0b6bcb}.read ul,.read ol{margin:0 0 1em;padding-inline-start:1.5em}.read li>p{margin:0}.read blockquote{margin:0 0 1em;padding-inline-start:1em;border-inline-start:3px solid #cbd2d9;color:#3e4c59}.read img{max-width:100%;max-height:70vh;object-fit:contain}.read .cap{font:14px/1.4 system-ui,sans-serif;margin:-.4em 0 1em}
+@media(max-width:600px){.read{padding:16px 14px 20px}.read h1{font-size:25px}}
+.tw{overflow-x:auto;margin:0 0 1em}.tw table{border-collapse:collapse;font:15px/1.4 system-ui,sans-serif}.tw td,.tw th{border:1px solid #cbd2d9;padding:4px 8px;text-align:start;vertical-align:top}.tw th{background:#f3f4f6}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}
@@ -48,7 +53,7 @@ const mediaOf = (p) => {
   const out = [];
   for (const v of p.videos || []) {
     const pl = v.src ? player(v.src, v.poster || stillOf(v.link)) : null;
-    const i = pl ? null : picture(v.poster || stillOf(v.link)), l = link(v.link, '▶ video');
+    const i = pl ? null : picture(v.poster || stillOf(v.link)), l = p.blocks && pl ? null : link(v.link, '▶ video');   // an article's own player needs no link back to the article
     const ph = i || pl ? null : placeholder(v.link);
     if (pl) out.push(pl);
     if (i) out.push(i);
@@ -74,20 +79,60 @@ const covered = (p) => {
   return box;
 };
 
+// inline runs as nodes: text, em, strong, and http(s) links (anything else was already reduced to text by the reader)
+const fill = (parent, runs) => {
+  for (const r of runs || []) {
+    if (typeof r === 'string') { parent.appendChild(document.createTextNode(r)); continue; }
+    const n = r.k === 'a' ? link(r.href, '') : r.k === 'em' || r.k === 'strong' ? el(r.k) : null;
+    if (n) { fill(n, r.c); parent.appendChild(n); } else fill(parent, r.c);   // a link with an unsafe address stays its text
+  }
+  return parent;
+};
+const BLOCK = { h1: 'h1', h: 'h3', p: 'p', pre: 'pre', cap: 'p' };
+// one article block as a node (or none): leaf text, list, quote, table; a picture only when its post is not covered
+const blockNode = (b, p, inner) => {
+  const dir = (e) => { if (!inner) e.dir = 'auto'; return e; };   // inside a list or quote the container decides (dir=auto skips children that carry their own dir, so the container could not read the text)
+  const own = (e) => { e.dir = 'auto'; return e; };   // each text reads in its own direction; the frame keeps the layer's
+  const kids = (parent, bs) => { for (const k of bs) { const n = blockNode(k, p, true); if (n) parent.appendChild(n); } return parent; };
+  if (b.img) return p.sensitive ? null : picture(b.img);
+  if (b.items) { const l = own(el(b.list));   // the list's padding sits on it, so the list decides; its items inherit
+    for (const it of b.items) l.appendChild(kids(el('li'), it)); return l; }
+  if (b.quote) return own(kids(el('blockquote'), b.quote));
+  if (b.table) {
+    const t = el('table');
+    for (const row of b.table) {
+      const tr = el('tr');
+      for (const c of row) { const td = dir(fill(el(c.th ? 'th' : 'td'), c.runs)); td.colSpan = c.cs; td.rowSpan = c.rs; tr.appendChild(td); }
+      t.appendChild(tr);
+    }
+    const w = el('div', 'tw'); w.appendChild(t); return w;
+  }
+  return dir(fill(el(BLOCK[b.tag] || 'p', b.tag === 'cap' ? 'cap' : ''), b.runs || [b.text]));
+};
+
 export function card(p) {
   const a = el('article');
-  a.appendChild(el('div', 'head', [p.author || (p.blocks ? '' : 'Unknown'), whenOf(p)].filter(Boolean).join(' · ')));   // an article shows a byline only when it has one
   const text = (tag, cls, line) => { const t = el(tag, cls, line); t.dir = 'auto'; return t; };   // each post's text reads in its own direction; the frame keeps the layer's
   const media = () => (p.sensitive ? [covered(p)] : mediaOf(p.blocks ? { ...p, images: [] } : p));
-  if (p.blocks) {   // an article: its headings, paragraphs and pictures in page order, the video (if any) under the title; pictures of a covered one only under the cover
-    const TAGS = { h1: ['h2'], h: ['h3'], li: ['p', '', '\u2022 '], quote: ['blockquote'], pre: ['pre'], cap: ['p', 'cap'] };
-    p.blocks.forEach((b, i) => {
-      if (b.img) { const pic = p.sensitive ? null : picture(b.img); if (pic) a.appendChild(pic); return; }
-      const [tag, cls, pre] = TAGS[b.tag] || ['p'];
-      a.appendChild(text(tag, cls, (pre || '') + b.text));
-      if (i === 0) for (const n of media()) a.appendChild(n);
-    });
+  if (p.blocks) {   // an article, set like a reader view: site, title, byline line, a rule, then the video (if any) and the blocks in page order
+    a.className = 'read';
+    const site = link(p.link, (() => { try { return new URL(p.link).hostname.replace(/^www\./, ''); } catch { return p.source || ''; } })());
+    if (site) { const d = el('div', 'site'); d.appendChild(site); a.appendChild(d); }
+    const [title, ...rest] = p.blocks;
+    a.appendChild(blockNode(title, p));
+    if (p.meta) a.appendChild(text('p', 'cap', p.meta));
+    const parts = [p.author, whenOf(p), p.minutes ? `${p.minutes} min read` : ''].filter(Boolean);   // each part in its own direction, so Arabic and Latin do not scramble
+    if (parts.length) {
+      const by = el('div', 'by');
+      by.dir = /^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(title.text) ? 'rtl' : 'ltr';   // dir=auto ignores <bdi> children, so the line takes the title's direction
+      parts.forEach((s, i) => { if (i) by.appendChild(document.createTextNode(' · ')); const b = el('bdi'); b.textContent = s; by.appendChild(b); });
+      a.appendChild(by);
+    }
+    a.appendChild(el('hr'));
+    for (const n of media()) a.appendChild(n);
+    for (const b of rest) { const n = blockNode(b, p); if (n) a.appendChild(n); }
   } else {
+    a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
     for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
     for (const n of media()) a.appendChild(n);
   }

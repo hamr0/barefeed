@@ -17,7 +17,13 @@ export function readFields(reqs, opts = {}) {
   const urnToLink = (urn, origin) => { for (const h of SITE_HINTS.urnLink) if (h.re.test(urn)) return origin + h.path(urn); return null; };
   const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
   const urnsIn = (v) => (decode(String(v == null ? '' : v)).match(/urn:[a-z]+:[a-zA-Z]+:\d{6,}/g) || []);
-  if (reqs === 'helpers') return { urnToLink, urnsIn };   // pure helpers for tests (no DOM)
+  // ---- time ----
+  // Date.parse accepts almost any text with a number in it ("Windows Server 2016", "ISO 4217"): a label counts as a date only when
+  // a month name or a numeric date is in it and nothing but date words (weekday, at, am/pm, a time zone) is left around it
+  const MONTH = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{1,4}[-\/.]\d{1,2}[-\/.]\d{1,4}/i;
+  const DATE_WORD = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|at|am|pm|of|the|utc|gmt|z|t)$/i;
+  const dateOf = (v) => (v && v.length < 80 && /\d{4}/.test(v) && MONTH.test(v) && v.split(/[^a-z]+/i).every((w) => !w || DATE_WORD.test(w) || /^[A-Z]{2,5}$/.test(w)) && !isNaN(Date.parse(v.replace(/ at /, ' '))) ? new Date(Date.parse(v.replace(/ at /, ' '))).toISOString() : null);
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf };   // pure helpers for tests (no DOM)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -108,8 +114,6 @@ export function readFields(reqs, opts = {}) {
     return out;
   };
 
-  // ---- time ----
-  const dateOf = (v) => (v && v.length < 80 && /\d{4}/.test(v) && !isNaN(Date.parse(v.replace(/ at /, ' '))) ? new Date(Date.parse(v.replace(/ at /, ' '))).toISOString() : null);
   const readTime = (el, timeEl) => {
     if (timeEl) return timeEl.getAttribute('datetime');
     for (const e of [el, ...el.querySelectorAll('*')]) {
@@ -247,6 +251,7 @@ export function readFields(reqs, opts = {}) {
 }
 
 export const urnToLink = (urn, origin) => readFields('helpers').urnToLink(urn, origin);
+export const dateOf = (v) => readFields('helpers').dateOf(v);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
 // Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ',' + JSON.stringify({ base }) + ')'
 export const IN_PAGE = `(${readFields.toString()})`;

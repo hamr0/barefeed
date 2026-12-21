@@ -2,49 +2,111 @@
 // barebrowse like the tree reader) finds the main text; this file turns its cleaned HTML into plain blocks (never inserting the
 // HTML), puts the page's own pictures in their place, and decides whether the page IS one article. Runs in the page.
 //   readArticle(document, { site, base, lib }) -> { post, facts } | null     lib = { Readability, isProbablyReaderable }
-import { readFields } from './page-fields.mjs';
+import { readFields, dateOf } from './page-fields.mjs';
 import { dedupeImages, imageKey, videosOf } from './fields.mjs';
 
 export const ARTICLE = { minChars: 1500, minParas: 4, minShort: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.4, maxArticles: 3 };
+const READ_WPM = 230;   // reading time: words / 230 a minute, rounded, at least 1
+const validTime = (v) => { const d = new Date(v || ''); return Number.isNaN(+d) ? null : d.toISOString(); };
 const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-const TEXT = new Set(['P', 'LI', 'BLOCKQUOTE', 'PRE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'I', 'INS', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR', 'BR']);
 const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS']);
 
-// Readability's cleaned HTML -> ordered blocks { tag: 'h'|'p'|'li'|'quote'|'pre'|'cap', text } and { img: src }. Only text and picture
-// addresses come out of the parsed (inert) document: no markup, attribute or script is carried over.
+// Inline content as data: a run is a string or { k: 'em'|'strong'|'a', href?, c: [runs] }. Built by an allowlist walk of the parsed
+// (inert) document: only the text, em/strong (i/b) and http(s) links survive; every other element contributes just its text.
+const FORMAT = { EM: 'em', I: 'em', STRONG: 'strong', B: 'strong' };
+const plain = (runs) => runs.map((r) => (typeof r === 'string' ? r : plain(r.c))).join('');
+function tidy(runs) {   // whitespace squashed across run boundaries, both ends trimmed, empty runs dropped
+  let sp = true;
+  const go = (rs) => {
+    const out = [];
+    for (const r of rs) {
+      if (typeof r === 'string') {
+        let t = r.replace(/\s+/g, ' ');
+        if (sp) t = t.replace(/^ /, '');
+        if (!t) continue;
+        sp = t.endsWith(' ');
+        if (typeof out[out.length - 1] === 'string') out[out.length - 1] += t; else out.push(t);
+      } else { const c = go(r.c); if (c.length) out.push({ ...r, c }); }
+    }
+    return out;
+  };
+  const trim = (rs) => {
+    const last = rs[rs.length - 1];
+    if (typeof last === 'string') { const t = last.replace(/ $/, ''); if (t) rs[rs.length - 1] = t; else rs.pop(); }
+    else if (last) { trim(last.c); if (!last.c.length) rs.pop(); }
+    return rs;
+  };
+  return trim(go(runs));
+}
+// leaf blocks: the runs and the plain text derived from them (the one place `text` is written)
+const leaf = (tag, runs) => { const r = tidy(runs), text = plain(r); return text ? { tag, runs: r, text } : null; };
+// every text-carrying leaf of a block list, in order, whatever it sits in (list item, quote, table cell)
+export const leaves = (bs) => bs.flatMap((b) => (b.items ? b.items.flatMap(leaves) : b.quote ? leaves(b.quote) : b.table ? b.table.flat().filter((c) => c.text).map((c) => ({ tag: 'p', text: c.text })) : b.text ? [b] : []));
+
+// Readability's cleaned HTML -> ordered blocks, as data only (never inserted as HTML):
+//   { tag: 'h'|'p'|'pre'|'cap', runs, text } | { img } | { list: 'ul'|'ol', items: [[block]] } | { quote: [block] }
+//   | { table: [[{ th, cs, rs, runs, text }]] }
 export function blocksOf(html, base) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const out = [];
+  const web = (v) => { try { const u = new URL(v, base); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
   // the address of a real picture: http(s) only, not an icon, avatar or tracking pixel (declared size or its own name says so)
   const src = (i) => {
     const v = i.getAttribute('src') || i.getAttribute('data-src') || '', w = +i.getAttribute('width') || 0, h = +i.getAttribute('height') || 0;
     if ((w && w < 90) || (h && h < 90) || /avatar|emoji|icon|logo|pixel|spacer/i.test(`${i.alt} ${i.className} ${v}`)) return null;
-    try { const u = new URL(v, base); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; }
+    return web(v);
   };
-  const pics = (e) => { for (const i of e.querySelectorAll('img')) { const s = src(i); if (s) out.push({ img: s }); } };
-  const walk = (root) => {
-    let run = '';
-    const flush = () => { const t = squash(run); run = ''; if (t) out.push({ tag: 'p', text: t }); };
+  const runsOf = (nodes) => {
+    const out = [];
+    for (const n of nodes) {
+      if (n.nodeType === 3) { out.push(n.nodeValue); continue; }
+      const tag = n.nodeType === 1 && n.tagName.toUpperCase();
+      if (!tag || DROP.has(tag) || tag === 'IMG') continue;
+      if (tag === 'BR') { out.push(' '); continue; }
+      const c = runsOf(n.childNodes), href = tag === 'A' ? web(n.getAttribute('href') || '') : null;
+      if (href) out.push({ k: 'a', href, c });
+      else if (FORMAT[tag]) out.push({ k: FORMAT[tag], c });
+      else out.push(...(INLINE.has(tag) ? c : [' ', ...c, ' ']));   // any other element: its text, set apart when it is a block
+    }
+    return out;
+  };
+  const cell = (c) => { const r = tidy(runsOf(c.childNodes)), n = (a) => Math.min(20, Math.max(1, parseInt(c.getAttribute(a), 10) || 1)); return { th: c.tagName === 'TH', cs: n('colspan'), rs: n('rowspan'), runs: r, text: plain(r) }; };
+  // a table of text cells; one that holds layout (blocks, other tables) is walked as a container instead
+  const dataTable = (t) => !t.querySelector('table table, td :is(div,ul,ol,blockquote,pre,figure,h1,h2,h3,h4,h5,h6)') && t.querySelector('td,th');
+  const blocksIn = (root, nested) => {   // nested: the pictures inside belong to the container, which hoists them after itself
+    const out = [];
+    let pend = [];
+    const flush = () => { const b = leaf('p', runsOf(pend)); pend = []; if (b) out.push(b); };
+    const pics = (e) => (nested ? [] : [...e.querySelectorAll('img')].map(src).filter(Boolean).map((img) => ({ img })));
     for (const n of root.childNodes) {
-      if (n.nodeType === 3) { run += n.nodeValue; continue; }
-      if (n.nodeType !== 1 || DROP.has(n.tagName.toUpperCase())) continue;
-      const tag = n.tagName.toUpperCase();
-      if (INLINE.has(tag)) { run += tag === 'BR' ? ' ' : n.textContent; continue; }
+      if (n.nodeType === 3) { pend.push(n); continue; }
+      const tag = n.nodeType === 1 && n.tagName.toUpperCase();
+      if (!tag || DROP.has(tag)) continue;
+      if (INLINE.has(tag)) { pend.push(n); continue; }
       flush();
-      if (tag === 'IMG') { const s = src(n); if (s) out.push({ img: s }); continue; }
-      if (TEXT.has(tag)) {
-        const t = squash(n.textContent);
-        if (t) out.push({ tag: /^H/.test(tag) ? 'h' : { LI: 'li', BLOCKQUOTE: 'quote', PRE: 'pre', FIGCAPTION: 'cap' }[tag] || 'p', text: tag === 'PRE' ? n.textContent.replace(/\s+$/, '') : t });
-        pics(n);
-        continue;
-      }
-      walk(n);   // a container (div, section, figure, ul, table...): its parts in order
+      if (tag === 'IMG') { const s = nested ? null : src(n); if (s) out.push({ img: s }); continue; }
+      if (/^H\d$/.test(tag) || tag === 'P' || tag === 'FIGCAPTION' || tag === 'PRE') {
+        const b = tag === 'PRE' ? leaf('pre', [n.textContent.replace(/\s+$/, '')]) : leaf(tag === 'P' ? 'p' : tag === 'FIGCAPTION' ? 'cap' : 'h', runsOf(n.childNodes));
+        if (b) out.push(b);
+        out.push(...pics(n));
+      } else if (tag === 'UL' || tag === 'OL') {
+        const items = [...n.children].filter((li) => li.tagName === 'LI').map((li) => blocksIn(li, true)).filter((b) => b.length);
+        if (items.length) out.push({ list: tag.toLowerCase(), items });
+        out.push(...pics(n));
+      } else if (tag === 'BLOCKQUOTE') {
+        const q = blocksIn(n, true);
+        if (q.length) out.push({ quote: q });
+        out.push(...pics(n));
+      } else if (tag === 'TABLE' && dataTable(n)) {
+        const rows = [...n.querySelectorAll('tr')].map((tr) => [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)).map(cell)).filter((r) => r.some((c) => c.text));
+        if (rows.length) out.push({ table: rows });
+        out.push(...pics(n));
+      } else out.push(...blocksIn(n, nested));   // a container (div, section, figure...): its parts in order
     }
     flush();
+    return out;
   };
-  walk(doc.body);
-  return out;
+  return blocksIn(doc.body, false);
 }
 
 // the lowest element that holds the heading and the first and last paragraph of the article: where its video stills and files live
@@ -54,9 +116,17 @@ const commonBox = (els) => {
   return box;
 };
 
+// Does this piece of the meta line name only the calendar day the byline already shows (as a date, not as text)?
+const sameDay = (piece, time) => {
+  const iso = dateOf(piece), t = new Date(time || NaN);
+  if (!iso || isNaN(+t)) return false;
+  const d = new Date(iso);   // text dates parse at local midnight; the byline shows the UTC day
+  return d.getFullYear() === t.getUTCFullYear() && d.getMonth() === t.getUTCMonth() && d.getDate() === t.getUTCDate();
+};
+
 // What sits beside the title and is not the main text: the block that holds the title (up to three levels, never one that holds the
 // first paragraph) gives a meta line (its short plain pieces: byline, place, team, date) and its button-like links (Apply, Subscribe...).
-function headerOf(title, firstPara) {
+function headerOf(title, firstPara, time) {
   const none = { meta: '', actions: [] };
   if (!title) return none;
   let box = title.parentElement;
@@ -66,7 +136,7 @@ function headerOf(title, firstPara) {
   for (const e of box.querySelectorAll('*')) {
     if (e.children.length || title.contains(e) || e.closest('a,button,script,style,noscript,nav,[aria-hidden="true"]') || !e.checkVisibility()) continue;
     const t = squash(e.textContent).replace(/\s*[\/|·•]$/, '');
-    if (t.length > 1 && t.length <= 120 && !pieces.includes(t)) pieces.push(t);
+    if (t.length > 1 && t.length <= 120 && !pieces.includes(t) && !sameDay(t, time)) pieces.push(t);
   }
   const actions = [];
   for (const a of box.querySelectorAll('a[href]')) {
@@ -83,10 +153,14 @@ export function readArticle(document, { site, base, lib } = {}) {
   const blocks = blocksOf(r.content, base);
   const cdoc = new DOMParser().parseFromString(r.content, 'text/html');
   const linkShare = [...cdoc.querySelectorAll('a')].reduce((n, a) => n + squash(a.textContent).length, 0) / Math.max(1, squash(cdoc.body.textContent).length);
-  const paras = blocks.filter((b) => b.tag === 'p' || b.tag === 'li' || b.tag === 'quote');
-  // the title element: the first visible <h1>, else a heading the page's own title contains (a page whose title is an <h2>)
+  const paras = leaves(blocks).filter((b) => b.tag === 'p');
+  // the title element: the visible <h1> the page's own title (Readability's, from og:title / <title> / JSON-LD) agrees with: a section
+  // heading set in an <h1> inside the post (Substack) comes first on the page but is not the title. Else the first visible <h1>, else
+  // an <h2> the page title contains (a page whose title is an <h2>)
   const seen = (h) => h.checkVisibility() && squash(h.textContent).length > 3;
-  const h1 = [...document.querySelectorAll('h1')].find(seen) || [...document.querySelectorAll('h2')].find((h) => seen(h) && squash(r.title).toLowerCase().includes(squash(h.textContent).toLowerCase()));
+  const named = (h) => { const a = squash(h.textContent).toLowerCase(), t = squash(r.title).toLowerCase(); return !!t && seen(h) && (t.includes(a) || a.includes(t)); };
+  const h1s = [...document.querySelectorAll('h1')];
+  const h1 = h1s.find(named) || h1s.find(seen) || [...document.querySelectorAll('h2')].find(named);
   const title = squash(h1 ? h1.textContent : r.title).replace(/^Post Title:\s*/i, '');
   const text = blocks.filter((b) => b.img || b.text !== title);
   // the page's own elements for the first and last paragraph (a text-only <div> counts: not every page marks paragraphs up)
@@ -112,7 +186,8 @@ export function readArticle(document, { site, base, lib } = {}) {
     const k = imageKey(b.img);
     if (!shown.has(k)) { shown.add(k); body.push({ img: best.get(k) }); }
   }
-  const head = headerOf(h1, live[0]);
+  const when = f.time || validTime(r.publishedTime), head = headerOf(h1, live[0], when);
+  const all = leaves(body), words = all.reduce((n, b) => n + b.text.split(/\s+/).length, 0);
   const byline = squash(r.byline);
   return {
     // what the decision needs: how much text, in how many paragraphs, how much of it links, whether the page says "article"
@@ -122,9 +197,9 @@ export function readArticle(document, { site, base, lib } = {}) {
       og: /article/i.test((document.querySelector('meta[property="og:type"]') || {}).content || ''),
     },
     post: {
-      source: site, author: byline && byline.length <= 80 && !/\d/.test(byline) ? byline : null, time: f.time || null, time_text: null,
-      text: [title, ...(head.meta ? [head.meta] : []), ...body.filter((b) => b.text).map((b) => b.text)].join('\n'),
-      blocks: [{ tag: 'h1', text: title }, ...(head.meta ? [{ tag: 'cap', text: head.meta }] : []), ...body], actions: head.actions, images: body.filter((b) => b.img).map((b) => b.img), videos: videosOf(stills, f.files, base),
+      source: site, author: byline && byline.length <= 80 && !/\d/.test(byline) ? byline : null, time: when, time_text: null, meta: head.meta, minutes: Math.max(1, Math.round(words / READ_WPM)),
+      text: [title, ...(head.meta ? [head.meta] : []), ...all.map((b) => b.text)].join('\n'),
+      blocks: [{ tag: 'h1', runs: [title], text: title }, ...body], actions: head.actions, images: body.filter((b) => b.img).map((b) => b.img), videos: videosOf(stills, f.files, base),
       ...(f.sensitive ? { sensitive: true } : {}), link: base, link_kind: 'post', route: 4,
     },
   };
