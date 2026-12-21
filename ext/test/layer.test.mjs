@@ -695,6 +695,20 @@ test('load more: a labelled timeline whose rows are <article>s is a list even wh
   assert.equal(o.cards, o.n2);
 });
 
+// a real Esc press with the keyboard focus inside an iframe of the page: the key goes to the iframe's window, so the layer must hold focus itself
+test('Esc closes the layer when the page had its keyboard focus moved into an iframe of the page after it opened (real key press)', { skip: skipChromium || skipBuild }, async () => {
+  const html = doc('', `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main><iframe id="f" srcdoc="<input id=i>" style="width:200px;height:50px"></iframe><div style="height:4000px"></div>`);
+  const expr = `(async () => { globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
+    window.scrollTo(0, 120);
+    await globalThis.__barefeed.run({ settleMs: 20 });
+    const f = document.getElementById('f'); f.contentDocument.getElementById('i').focus(); f.contentWindow.focus();   // the page puts the keyboard in a frame after the layer is open
+    await new Promise((r) => setTimeout(r, 100));
+    return !!document.getElementById('barefeed-layer'); })()`;
+  const o = await runInLivePage(html, expr, { base: 'https://news.test/', key: 'Escape', then: `({ closed: !document.getElementById('barefeed-layer'), y: window.scrollY })` });
+  assert.equal(o.closed, true, 'the layer is still open after Esc');
+  assert.equal(o.y, 120, 'the page scroll is not put back');
+});
+
 // ---- close works at any moment ----
 const listPage = (extra = '', tall = true) => doc('', `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>${extra}${tall ? '<div style="height:4000px"></div>' : ''}`);
 const esc = "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));";

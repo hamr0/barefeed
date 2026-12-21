@@ -181,6 +181,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
   const scroll0 = [window.scrollX, window.scrollY];
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  // a page frame that takes the keyboard (script focus, an embed's autofocus) would hear Esc instead of us: the modal layer takes it back
+  const onBlur = () => setTimeout(() => { if (!s.closed && document.activeElement && document.activeElement.tagName === 'IFRAME') layer.focus(); });
   const keepOnTop = () => { try { layer.raise(); } catch { /* the layer is gone */ } };
   const watch = new MutationObserver(keepOnTop);   // a page dialog opening (its `open` attribute) or a popover showing
   // Close works at any moment and cannot be skipped by one failing step: stop everything first, take our node off, then undo
@@ -192,6 +194,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     watch.disconnect();
     document.removeEventListener('toggle', keepOnTop, true);
     window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('blur', onBlur);
     if (globalThis.__barefeedLayer === handle) delete globalThis.__barefeedLayer;
     layer.host.remove();
     for (const step of [
@@ -259,6 +262,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const handle = { close, host: layer.host, state: s, loadMore: (o) => loadMore(o) };
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
+  window.addEventListener('blur', onBlur);
   document.documentElement.appendChild(layer.host);
   layer.open();
   watch.observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });

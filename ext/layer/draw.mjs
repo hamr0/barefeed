@@ -168,6 +168,7 @@ export function createLayer(handlers) {
 
   return {
     host, root, open, raise,
+    focus: () => closeBtn.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc is heard on the top window only
     // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
       lines.replaceChildren();

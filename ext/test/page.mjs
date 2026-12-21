@@ -34,7 +34,8 @@ export function runInPage(html, expression, { base = 'https://example.test/', st
 
 // Same contract as runInPage, but in a real (new headless) browser run over DevTools: it paints frames, so things that need a
 // rendering opportunity (IntersectionObserver, requestAnimationFrame) run as they do for a user. Async; page scripts are kept.
-export async function runInLivePage(html, expression, { base = 'https://example.test/', width = 1280, timeout = 60000 } = {}) {
+// With `key` (a DevTools key name such as 'Escape') a real key press is sent after the expression settles, then `then` is evaluated and its value returned.
+export async function runInLivePage(html, expression, { base = 'https://example.test/', width = 1280, timeout = 60000, key, then } = {}) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-live-'));
   const file = path.join(dir, 'page.html');
@@ -55,6 +56,15 @@ export async function runInLivePage(html, expression, { base = 'https://example.
     for (let i = 0; i < 100 && !events.some((e) => e.method === 'Page.loadEventFired'); i++) await sleep(100);
     let timer;
     const r = await Promise.race([send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('page run timed out')), timeout); })]).finally(() => clearTimeout(timer));
+    if (key && !r.exceptionDetails) {
+      const k = { key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 0, nativeVirtualKeyCode: key === 'Escape' ? 27 : 0 };
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...k }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
+      await sleep(300);
+      const t = await send('Runtime.evaluate', { expression: then, returnByValue: true, awaitPromise: true });
+      ws.close();
+      if (t.exceptionDetails) throw new Error('then: ' + String(t.exceptionDetails.exception && t.exceptionDetails.exception.description));
+      return t.result.value === undefined ? null : t.result.value;
+    }
     ws.close();
     if (r.exceptionDetails) throw new Error(String((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text).split('\n').slice(0, 3).join(' / '));
     return r.result.value === undefined ? null : r.result.value;
