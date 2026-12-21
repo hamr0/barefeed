@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 7b, 2026-12-20. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the flow design, quality floor, lookup table and two views came in round 6. Round 7 set the priority: the hard social sources and ad-free news first, video in scope, LinkedIn as it is, Instagram, Facebook and Threads next. Round 7b: the full judge leaves M1 (the preview's quality check is the gate), request blocking moves to M2, protocol reading to M3, articles move to Readability, and M2 gets a build-edition button with real tabs. Confirmed live in Firefox by the user: Reddit and X (reading, Load more, pictures once, Reddit video plays), YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page, Bluesky (page reading), HN, Lobsters, YC jobs. Still to check live: the sensitive cover, the Close fixes (page dialog over the layer, layer left after an add-on reload), articles. Module 1 in progress.
+Status: round 7c, 2026-12-21. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the flow design, quality floor, lookup table and two views came in round 6. Round 7 set the priority: the hard social sources and ad-free news first, video in scope, LinkedIn as it is, Instagram, Facebook and Threads next. Round 7b: the full judge leaves M1 (the preview's quality check is the gate), request blocking moves to M2, protocol reading to M3, articles move to Readability, and M2 gets a build-edition button with real tabs. Round 7c: articles read like Firefox Reader View, and the sensitive cover is dropped as a non-goal. Confirmed live in Firefox by the user: Reddit and X (reading, Load more, pictures once, Reddit video plays; X posts link to the post itself, which closes that open M1 item), YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page, Bluesky (page reading), HN, Lobsters, YC jobs. Since 7b also confirmed: articles read as one card (Wikipedia, Medium, Substack, BBC, Lever-style pages), an Amazon page, Close and Esc in all the cases (page dialog over the layer, layer left after an add-on reload, mid-load), and an Arabic article laid out right to left. Lemmy, Bluesky and Mastodon read as pages (Page · DOM) in the preview, as designed. Still to check live: the caption pill (the tag that starts the caption). Module 1 in progress.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -15,20 +15,21 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 | Order | What | Effort |
 |---|---|---|
 | Now | Reddit, X, YouTube, news outlets | Tuned, tested live |
-| Now (easy) | Bluesky, Mastodon, Lemmy (protocols), any RSS site | Tried first because cheap; no tuning |
+| Now (easy) | Bluesky, Mastodon, Lemmy, any RSS site | Tried first because cheap; no tuning. The preview reads Bluesky, Mastodon and Lemmy as pages; protocol reading is M3 |
 | Next | Instagram, Facebook, Threads (after Reddit) | Capture and measure first, like M0 |
 | Kept | LinkedIn | Stays as it is, no regressions, no tuning |
 
 ## How it works in plain words
 
 - **RSS first, always.** If a site has a feed (RSS, Atom, JSON Feed), barefeed uses it. That covers news (nos.nl), blogs and YouTube subscriptions (per-channel RSS). News: the feed when there is one; the page only when there is none, and partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
-- **Open protocols next**: Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort.
+- **Open protocols next**: Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort. The preview reads them as pages (M3 reads the protocol).
 - **Extractor for the hard sources**, with no feed and no protocol: Reddit and X first, then Instagram, Facebook, Threads; LinkedIn as it is. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
 - **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post.
 - **Images shown in full, each once.** Video: a plain file Firefox plays (mp4, webm, ogg) plays in the card, muted, no autoplay, preload none. Every video shows a still, derived from the link for known hosts when the page gives none. Reddit's own videos play from the progressive mp4 the page lists. YouTube and streaming formats (HLS, DASH) stay still plus link.
-- **Sensitive content.** The site's own sensitive or spoiler warning is followed: the media sits behind a "Sensitive content: show" cover, is never shown uncovered by default and is never dropped silently.
-- **Plain look.** Styling beyond the plain layer waits for the newspaper layout. The article view only shows a larger title.
+- **Sensitive content.** Sensitive or spoiler covers are a non-goal (decided 2026-12-21; NSFW posts showed no warning live on Reddit and that is fine). Posts show as the page reading finds them, no cover.
+- **Plain look.** Styling beyond the plain layer waits for the newspaper layout. One exception (round 7c, 2026-12-21): the article card gets minimal reader typography, like Firefox Reader View.
+- **Article view (round 7c).** An article reads like Firefox Reader View. It keeps links (http and https only), emphasis, lists, quotes, simple tables and pictures with their captions in place. The card is built element by element from an allowlist, never from page HTML. The header shows site, title, author, date and reading time. Wikipedia-style pages (long readable text, a long reference list, no og:type) count as articles. Known gaps: Al Jazeera's Arabic date repeats in the subtitle line (no Arabic date reader; accepted); a picture wrapped in a link is still dropped from article cards.
 - **Storage** in the browser's built-in database (IndexedDB). Posts older than 30 days are deleted on refresh, unless starred.
 
 ## Architecture: four routes, one post shape
@@ -43,7 +44,7 @@ For each source barefeed tries the routes in this order and uses the first that 
 - **Route rule between 3 and 4:** the tree finder wins when it keeps at least half as many items as the DOM finder's best container and its posts fill more fields (author, time, text, own link); a tie goes to the DOM finder. The two numbers (0.5 share, fill-in weights) are fitted to 12 pages and must be re-checked (see M1 test bar).
 - Routes 3 and 4 always end in our own field reader and the same filters (ads, social activity, not followed, reposts, non-posts, off-column). No page-to-Markdown converter touches a whole item.
 - **One post shape and one Markdown writer** for all four routes. The model is `docs/wiki/layout.md`; the golden output is the private reference folder `ext/test/fixtures/reference/2026-12-08/`.
-- **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages** (barebrowse's `readable.js`): being switched in now, replacing the small own single-post reader where Readability can do the job. Job postings and similar single pages count as articles.
+- **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages** (barebrowse's `readable.js`): switched in (round 7b), then the card rebuilt in the Reader View style (round 7c, see Article view). Job postings and similar single pages count as articles.
 
 ### Automatic, self-checking flow (signed off 2026-12-08, round 6; later: M2 or after)
 
@@ -127,7 +128,8 @@ Fails on a site → that site gets per-site hints, or is dropped. Fails on all t
 - Streaming video (HLS, DASH) in the card: still plus link only.
 - Notifications. Sharing.
 - TikTok (later, as an extractor source; no reason to move it up).
-- Generative or newspaper layouts, A2UI (see Later). Styling beyond the plain layer waits for them.
+- Generative or newspaper layouts, A2UI (see Later). Styling beyond the plain layer waits for them (the article card's reader typography is the one exception, round 7c).
+- Sensitive or spoiler covers (decided 2026-12-21).
 - Reading Bluesky and Mastodon through their protocol in the preview (M3). The preview reads them as pages, which works; the caption says "Open protocol detected … (not read in preview)".
 
 ## Modules
@@ -222,7 +224,8 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - Ban risk of a hidden-tab refresh on X and LinkedIn, even once a day (M2 answers).
 - Exact shape of barebrowse's page-side export (decided when M2 starts).
 - Login, bans and rate limits on Instagram, Facebook and Threads (M1b measures).
-- How Reddit's HLS video could ever play without a library (today: no, still plus link).
+- ~~How Reddit's HLS video could play without a library~~ Answered round 7c: Reddit's video plays from the progressive mp4 the page lists (packaged-media-json); HLS and DASH stay still plus link.
+- Known gaps (round 7c, accepted): Al Jazeera's Arabic date repeats in the article subtitle line (no Arabic date reader); a picture wrapped in a link is still dropped from article cards.
 - If the full judge returns, recalibrate it on the target sites only (Reddit, X, YouTube); later.
 - Which sites load properly in a hidden or minimised tab, measured on signed-in Reddit, X and YouTube (M2).
 - AT Protocol standardisation (informational, not blocking): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses. Watch for changes.
