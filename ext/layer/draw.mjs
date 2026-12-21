@@ -3,6 +3,7 @@
 // reach href or src.
 import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
+import { safeUrl } from '../lib/extract/fields.mjs';
 
 // direction is the one property `all` leaves alone: a page with dir=rtl would flip the layer (scrollbar side, button order, text side)
 const CSS = `:host{all:initial;direction:ltr}
@@ -28,7 +29,6 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
 .vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-export const safeUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
 const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
 

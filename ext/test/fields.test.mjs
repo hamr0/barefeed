@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTree } from '../lib/extract/tree.mjs';
-import { cleanAuthor, relTime, imageKey, dedupeImages, splitPictures } from '../lib/extract/fields.mjs';
+import { cleanAuthor, relTime, imageKey, dedupeImages, splitPictures, safeUrl } from '../lib/extract/fields.mjs';
 import { urnToLink, urnsIn } from '../lib/extract/page-fields.mjs';
 import { createFeedSession } from '../lib/extract/index.mjs';
 import { listItems, fieldsWith } from './helpers.mjs';
@@ -79,4 +79,14 @@ test('link: post link wins over author link; author link is marked as such; none
   const s = createFeedSession({ site: 'x', fetchFields: fieldsWith((r) => ({ 10: { link: 'https://x/p/1', authorHref: 'https://x/u/1' }, 20: { authorHref: 'https://x/u/2' } }[r.ref] || {})) });
   const { posts } = await s.read(['- list [ref=1]', ...listItems(10, 3, 'P')].join('\n'));
   assert.deepEqual(posts.map((p) => [p.link, p.link_kind]), [['https://x/p/1', 'post'], ['https://x/u/2', 'author'], [null, null]]);
+});
+
+test('safeUrl: http(s) only, as the normalized href; relative against a base only when one is given; anything else null', () => {
+  assert.equal(safeUrl('https://a.test/x?y=1#z'), 'https://a.test/x?y=1#z');
+  assert.equal(safeUrl('HTTP://A.test'), 'http://a.test/');
+  assert.equal(safeUrl('/p/1', 'https://a.test/dir/'), 'https://a.test/p/1');
+  assert.equal(safeUrl('/p/1'), null, 'relative without a base');
+  assert.equal(safeUrl('', 'https://a.test/dir/'), 'https://a.test/dir/', 'empty resolves to the base');
+  for (const v of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://a.test/1', 'ftp://a.test/', 'mailto:a@b.test', 'http://[bad', 'not a url', '', null, undefined, 5]) assert.equal(safeUrl(v), null, String(v));
+  assert.equal(safeUrl(new URL('https://a.test/o')), 'https://a.test/o', 'a URL object is read as its string');
 });

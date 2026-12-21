@@ -3,7 +3,7 @@
 // HTML), puts the page's own pictures in their place, and decides whether the page IS one article. Runs in the page.
 //   readArticle(document, { site, base, lib }) -> { post, facts } | null     lib = { Readability, isProbablyReaderable }
 import { readFields, dateOf } from './page-fields.mjs';
-import { dedupeImages, imageKey, videosOf } from './fields.mjs';
+import { dedupeImages, imageKey, videosOf, safeUrl } from './fields.mjs';
 
 export const ARTICLE = { minChars: 1500, minParas: 4, minShort: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.4, maxArticles: 3 };
 const READ_WPM = 230;   // reading time: words / 230 a minute, rounded, at least 1
@@ -49,12 +49,11 @@ export const leaves = (bs) => bs.flatMap((b) => (b.items ? b.items.flatMap(leave
 //   | { table: [[{ th, cs, rs, runs, text }]] }
 export function blocksOf(html, base) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const web = (v) => { try { const u = new URL(v, base); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
   // the address of a real picture: http(s) only, not an icon, avatar or tracking pixel (declared size or its own name says so)
   const src = (i) => {
     const v = i.getAttribute('src') || i.getAttribute('data-src') || '', w = +i.getAttribute('width') || 0, h = +i.getAttribute('height') || 0;
     if ((w && w < 90) || (h && h < 90) || /avatar|emoji|icon|logo|pixel|spacer/i.test(`${i.alt} ${i.className} ${v}`)) return null;
-    return web(v);
+    return safeUrl(v, base);
   };
   const runsOf = (nodes) => {
     const out = [];
@@ -63,7 +62,7 @@ export function blocksOf(html, base) {
       const tag = n.nodeType === 1 && n.tagName.toUpperCase();
       if (!tag || DROP.has(tag) || tag === 'IMG') continue;
       if (tag === 'BR') { out.push(' '); continue; }
-      const c = runsOf(n.childNodes), href = tag === 'A' ? web(n.getAttribute('href') || '') : null;
+      const c = runsOf(n.childNodes), href = tag === 'A' ? safeUrl(n.getAttribute('href') || '', base) : null;
       if (href) out.push({ k: 'a', href, c });
       else if (FORMAT[tag]) out.push({ k: FORMAT[tag], c });
       else out.push(...(INLINE.has(tag) ? c : [' ', ...c, ' ']));   // any other element: its text, set apart when it is a block
@@ -140,7 +139,7 @@ function headerOf(title, firstPara, time) {
   }
   const actions = [];
   for (const a of box.querySelectorAll('a[href]')) {
-    const label = squash(a.textContent), href = (() => { try { const u = new URL(a.href); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } })();
+    const label = squash(a.textContent), href = safeUrl(a.href);
     if (href && label && label.length <= 40 && (/\b(btn|button|cta)\b/i.test(a.className) || a.getAttribute('role') === 'button') && a.checkVisibility() && !actions.some((x) => x.href === href)) actions.push({ href, label });
   }
   return { meta: pieces.slice(0, 6).join(' · ').slice(0, 240), actions };

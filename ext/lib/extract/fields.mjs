@@ -2,6 +2,9 @@
 // (The page-side reading of pictures / time / link / author is page-fields.mjs.)
 import { walk } from './tree.mjs';
 
+// The one http(s) check: a URL (resolved against base when given) as its normalized href, or null for any other scheme or a non-URL.
+export const safeUrl = (v, base) => { try { const u = new URL(v, base); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
+
 // ---------- pictures ----------
 // Identity: trailing id token of the filename (no extension, size or query params) plus its directory, so
 // preview.redd.it/<slug>-v0-<id>.jpg?width=.. and i.redd.it/<id>.jpg collide, while LinkedIn document pages
