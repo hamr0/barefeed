@@ -7,7 +7,7 @@
 //     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
-//   -> [{ ref, missing } | { ref, images, posters, files, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
+//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
   // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
@@ -157,6 +157,25 @@ export function readFields(reqs, opts = {}) {
     return { author, authorHref: aa ? abs(aa.getAttribute('href')) : null };
   };
 
+  // ---- headlines: how many separate stories the block holds. Another one is a heading that is a link of its own, or a heading
+  // at the level of the block's linked title. A heading inside a text body is neither. A short heading is a label over a
+  // story ("Asia", "Inland"), not a headline (the same 20 characters the finder asks of a sub-item's text).
+  const HEADLINE_MIN = 20;
+  const countHeadlines = (el) => {
+    const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
+    const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
+    const level = (h) => (/^H[1-6]$/.test(h.tagName) ? +h.tagName[1] : +h.getAttribute('aria-level') || 2);
+    const heads = [...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
+    if (!heads.length) return 0;
+    const titled = !!linkOf(heads[0]), links = new Set(), peers = new Set();
+    for (const h of heads) {
+      const to = linkOf(h);
+      if (to) links.add(to);
+      if (titled && level(h) === level(heads[0])) peers.add(flat(h));
+    }
+    return Math.max(1, links.size, peers.size);
+  };
+
   // ---- diagnosis, only when something is missing: structure, never text ----
   const whyNoLink = (el, anchors, idScope) => {
     const hrefs = anchors.slice(0, 15).map((a) => { try { return new URL(a.href).pathname.slice(0, 60); } catch { return null; } });
@@ -239,7 +258,7 @@ export function readFields(reqs, opts = {}) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
-    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (req.facts) res.facts = readFacts(req.els || [el]);
     out.push(res);
   }

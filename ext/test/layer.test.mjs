@@ -183,6 +183,30 @@ test('quality floor: a feed that cannot be fetched leaves the page reading, with
   assert.match(o.note, /could not fetch the feed/);
 });
 
+// Forum-like text posts: a few long ones made of short lines, with links and headings in the body and a section label over the
+// title. Long and line-shaped is not merged: each card holds one story.
+const textPosts = Array.from({ length: 12 }, (_, i) => `<div class="card"><h4><a href="/s/${i % 3}">Asia</a></h4><h2><a href="/t/${i}">Topic number ${i}: what did you read this week</a></h2><p>Share anything here, ${i}.</p><p>See <a href="/w/${i}">the thread from last week</a> first.</p><h3>Some things you could mention ${i}</h3><ul>${Array.from({ length: i % 3 === 0 ? 8 : 1 }, (_, k) => `<li>A short line ${i}-${k} about one of the books</li>`).join('')}</ul><h3>Where the earlier lists are ${i}: <a href="/old/${i}">archive</a></h3></div>`).join('');
+
+test('quality floor: long text posts of short lines with links and headings in the body are not merged posts', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<link rel="alternate" type="application/rss+xml" href="/feed.xml">', `<main>${textPosts}</main>`), scenario(`${caps} out.check = globalThis.__barefeedLayer.state.check; out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines);`, { pre: stubFeed(rss(3)) }), { base: 'https://forum.test/' });
+  assert.equal(o.check.ok, true, o.check.problems.join('; '));
+  assert.equal(o.tag, 'Page · DOM');
+  assert.equal(o.cards, 12);
+  assert.deepEqual(o.headlines, Array(12).fill(1));
+});
+
+// Some cards hold a second story under their own: a related one with its own linked headline; a button reveals one more card
+const headlined = (h, id) => `<h${h}><a href="/n/${id}">Story ${id}: a headline long enough to be one</a></h${h}>`;
+const linkedCard = (i) => `<div class="card">${headlined(3, i)}<p>Teaser ${i}.</p>${i % 3 === 1 ? `<ul><li><article>${headlined(5, `${i}-related`)}</article></li></ul>` : ''}</div>`;
+
+test('quality floor: cards holding more than one linked headline are merged posts; posts read by Load more carry the count too', { skip: skipChromium || skipBuild }, () => {
+  const more = `<button type="button" onclick='document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify(linkedCard(10))}); this.remove();'>Load more</button>`;
+  const o = runInPage(doc('', `<main>${Array.from({ length: 9 }, (_, i) => linkedCard(i)).join('')}</main>${more}`), scenario(`${caps} out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines);`), { base: 'https://news.test/' });
+  assert.match(o.caption, /Warning: this reading may be unreliable \(.*merged.*\)/);
+  assert.equal(o.headlines.length, 10, 'the button was pressed and its card read');
+  assert.deepEqual(o.headlines, [1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
+});
+
 test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
   const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
   assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);

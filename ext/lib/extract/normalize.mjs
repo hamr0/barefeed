@@ -1,6 +1,7 @@
 // The one post shape, whatever route made the post: normalising, and the generic "is this a post at all" rule.
 //   { source, route, author, time, time_text, text, images, videos: [{poster, link, src?}], link, link_kind, discussion?, is_repost? }
 // src (optional, set by the field reader only): a plain video file Firefox plays itself (mp4/webm/ogg), never HLS or DASH.
+// headlines (page routes only, set by the field reader): how many separate stories the post's element holds; read by quality.mjs.
 // (docs/wiki/layout.md)
 
 // Text goes to the Markdown writer one line per paragraph: padding and blank lines are removed here.

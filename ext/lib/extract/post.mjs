@@ -47,7 +47,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
     time: m.time || null,
     y: m.y, h: m.h, x: m.x, w: m.w, dbg: m.dbg,
-    time_text: relTime(block), source: site,
+    time_text: relTime(block), source: site, headlines: m.headlines,
   };
 }
 
