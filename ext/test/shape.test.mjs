@@ -43,6 +43,28 @@ test('one item made of two sibling rows (Hacker News shape) is one item', { skip
   assert.ok(f.facts.anchors.some((a) => a.href === 'https://site.test/item?id=2'));
 });
 
+// Cards of one kind that differ only in an optional part (a cover preview), bunched as they happen to come, with empty
+// helper divs after them: no single inner shape covers most of the children, and pairs of cards are not an item.
+const card = (k, cover) => `<div class="story"><a href="/s/${k}"></a><div>${cover ? `<div><p><a href="/s/${k}"><img src="/c/${k}.jpg" width="600" height="100"></a></p></div>` : ''}<h3><a href="/s/${k}">Card headline number ${k} long enough</a></h3><div><a href="/user/u${k}">user${k}</a></div></div></div>`;
+test('cards of one class that differ in an optional part are one item each, never paired up', { skip: skipChromium }, () => {
+  const cards = Array.from({ length: 17 }, (_, k) => card(k, k < 10)).join('');
+  const r = read(page(`<div id="list">${cards}<div class="placeholder"></div><div class="widget"></div></div>`));
+  assert.equal(r.found, 17);
+  assert.deepEqual(r.items.map((i) => i.fields.facts.anchors.filter((a) => a.heading).length), Array(17).fill(1));
+});
+
+test('story, meta and spacer rows with classes stay one item per story, also when some meta rows differ', { skip: skipChromium }, () => {
+  const rows = Array.from({ length: 9 }, (_, k) => `<tr class="athing"><td>${k + 1}.</td><td><a href="vote?id=${k}">up</a></td><td><a href="https://out.test/a${k}">Story ${k} has a title of some length</a></td></tr><tr><td colspan="2"></td><td class="subtext"><div>${k % 3 ? `<a href="user?id=u${k}">user${k}</a> <a href="item?id=${k}">${k + 1} comments</a>` : `<span>posted ${k} minutes ago</span>`}</div></td></tr><tr class="spacer" style="height:5px"></tr>`).join('');
+  const r = read(page(`<table><tbody>${rows}</tbody></table>`));
+  assert.equal(r.found, 9);
+});
+
+test('two rows per story that share a class but hold different parts stay one item per story', { skip: skipChromium }, () => {
+  const rows = Array.from({ length: 6 }, (_, k) => `<div class="row"><h3><a href="/p/${k}">Story ${k} has a title of some length</a></h3></div><div class="row"><span>by user${k}</span> <a href="/c/${k}">${k + 1} comments here</a></div>`).join('');
+  const r = read(page(`<div id="list">${rows}</div>`));
+  assert.equal(r.found, 6);
+});
+
 test('a grid of cards is found as a grid', { skip: skipChromium }, () => {
   const cards = Array.from({ length: 8 }, (_, k) => `<div class="card" style="width:200px;height:120px;float:left"><a href="/v/${k}"><img src="/t/${k}.jpg" width="200" height="110"></a><a href="/v/${k}">Video title number ${k} here</a></div>`).join('');
   const r = read(page(`<div id="grid">${cards}</div>`));

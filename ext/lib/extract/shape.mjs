@@ -38,6 +38,10 @@ export function findShape(document, opts = {}) {
     return s;
   }
   const loose = (el) => low(el.tagName);
+  // the page's own name for a child plus its direct parts: the same for cards that differ only deeper down (an optional
+  // cover), different for the rows of one item. A child with no class has no name and matches nothing.
+  const frame = (el) => (el.getAttribute('class') ? el.getAttribute('class') + '>' + kids(el).map(loose).join(',') : el);
+  const oneKind = (list, key) => { const g = new Map(); for (const c of list) g.set(key(c), (g.get(key(c)) || 0) + 1); return Math.max(...g.values()) >= list.length * 0.6; };
 
   const inLandmark = (el) => {
     for (let n = hostOf(el); n && n.nodeType === 1; n = n.parentElement || (n.getRootNode && n.getRootNode().host)) {
@@ -148,8 +152,9 @@ export function findShape(document, opts = {}) {
       for (const c of ch) { const k = fn(c); (g.get(k) || g.set(k, []).get(k)).push(c); }
       for (const [, list] of g) {
         if (list.length < MIN) continue;
-        // tag-only groups are only trusted when one strict signature covers most of them (else rows alternate: let the run rule handle it)
-        if (name === 'tag') { const sg = new Map(); for (const c of list) sg.set(sig(c), (sg.get(sig(c)) || 0) + 1); if (Math.max(...sg.values()) < list.length * 0.6) continue; }
+        // tag-only groups are only trusted when most of them are one kind: one strict signature, or one class with the same
+        // direct parts (else rows alternate: let the run rule handle it)
+        if (name === 'tag' && !oneKind(list, sig) && !oneKind(list, frame)) continue;
         consider(parent, list.map((e) => [e]), 1, name);
       }
     }
