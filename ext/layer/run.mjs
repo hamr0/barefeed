@@ -1,0 +1,393 @@
+// Entry of the extension bundle (ext/dist/barefeed.js). Injected into the active tab by bg.js; reads the page with the pipeline
+// in ext/lib, then draws the layer (draw.mjs). A second injection while the layer is open closes it.
+// axInPage() is prepended by build.mjs (vendor/ax-inpage.js wrapped as a function; it reads globalThis.__bfAX).
+import { pageSignals, detectRoute } from '../lib/routes/detect.mjs';
+import { fetchFeed } from '../lib/routes/rss.mjs';
+import { readPage, treeDrops } from '../lib/extract/pipeline.mjs';
+import { readFields } from '../lib/extract/page-fields.mjs';
+import { findShape, readShape } from '../lib/extract/shape.mjs';
+import { createShapeSession } from '../lib/extract/shape-session.mjs';
+import { normPost, splitNonPosts } from '../lib/extract/normalize.mjs';
+import { buildStats } from '../lib/extract/stats.mjs';
+import { qualityCheck } from '../lib/extract/quality.mjs';
+import { readArticle, articleBeats } from '../lib/extract/article.mjs';
+import { prune } from '../vendor/prune.js';
+import { formatTree } from '../vendor/aria.js';
+import { createLayer } from './draw.mjs';
+
+// a sleep that ends at once when the layer is closed (sig = the run's AbortSignal)
+const sleep = (ms, sig) => new Promise((r) => { if (sig && sig.aborted) return r(); const t = setTimeout(r, ms); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
+const ms = (t) => Math.round(performance.now() - t);
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+const siteOf = (host) => { const p = host.replace(/^www\./, '').split('.'); return (p.length > 1 ? p[p.length - 2] : p[0]).replace(/[^a-z0-9-]/gi, '') || 'site'; };
+const postKeyOf = (p) => p.link || p.text;
+
+// the page's tree as the tree finder reads it: barebrowse's in-page tree -> prune -> format. Refs keep counting across calls.
+const treeState = { top: 0, keep: false };
+function snapshot() {
+  globalThis.__bfAX = { base: treeState.top, keep: treeState.keep };
+  const { tree, top } = JSON.parse(axInPage());
+  treeState.top = top; treeState.keep = true;
+  const pruned = prune(tree, { mode: 'read' });
+  return pruned ? formatTree(pruned) : '';
+}
+// the tree reader leaves data-bb-ref marks on the page; closing the layer takes them off again
+function unmark(root) {
+  for (const e of root.querySelectorAll('[data-bb-ref]')) e.removeAttribute('data-bb-ref');
+  for (const e of root.querySelectorAll('*')) if (e.shadowRoot) unmark(e.shadowRoot);
+}
+// ---- scrolling the page under the layer (generic: nothing here knows a site) ----
+// The elements around `from` that scroll on their own (an inner feed box, a modal body), nearest first.
+const scrollersAbove = (from) => {
+  const out = [];
+  for (let e = from; e && e !== document.body && e !== document.documentElement; e = e.parentElement || (e.getRootNode && e.getRootNode().host)) {
+    if (/(auto|scroll|overlay)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 20) out.push(e);
+  }
+  return out;
+};
+// No anchor to start from (a long list removes its old items from the page): the biggest scroll box that has more to show.
+const biggestScroller = () => {
+  let best = null, area = 0;
+  for (const e of document.querySelectorAll('*')) {
+    if (!/(auto|scroll|overlay)/.test(getComputedStyle(e).overflowY) || e.scrollHeight <= e.clientHeight + 20) continue;
+    const a = e.clientWidth * e.clientHeight;
+    if (a > area) { best = e; area = a; }
+  }
+  return best;
+};
+// The page element of a post we already read: its tree mark, else the anchor that points at its link.
+const anchorOf = (post) => {
+  if (!post) return null;
+  if (post.ref != null) { const e = document.querySelector(`[data-bb-ref="${post.ref}"]`); if (e) return e; }
+  return post.link ? [...document.links].find((a) => a.href === post.link) || null : null;
+};
+// One step forward: the last read item to the bottom of its box (what an endless list watches), then the boxes and the window a
+// little further. Small steps, read after each: a list that unloads old items never gets to skip one.
+function scrollStep(state, anchor) {
+  let boxes = anchor ? scrollersAbove(anchor) : state.scrollers.filter((e) => e.isConnected);
+  if (anchor) { anchor.scrollIntoView({ block: 'end' }); state.scrollers = boxes; }
+  else if (!boxes.length) { const b = biggestScroller(); boxes = b ? [b] : []; state.scrollers = boxes; }
+  for (const e of boxes) { if (!state.scrolled.has(e)) state.scrolled.set(e, e.scrollTop); e.scrollTop += Math.max(200, e.clientHeight * 0.6); }
+  window.scrollBy(0, Math.max(200, window.innerHeight * 0.6));
+}
+// Wait `ms`, longer (up to three times) while the page is still changing: an item that arrives from the network after the scroll.
+async function settlePage(ms, sig) {
+  let last = 0;
+  const mo = new MutationObserver(() => { last = performance.now(); });
+  mo.observe(document, { childList: true, subtree: true });
+  const t0 = performance.now();
+  await sleep(ms, sig);
+  while (last && !sig.aborted && performance.now() - last < ms / 3 && performance.now() - t0 < ms * 3) await sleep(Math.max(10, ms / 4), sig);
+  mo.disconnect();
+}
+
+// ---- the page's own "more" control at the end of a list (generic: a label and a place, never a site) ----
+// "Show more", "Load more", "More", "Next", "Older posts", or a rel=next link: the last one after the last post read, visible, not a
+// menu or the site's navigation. A button (or a link that is no address) is pressed; a link to a page of the same site is fetched
+// and its items are put at the end of the list (never opened, never a link off the site).
+const MORE_LABEL = /^(?:(?:show|load|see|view|read|get)\s+)?(?:more|next|older)(?:\s+(?:posts|stories|results|updates|comments|items|articles|news|jobs|page|activity))?\s*(?:[»›>→…]|\.\.\.)?$/i;
+function moreControl(after) {
+  let best = null;
+  for (const e of document.querySelectorAll('a[href],button,[role="button"]')) {
+    const rel = /\bnext\b/i.test(e.getAttribute('rel') || '');
+    const label = (e.getAttribute('aria-label') || e.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!rel && (label.length > 40 || !MORE_LABEL.test(label))) continue;
+    if (e.matches('[aria-haspopup],[aria-expanded],[disabled],[aria-disabled="true"]') || (!rel && e.closest('nav,header,footer,[role="navigation"],[role="banner"],[role="menu"]'))) continue;
+    if (e.tagName === 'BUTTON' && e.form && (e.getAttribute('type') || 'submit') === 'submit') continue;   // would submit a form: leaves the page
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    if (after && !(after.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    best = e;
+  }
+  return best;
+}
+// child-index address of an element from the document root ('' = the root); null when it sits in a shadow root
+const idsOf = (el) => { if (!el) return null; const out = []; for (let n = el; n && n !== document.documentElement; n = n.parentElement) { if (!n.parentElement) return null; out.unshift(Array.from(n.parentElement.children).indexOf(n)); } return out.join('/'); };
+const listOf = (from, posts) => {
+  const links = new Set(posts.map((p) => p.link).filter(Boolean));
+  for (let e = from; e && e.parentElement; e = e.parentElement) {
+    let n = 0;
+    for (const k of e.parentElement.children) if ([...k.querySelectorAll('a[href]')].concat(k.matches('a[href]') ? [k] : []).some((a) => links.has(a.href))) n++;
+    if (n >= Math.min(4, links.size)) return e.parentElement;
+  }
+  return null;
+};
+const nodeAt = (doc, ids) => { let n = doc.documentElement; for (const i of ids ? ids.split('/') : []) { if (!n || i === '#') return null; n = n.children[+i]; } return n || null; };
+// The next page of a list, fetched from the same site, its items appended to the list container (found by the address the shape
+// session learned). Returns the nodes put in the page (taken out again when the layer closes), or null.
+// What the fetched page carries goes through the browser's HTML Sanitizer, never into the host page as it came: nothing in it runs
+// (scripts, event attributes, frames, plugins, javascript: addresses), and these elements, which act on the whole page, go too.
+const NOT_IN_HOST = ['meta', 'base', 'link', 'style', 'noscript'];
+async function followPage(href, ids) {
+  const res = await fetch(href, { credentials: 'same-origin' });
+  if (!res.ok) return null;
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const from = nodeAt(doc, ids), to = nodeAt(document, ids);   // the address counts children: found before anything is taken out
+  if (!from || !to) return null;
+  const box = doc.createElement(from.localName);   // the same tag, so table rows parse as rows
+  box.setHTML(from.innerHTML, { sanitizer: { removeElements: NOT_IN_HOST } });
+  const added = [];
+  for (const k of Array.from(box.children)) {
+    for (const [sel, attr] of [['a[href]', 'href'], ['img[src]', 'src']]) {
+      for (const e of [...(k.matches(sel) ? [k] : []), ...k.querySelectorAll(sel)]) {
+        const u = URL.parse(e.getAttribute(attr), href);   // relative to the page it came from
+        if (u) e.setAttribute(attr, u.href);
+      }
+    }
+    to.appendChild(k);
+    added.push(k);
+  }
+  return added;
+}
+
+// Pictures a page loads only when they come near the screen: an <img> with no address yet. Bring each into view once, so the page
+// sets its address, then put the scroll back.
+const tried = new WeakSet();   // pictures already brought into view once
+async function primeLazy(sig, limit = 40) {
+  const todo = () => [...document.images].filter((i) => !tried.has(i) && !i.getAttribute('src') && !i.getAttribute('srcset') && !i.currentSrc && i.getBoundingClientRect().width >= 90).slice(0, limit);
+  let total = 0, x = window.scrollX, y = window.scrollY;
+  // a few passes: bringing pictures into view makes the page render more of them (a list adds its rows as you go)
+  for (let pass = 0; pass < 3; pass++) {
+    const imgs = todo();
+    if (!imgs.length) break;
+    total += imgs.length;
+    for (const i of imgs) {
+      if (sig.aborted) break;
+      tried.add(i);
+      i.scrollIntoView({ block: 'center' });
+      for (let w = 0; w < 5 && !sig.aborted && !(i.getAttribute('src') || i.currentSrc); w++) await sleep(25, sig);   // the page sets the address a moment after
+    }
+    await sleep(150, sig);
+    if (sig.aborted) break;
+  }
+  if (total && !sig.aborted) window.scrollTo(x, y);
+  return total;
+}
+
+const TARGET = 50;          // posts to reach by default
+const IDLE_ROUNDS = 3;      // rounds with nothing new before it stops
+const TIME_CAP_MS = 20000;  // and a time cap
+
+export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, capMs = TIME_CAP_MS, autoFill = true } = {}) {
+  const old = globalThis.__barefeedLayer;
+  if (old) { old.close(); return { closed: true }; }
+  // a layer left by an earlier copy of this script (the extension was reloaded: that copy is dead and its buttons do nothing): this press removes it
+  const orphan = document.querySelector('#barefeed-layer[data-barefeed]');
+  if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
+  const timings = { inject: Math.max(0, Date.now() - t0) };
+  const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
+  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, loadNote: null, injected: [], moreError: null };
+
+  const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
+  const scroll0 = [window.scrollX, window.scrollY];
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  // a page frame that takes the keyboard (script focus, an embed's autofocus) would hear Esc instead of us: the modal layer takes it back
+  const onBlur = () => setTimeout(() => { if (!s.closed && document.activeElement && document.activeElement.tagName === 'IFRAME') layer.focus(); });
+  const keepOnTop = () => { try { layer.raise(); } catch { /* the layer is gone */ } };
+  const watch = new MutationObserver(keepOnTop);   // a page dialog opening (its `open` attribute) or a popover showing
+  // Close works at any moment and cannot be skipped by one failing step: stop everything first, take our node off, then undo
+  // what the run did to the page, each step on its own.
+  function close() {
+    if (s.closed) return;
+    s.closed = true;
+    ctl.abort();
+    watch.disconnect();
+    document.removeEventListener('toggle', keepOnTop, true);
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('blur', onBlur);
+    if (globalThis.__barefeedLayer === handle) delete globalThis.__barefeedLayer;
+    layer.host.remove();
+    for (const step of [
+      () => { for (const n of s.injected) n.remove(); },   // the next pages put into the list
+      () => unmark(document),
+      () => { for (const [e, top] of s.scrolled) e.scrollTop = top; window.scrollTo(scroll0[0], scroll0[1]); },
+      () => { treeState.top = 0; treeState.keep = false; },
+    ]) { try { step(); } catch { /* the page changed under us: the rest still runs */ } }
+  }
+  // The caption: what was drawn and where it came from, in plain words.
+  const PAGE_HOW = { 3: 'labelled feed (tree finder)', 4: 'repeated blocks (DOM shape)' };
+  const NETWORKS = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+  const TAG_RSS = 'RSS', TAG_ARTICLE = 'Article', PAGE_TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };   // 'Protocol' is for a protocol route actually read: the preview reads none
+  const caption = () => {
+    if (s.mode === 'feed') {
+      if (s.fallback) return { tag: TAG_RSS, text: `This page is many sections (${s.check.problems.join('; ')}); showing its RSS feed.`, tone: 'warn', action: { label: 'Show page reading anyway', fn: () => handlers.usePage() } };
+      return { tag: TAG_RSS, text: "Read from this site's RSS feed", tone: 'info' };
+    }
+    const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read in preview). ` : '';
+    if (!s.page || !s.stats) return { tag: '', text: proto + 'Reading the page...', tone: 'info' };
+    if (!s.posts.length) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
+    if (s.single) return { tag: TAG_ARTICLE, text: proto + 'Article (Readability)', tone: 'info' };
+    const tag = PAGE_TAG[s.stats.route.id] || 'Page';
+    const how = `Read from the page — ${PAGE_HOW[s.stats.route.id] || s.stats.route.name}`;
+    if (s.check && !s.check.ok) return { tag, text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
+    return { tag, text: proto + how, tone: 'info' };
+  };
+  const info = () => ({ stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
+  const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (not used in the preview)` : 'no feed advertised');
+  const refresh = () => layer.setStrip(info());
+  const show = (list, stats) => {
+    const t = performance.now();
+    s.posts = list; s.stats = stats;
+    layer.setMessage(list.length ? null : "Can't read this page cleanly", list.length ? null : 'barefeed found no posts it trusts here. The numbers above say what it looked at and what it dropped. A page that is not a feed (an article, a settings page) lands here too.');
+    layer.setPosts(list);
+    timings.draw = ms(t);
+    refresh();
+  };
+  // the site's feed as the reading: true when it worked
+  async function showFeed() {
+    layer.busy(true);
+    const t = performance.now();
+    try {
+      const posts = (await fetchFeed(s.detected.feedUrl, site)).map((p) => normPost(p, 1));
+      timings.fetch = ms(t);
+      s.mode = 'feed'; s.notes = []; s.loadNote = null;
+      show(posts, buildStats({ route: { id: 1, reason: `the site's own feed, ${s.detected.feedUrl}` }, found: posts.length, posts }));
+      layer.busy(false);
+      return true;
+    } catch (e) {
+      timings.fetch = ms(t);
+      s.notes = [`could not fetch the feed (${String(e && e.message || e)}); the site may block it from this page. Still showing the page reading.`];
+      refresh();
+      layer.busy(false);
+      return false;
+    }
+  }
+  const handlers = {
+    close,
+    usePage: () => { s.mode = 'page'; s.fallback = false; s.notes = []; s.loadNote = null; show(s.page.posts, s.page.stats); },
+    useFeed: async () => { s.fallback = false; await showFeed(); },
+    loadMore: () => loadMore(),
+  };
+  const layer = createLayer(handlers);
+  const handle = { close, host: layer.host, state: s, loadMore: (o) => loadMore(o) };
+  globalThis.__barefeedLayer = handle;
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('blur', onBlur);
+  document.documentElement.appendChild(layer.host);
+  layer.open();
+  watch.observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
+  document.addEventListener('toggle', keepOnTop, true);
+  layer.setMessage('Reading this page...');
+  refresh();
+  await sleep(0);   // let the layer paint before the reading blocks the page
+
+  try {
+    let t = performance.now();
+    s.detected = detectRoute(pageSignals(document, { base }));
+    timings.feed = ms(t);
+    t = performance.now();
+    await primeLazy(sig);
+    if (s.closed) return { closed: true };
+    s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
+    timings.read = ms(t);
+    if (s.closed) return { closed: true };
+    // one post or article, not a list: Readability's main text is the reading
+    const art = readArticle(document, { site, base, lib: readabilityLib });
+    if (articleBeats(art, s.page.posts)) {
+      const posts = [normPost(art.post, 4)];
+      s.single = true;
+      s.page.posts = posts;
+      s.page.stats = buildStats({ route: { id: 4, reason: 'one article: its main text, found by Readability' }, found: 1, posts });
+    }
+    s.check = qualityCheck(s.page.posts);
+    show(s.page.posts, s.page.stats);
+    // below the quality floor: the site's own feed, when the page advertises one (else the page reading stays, with the warning)
+    if (!s.single && !s.check.ok && s.detected.route === 1) { s.fallback = true; if (!(await showFeed())) s.fallback = false; refresh(); }
+  } catch (e) {
+    layer.setMessage('barefeed failed on this page', String(e && e.stack || e).split('\n').slice(0, 3).join(' / '));
+    refresh();
+  }
+
+  // The readers look at everything in the page, shadow roots included, and our own layer (cards, repeated blocks) is the
+  // best-looking list there is: it is taken off the screen for the length of a read (no paint happens in between).
+  async function apart(fn) {
+    layer.host.style.display = 'none';
+    try { return await fn(); } finally { layer.host.style.removeProperty('display'); }
+  }
+  // One read of what the page shows now: only posts not shown yet.
+  async function readNew(route, shown) {
+    let raw;
+    if (route === 3) raw = (await apart(async () => s.page.tree.session.read(snapshot(), s.screen++))).posts.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3));
+    else raw = (await apart(() => s.shapeSession.read())).posts;
+    return splitNonPosts(raw).posts.filter((p) => { const k = postKeyOf(p); if (shown.has(k)) return false; shown.add(k); return true; });
+  }
+  function updateStats(route, all) {
+    const drops = route === 3 ? treeDrops(s.page.tree.session.result()) : { ...s.shapeSession.result().drops };
+    const raw = route === 3 ? s.page.tree.session.result().kept.length : s.shapeSession.result().posts.length;
+    s.page.stats = buildStats({ route: s.page.stats.route, found: raw + sum(drops), posts: all, dropped: { ...drops, nonpost: Math.max(0, raw - all.length) } });
+    s.posts = all; s.stats = s.page.stats; s.page.posts = all;
+  }
+
+  // The page's "more" control after the last post: pressed, or its same-site next page fetched into the list. True when it did something.
+  const followed = new Set();
+  async function useMore(anchor, route) {
+    const c = moreControl(anchor);
+    if (!c) return false;
+    const href = c.tagName === 'A' ? c.getAttribute('href') : null;
+    if (!href || /^(#|javascript:)/i.test(href)) { c.click(); return true; }
+    let u;
+    try { u = new URL(c.href, base); } catch { return false; }
+    if (!/^https?:$/.test(u.protocol) || u.origin !== new URL(base).origin || followed.has(u.href)) return false;   // same site only, each page once
+    // where the list's items sit: the container the shape session learned (route 4), else the nearest element above the last
+    // post that holds several of the posts already read
+    const ids = route === 4 && s.shapeSession && s.shapeSession.learned ? s.shapeSession.learned.ids : idsOf(listOf(anchor, s.posts));
+    if (ids == null) return false;
+    followed.add(u.href);
+    let added = null;
+    try { added = await followPage(u.href, ids); } catch (e) { s.moreError = String(e && e.message || e); }   // blocked or offline: scrolling is all there is, the loop goes on
+    if (added) s.injected.push(...added);
+    return !!added && added.length > 0;
+  }
+
+  // Load more: scroll the page under the layer a step at a time, read after each step, until `want` more posts are in, or
+  // IDLE_ROUNDS rounds in a row brought nothing, or the time cap. Progress shows in the strip.
+  async function loadMore({ settle = settleMs, want = target, cap = capMs } = {}) {
+    if (s.closed || s.mode !== 'page' || !s.page || s.loading || s.single) return { added: 0 };
+    s.loading = true; s.moreError = null;
+    layer.busy(true, 'Loading...');
+    const t = performance.now(), start = s.posts.length, goal = start + want;
+    const route = s.page.route.route;
+    const shown = new Set(s.posts.map(postKeyOf));
+    let idle = 0, why = '', controls = 0;
+    try {
+      if (route === 4 && !s.shapeSession) {   // first time: learn what is on the page now, so only later items count as new
+        s.shapeSession = createShapeSession({ site, base, readShape: async (o) => readShape(findShape, readFields, o) });
+        await apart(() => s.shapeSession.read());
+      }
+      while (!s.closed) {
+        if (s.posts.length >= goal) { why = `reached ${want} more`; break; }
+        if (idle >= IDLE_ROUNDS) { why = `nothing new in ${IDLE_ROUNDS} tries in a row (the page may have no more, or loads slowly)`; break; }
+        if (performance.now() - t >= cap) { why = `time cap ${Math.round(cap / 1000)} s`; break; }
+        const anchor = anchorOf(s.posts[s.posts.length - 1]);
+        scrollStep(s, anchor);
+        await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
+        await primeLazy(sig);
+        if (s.closed) break;
+        let fresh = await readNew(route, shown);
+        if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
+          const added = await useMore(anchor, route);
+          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await readNew(route, shown); }
+        }
+        if (s.closed) break;
+        idle = fresh.length ? 0 : idle + 1;
+        if (fresh.length) { updateStats(route, s.posts.concat(fresh)); layer.addPosts(fresh); }
+        s.loadNote = `loading… ${s.posts.length}/${goal}`;
+        refresh();
+      }
+    } catch (e) {
+      why = `failed: ${String(e && e.message || e)}`;
+    }
+    s.loading = false;
+    if (s.closed) return { added: 0 };
+    const added = s.posts.length - start;
+    s.loadNote = `Load more: +${added} posts in ${ms(t)} ms (${why || 'stopped'}${s.moreError ? `; the next page could not be fetched (${s.moreError})` : ''}${controls ? `; used the page's "more" control ${controls}x` : ''}); ${s.posts.length} in all`;
+    layer.busy(false);
+    refresh();
+    return { added };
+  }
+  if (autoFill && !s.single && s.mode === 'page' && s.page && s.posts.length && s.posts.length < target) await loadMore({ want: target - s.posts.length });
+  return { opened: true };
+}
+
+globalThis.__barefeed = { run };
+if (!globalThis.__bfNoAuto) run({ t0: globalThis.__bfT0 });

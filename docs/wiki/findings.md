@@ -77,3 +77,279 @@ Source: m0 extension runs 08:46–08:51 on nine public pages (Downloads/barefeed
 - Two layouts need a new generic rule: items split across table rows, and picture grids with little text.
 - Busy news homepages with many sections are better served by their RSS.
 - These runs plus the three social sites become the M1 test set (PRD, M1).
+
+## 2026-12-08 — M1 POCs: DOM-shape finder, open protocols, combined four routes
+
+Source: poc/dom (c8b12bc), poc/protocol (797ad83), poc/combined (aa07fbf). Run on the 12 saved pages (ext/test/fixtures, private) and live public APIs. Output is gitignored; the user's accepted run is kept in `ext/test/fixtures/reference/2026-12-08/`. Layout model: `docs/wiki/layout.md`.
+
+### DOM-shape finder (poc/dom, c8b12bc)
+
+Finds the feed from the page's DOM alone: the container whose children repeat in shape, scored by item count and by how many items carry a link, time and picture. No accessibility tree, no site labels. Run on the saved page.html of each site (headless Chromium, scripts removed). "Tree" is the accessibility-tree finder from M0/M1.
+
+| Site | DOM finder | Tree finder | Right? |
+|---|---|---|---|
+| NOS | 100 items, link/time/picture on all | 100 | Yes, same |
+| Stack Overflow | 15, all fields | 15 | Yes, same |
+| Reddit | 28 | 28 | Yes, same |
+| Bluesky | 29, no times | 29 | Yes, times need the page's relative text |
+| GitHub Trending | 23 | 23 | Yes, no times on the page |
+| Hacker News | 30 (one story = two table rows, grouped) | 0 | Yes, tree finder had nothing |
+| Lobsters | 25 | 0 | Yes, tree finder had nothing |
+| YouTube | 30 (grid) | 0 | Yes, tree finder had nothing |
+| X | 8 | 13 | Boundaries right, fewer posts than tree |
+| LinkedIn | 8, layout "unknown", no times | 8 | Boundaries right, fields weak |
+| Mastodon | 4 (a `dl` list) | 22 | No: picked a small side list |
+| BBC News | 5 (one section) | 5 | No: a many-section page has no single feed; use the RSS |
+
+- Why Mastodon fails: the finder's best container is a 4-item definition list (a side panel), not the 22 posts, which the tree finder reads through the site's own labels. Likely cause: post blocks differ in shape (pictures, cards, boosts), so no run of identical siblings scores higher. Not traced. Route 2 (public API) is the answer there.
+- Why BBC fails: the homepage is many sections of 5 items; any one is as good as another. The right route is RSS.
+- The finder fixed the three sites the tree finder could not read (HN, Lobsters, YouTube).
+
+### Open protocols (poc/protocol, 797ad83)
+
+Public endpoints, no login, no cookies, generic User-Agent, 12 accounts sampled per network.
+
+- Bluesky: `public.api.bsky.app/xrpc/app.bsky.graph.getFollows` (follow list) and `app.bsky.feed.getAuthorFeed?filter=posts_no_replies` (posts). CORS open (`access-control-allow-origin: *`). The user gives only their public handle.
+- Mastodon: `/api/v1/accounts/lookup`, `/api/v1/accounts/:id/following`, `/api/v1/accounts/:id/statuses` on the account's own instance. No token for public accounts.
+- Follow lists are public on both. On Mastodon a user may hide theirs (list comes back empty while `following_count` is above 0): that case needs a manual list.
+- Reposts are flagged: Bluesky `reason` of type reasonRepost, Mastodon `reblog`. Flagged items kept in the data and dropped by default. In the combined run 109 of 349 Bluesky and 83 of 214 Mastodon items were reposts.
+- Rate limits: Bluesky sent no rate-limit headers in this sample. Mastodon sends `x-ratelimit-limit: 300` per 5 minutes per host. One call per followed account means a long follow list must be batched.
+- Bluesky profile RSS (`bsky.app/profile/<handle>/rss`) is poor: about 6 items, no pictures, no per-item author, no reposts. Mastodon `@user.rss` is usable but has no boosts and no per-item author. Use the APIs.
+- Post shape from the APIs is clean: exact ISO time, plain text, pictures, absolute post link, repost flag.
+
+### Turndown on single items
+
+Checked on items from the saved pages. Result: bad as a whole-item converter. It keeps UI text (buttons, counts, menus), Reddit builds parts of its posts in shadow DOM so it sees nothing there, and links come out relative. Decision: our own field reader fills the post shape; Turndown only formats the text inside a post (bold, lists, links), and Readability stays for article pages.
+
+### Combined run (poc/combined, aa07fbf)
+
+One run over the 12 saved pages plus Bluesky, Mastodon samples and the NOS and BBC RSS, all into one post shape and one Markdown. Columns: found = items before filters, posts = kept, the fields are counts of kept posts that have them, dropped by filter = ads, social/activity, not followed, repost, non-post, off-column (only non-zero shown).
+
+| Site | Route | Found | Posts | Author | Time | Text | Pic | Link | Dropped by filter |
+|---|---|---|---|---|---|---|---|---|---|
+| Reddit | 3 tree | 28 | 28 | 28 | 28 | 28 | 19 | 28 | 0 |
+| X | 3 tree | 18 | 13 | 4 | 13 | 13 | 3 | 4 | 5 (ads 2, social 3) |
+| LinkedIn | 3 tree | 14 | 7 | 2 | 7 | 7 | 2 | 2 | 7 (social 3, not followed 3, non-post 1) |
+| Hacker News | 4 dom | 30 | 30 | 30 | 30 | 29 | 0 | 30 | 0 |
+| Lobsters | 4 dom | 25 | 25 | 25 | 25 | 25 | 0 | 25 | 0 |
+| YouTube | 4 dom | 30 | 30 | 0 | 30 | 30 | 30 | 30 | 0 |
+| Stack Overflow | 4 dom | 15 | 15 | 15 | 15 | 15 | 0 | 15 | 0 |
+| GitHub Trending | 4 dom | 23 | 23 | 0 | 0 | 23 | 0 | 23 | 0 |
+| Bluesky | 2 protocol | 349 | 240 | 240 | 240 | 219 | 170 | 240 | 109 (reposts) |
+| Bluesky, route 3 compare | 3 tree | 29 | 29 | 29 | 29 | 29 | 10 | 29 | 0 |
+| Mastodon | 2 protocol | 214 | 131 | 131 | 131 | 131 | 54 | 131 | 83 (reposts) |
+| Mastodon, route 3 compare | 3 tree | 21 | 1 | 1 | 1 | 1 | 1 | 1 | 20 (non-post 20, off-column 1) |
+| NOS | 1 rss | 20 | 20 | 20 | 20 | 20 | 20 | 20 | 0 |
+| BBC | 1 rss | 33 | 33 | 33 | 33 | 33 | 33 | 33 | 0 |
+
+- X and LinkedIn: author and link are low (4 of 13, 2 of 7) because the saved pages no longer hold earlier posts and their author/link elements. Live-page runs settle whether this is the saved page or the reader.
+- On X, at least one promo post still shows in the kept list of the reference run; the ad filter missed it. To check on the held-out and live runs.
+- Route 3 on Mastodon keeps 1 post of 21: route 2 beats it by far.
+
+### Route rule
+
+Between route 3 (tree) and route 4 (DOM): the tree finder wins when it keeps at least half as many items as the DOM finder's best container (TREE_SHARE 0.5) and its posts add up to a higher fill-in score. Fill-in per post: author 1, time 1, text 1, own post link 1 (0.3 for a distinct profile link, 0 for a link shared by several posts). A tie goes to the DOM finder. Result on the 12 pages: tree on Reddit, X, LinkedIn; DOM on HN, Lobsters, YouTube, Stack Overflow, GitHub. Stack Overflow and GitHub had a tree result too (15 and 23) but the fill-in score did not beat the DOM one (49.5 vs 60, 46 vs 46).
+
+### What is general and what is fitted
+
+General (no site knowledge):
+- Both finders (tree and DOM-shape).
+- The field reader (pictures, still frames, exact time, link, author from profile-shaped links).
+- The filters (ads, social activity, not followed, reposts, off-column).
+- The non-post rule (no author, no time, no link means page furniture).
+- The route rule's shape (tree vs DOM by share and fill-in).
+
+Fitted to the 12 saved pages, to be re-checked on pages nobody tuned on:
+- TREE_SHARE 0.5.
+- Fill-in weights 1 / 0.3 / 0.
+- A tie goes to the DOM finder.
+- Additions to the route 4 UI word list (Hide, Flag, Past, Discuss, "Score of", "stars today" and so on).
+
+Hard-coded in the POC (to become detection in M1):
+- Which sites use route 1 and route 2 (a per-site table).
+- Each site's origin, used to resolve relative links.
+
+## 2026-12-08 — Breakage survey, comparison reader, automatic flow
+
+Source: ext/test/survey scripts (85ffe66), page harness fix (1b401e4), poc/compare (dad5017), poc/flow (5389dec). Outputs are gitignored: `ext/test/out-survey/catalogue.md`, `poc/compare/out/summary.md`, `poc/flow/out/calibration.md` and `simulation.md`. Field priority for all scoring (decided by the user): text + pictures/video + link first, author only if the page shows it, time not a focus.
+
+### Breakage survey (85ffe66)
+
+- **Corpus:** public list and feed pages none of the earlier work was tuned on, with reserves that replace blocked sites (bot walls, error pages; judged from the response only, never from extractor output). Captured pages are split by a seeded shuffle (seed 20261208) into 21 DEV sites (measured, tuned on) and 11 SEALED sites (untouched until the final run). Each DEV site's own advertised RSS is the teacher: recall, title, text, link, author, picture checked against it.
+- **Failure catalogue** on the DEV run with the old pipeline (sites = of 21; posts = hit / posts on those sites):
+
+| Kind | Failure | Sites | Posts |
+|---|---|---|---|
+| Text/title | UI text in the post (counters, labels, "Updated") | 10 | 164/208 |
+| Text/title | Title missing from the text | 8 | 98/126 |
+| Text/title | Text incomplete against the feed body | 6 | 24/120 |
+| Text/title | Inline link words dropped or split | 7 | 30/171 |
+| Pictures/video | Same picture twice (size variants), icon kept | 4 | 22/94 |
+| Pictures/video | No picture on a page where most posts have one | 4 | 12/99 |
+| Pictures/video | Lazy-load placeholder kept | 2 | 6/63 |
+| Pictures/video | A picture, but not the post's | 2 | 27/31 |
+| Pictures/video | Video file (.gifv) in the picture slot; videos[] empty on all 21 pages | 1 | 1/15 |
+| Link | Differs from the feed link (often only slug or host variants) | 6 | 37/118 |
+| Link | Not the post (tag, category, listing) | 2 | 28/59 |
+| Link | Missing | 1 | 16/20 |
+| Author | Wrong (category, domain, link words) | 8 | 102/116 |
+| Author | A label or UI word, not a person | 6 | 80/158 |
+| Structure | Merged items or a whole section as one post | 6 | 19/142 |
+| Structure | Wrong container (page wrapper, category rows) | 2 | 54 |
+| Structure | One item holds several stories | 3 | ~25 |
+| Structure | List incomplete against the feed (visible items matched under 70%) | 4 | lwn 6/15, tagesschau 37/71, npr 7/10, tildes 23/33 |
+
+  Structure rows below "merged" were judged by reading the Markdown, not by a detector.
+- **Metadata coverage** (what pages declare about their posts): author per item is declared almost nowhere (no site covers 80% of items by JSON-LD or by markup inside article/h-entry roots). Time and headings are declared more often: 7 sites have a time in markup covering at least 80% of items, 10 a title. JSON-LD was useful on 1 of 21 sites (Tumblr, an ItemList with 15 posts); on the other pages it was absent or described the page, not the posts. Microformats (h-entry) only on Tumblr. 223 of 490 kept posts carried any time.
+- **Repeated labels:** the same short text repeated across items is a good sign of page chrome ("Full Story" x14 on LWN, "Open in app" x15 on Tumblr, "Skip next section", "Player: video", vote and comment counts). A value that repeats across posts is a field of the page, not of the post. Same idea for the author slot: "PEPs", "Python Help" repeat over many items, so they are categories. This is the base of the self-check in the automatic flow.
+- **Route rule:** forcing route 3 or 4 on the 21 sites showed the rule picks the better-recalling one on most pages, but both are poor where the real problem is the container (jvns, xenforo) or an incomplete list (tagesschau).
+
+### Tumblr non-determinism (1b401e4)
+
+The same saved Tumblr page gave 1, 8 and 3 pictures in different runs. Cause: the test harness read the page while the HTML was still parsing, while its remote lazy pictures were still loading. An unloaded `<img>` shows as one line of alt text (700x24 px), which the field reader's size test drops as an icon; how many had arrived varied. Fix in `ext/test/page.mjs`: read on the window `load` event. 5 runs of the DEV page now identical (25 pictures); the golden run did not change; `ext/lib` untouched. Lesson: a harness that reads early makes the reader look flaky.
+
+### Comparison reader (dad5017)
+
+A reader that decides each role by comparing all posts of a page (what repeats is chrome; a link shared by posts is not the post; a value that repeats is a category; profile-shaped links give authors; a repeated shape one level lower splits merged items). Uses the repeated-controls count as a confidence signal. Same items as the current pipeline; the RSS is the teacher. Run on the 21 DEV sites and on the golden pages.
+
+Quality floor per site, before (current pipeline) to after (comparison reader):
+
+| Check | Pass before | Pass after |
+|---|---|---|
+| text | 11 | 16 (of 21) |
+| media | 15 | 19 |
+| link | 20 | 21 |
+| count (where controls exist, 13 sites) | 10 | 10 |
+| recall (where a feed exists, 14 sites) | 10 | 11 |
+| author | 13 | 17 |
+
+Sites with no failing check: 6 of 21 before, 9 of 21 after.
+
+Failure kinds, posts hit over the 21 sites:
+- **Fixed** (after at most 10% of before): video file in the picture slot.
+- **Partly** (at most 70%): author label 80 to 26; author wrong 102 to 14; title missing 98 to 36; link not the post 28 to 3; link missing 16 to 4; text incomplete 24 to 11; picture not the post's 27 to 7; inline words 30 to 19; no picture on a picture page 12 to 8.
+- **Not fixed:** UI text leak 164 to 118 (tagesschau 45, tildes 50, dw 11 still fail); merged or huge 19 to 31 (jvns 12, slashdot 7); picture variants 22 to 17 and placeholders 6 to 16 (all tagesschau, where splitting added 18 items); link differs 37 to 32.
+- **New failures:** author missing on 97 posts (npr, pythondisc, rclone, substack, tildes): the reader now refuses a category and finds no person. Lemmy lost 15 pictures that the old reader had (cause not yet looked at).
+
+**Golden regressions** (the accepted private reference, first posts of each page): Reddit author became the subreddit; Stack Overflow and Lobsters kept chrome with varying numbers ("1 answer", "3 comments" are not identical, so the repeat test misses them); X and LinkedIn link became the profile link. In the flow scoring Reddit, X and LinkedIn drop from 1.00 to 0.70, 0.40 and 0.20.
+
+**Honest note on the 7 rules:** the comparison rules were adjusted after looking at the DEV failures, so DEV numbers are partly fitted. 32 thresholds are listed in `poc/compare/out/summary.md` (chrome share 0.6, floor 0.9 and 0.05, and so on). Only the SEALED run can say what is real.
+
+### Automatic flow (5389dec)
+
+- **Built:** candidates = finders (tree T, DOM shape D, repeated controls C) x readers (current, comparison), 5 per page; a self-check judge with no answer key (chrome, title, link, media, author, count against the repeated controls, shape); a field-by-field pick; a gate on the quality floor; fallbacks (feed, then cannot-read); a lookup simulation. On the 21 DEV sites plus 8 golden pages: publish 20, feed 6, cannot-read 3.
+- **Calibration** (judge pick against the true score; true = recall x mean field rates against the feed, or the golden reference). With the feed signal off (independent of the teacher), 22 sites that have a truth:
+
+| Judge | Exact best | Within 0.05 | Mean regret | Max regret |
+|---|---|---|---|---|
+| Self-check, feed off | 7/22 | 11/22 | 0.24 | 1.00 |
+| Self-check, feed on (not independent: the feed is the teacher) | 7/14 | 11/14 | 0.08 | 0.47 |
+
+  Fixed choices on the same sites: current pipeline 0.09, comparison+DOM 0.11, current+DOM 0.14, mean of candidates 0.20. So the judge is worse than doing nothing clever (0.24 against 0.09) without the feed signal.
+- **Per-check agreement** (how often a check ranks a pair of candidates like the truth, pairs that differ by 0.1 or more): chrome 87% (31 pairs), author 70%, count 67%, link 61%, title 60%, shape 60%, media 12% (17 pairs). Total 66% (76 pairs).
+- **Diagnosed causes:** (1) media check scores 12%: it rewards a candidate with few or no media posts, and favoured the wrong pick on 6 misses (Lemmy, Reddit, X, LinkedIn, tagesschau, YouTube). (2) The repeated-controls candidate (C) scores 1.00 on many pages because it is clean but small or partial (overreacted: 10 of 59, true 0.17; Hacker News true 0.00; npr; tagesschau), so the count check, which should protect against that, favoured it on 5 misses. (3) Picks fail most on the golden login pages (mean regret 0.33; X, LinkedIn, Hacker News near 0.6 to 1.0). Field-by-field pick beat the whole-candidate pick on 4 sites, worse on 0, same on 18 (mean +0.03; substack +0.19).
+- **Lookup simulation** (29 pages; 5 candidates per full search): first visit stores 20 and falls back on 9 (nothing publishable, nothing stored); second visit on the same page reuses 20; candidate runs on those 20 pages fall from 100 to 32. Broken variant (headings stripped, tree finder off): 13 reused, 1 released and re-decided (substack, 7 candidates run), 0 fallback; the release rule works. Another site's page under the same key (7 swaps): 3 reused wrongly (npr, flarum and rclone keys given a Hacker News, GitHub and Stack Overflow page, because the stored method still scored above the floor), 3 released, 1 fell back. A key that is too wide, or a floor that is too weak, accepts a wrong page.
+- **Golden regressions:** Reddit, X, LinkedIn and Hacker News are worse than the current pipeline (see above). Lobsters, YouTube, Stack Overflow and GitHub equal it (Lobsters ends as cannot-read).
+- **Status:** the judge is not trustworthy yet; fixes are under way (media check, protection against small clean candidates). The flow must pass calibration before the one run on the 11 SEALED sites. Decisions on the flow, the floor, the lookup table and the daily paper are in the PRD, round 6.
+
+### Sectioned front pages: unite / split on fresh pages (2026-12-10)
+
+Six public front pages not used before (nothing logged in, no cookies), split before any reading: **tuning** apnews, cbc, smh; **held back** abc, lemonde, verge. "Stories visible" is an upper bound counted by script (distinct same-site links with a headline-sized text outside nav/header/footer), not counted by eye; it includes repeated and secondary links.
+
+| Page (set) | Route | Posts | Stories visible (approx, upper bound) | Merged/warning | Reading |
+|---|---|---|---|---|---|
+| apnews (tune) | 4 DOM | 30 | ~177 | none | 30 separate stories with own links, all from the "latest" list; hero and section blocks unread |
+| cbc (tune) | 4 DOM | 22 | ~46 | none | 22 clean stories, one list of united sections |
+| smh (tune) | 4 DOM | 24 | ~90 | none | 24 cards; 1 label card ("Analysis / Australian cricket"), a few cards still hold 2-3 stories (sizes 425, 290, 262) |
+| abc (held back) | 3 tree | 24 | ~76 | none | wrong: "Topic: War", "Analysis by ..." labels as posts (tree finder, not unite/split) |
+| lemonde (held back) | 4 DOM | 6 | ~43 | none | 6 real stories, the rest of the page unread |
+| verge (held back) | 3 tree | 19 | ~53 | none | a river of short posts, many link out; reads cleanly |
+
+Held-back results were run once, after the final change, and not tuned on. Two of three are fine or acceptable; abc is a failure of the tree route (labels), which unite/split do not touch.
+
+**What the first-guess constants did.** UNITE_SHARE 0.5, UNIT_TEXT 20, SPLIT_SHARE 0.1 and SPLIT_SIZE 2 were left as they are. apnews and cbc read cleanly with them. Two causes of defects were found on smh and the saved Guardian page (36 posts, "merged 17%"), both in how split looks at an item, not in the constants:
+- The "far longer than typical" reference was the median item. On a page whose items are sections of 2 to 10 stories the median item is already a section, so no section counted as far longer and none was cut (Guardian: 17 cards still held several stories). The reference is now the lower quartile (a single card). Guardian: 36 posts with warning to 51 posts, no warning; each card is one story except about 6 that carry a second link (a kicker, a comment link or a photo block).
+- A unit's size was the sum of the text of its elements that share a link target, so a topic or byline link repeated three times ("Test cricket" x3) counted as headline-sized and became a "story" (smh: 3 of 19 posts). It is now the longest single piece of text.
+
+A median-sized gate of 1 or 0 gave more cards on Guardian and smh (51-54, 39-45) but also changed Hackaday (inline citations became posts), Tagesschau (39 to 68), XenForo (75 to 133) and Tumblr (27 to 15); the quartile with factor 2 kept those at their old counts except as listed next.
+
+**Effect over 34 saved pages that read** (the preview fixtures, held-out, survey DEV, four golden pages; YouTube fixture and DW give no output in this harness with the old and the new code alike): 31 identical, Guardian better, Jvns 199 to 190 (a different window of the same archive list; the reader reads at most 200 groups), XenForo 75 to 101 (the forum index now yields more sub-forum and thread entries; it was already a mix of forums, members and threads, so this is not obviously better or worse). Golden: same routes and counts; only the route reason's "DOM top" count for Reddit changed (38 to 41). `regress.mjs`: no differences.
+
+**Flaky test.** `node --test ext/test/*.test.mjs` failed 1 of 138 once and could not be made to fail again in 40 runs (12 layer-only, 12 full, 15 under 16 busy processes, 10 after the fixes). Cause found by inspection and reproduced by a direct probe: `layer.test.mjs` runs `node ext/build.mjs` when it is loaded, and the build removed `ext/vendor/` and `ext/dist/` and wrote them again, while other test files run in parallel and read `vendor/` (tree.test.mjs imports prune.js and aria.js when the test runs). A probe importing `vendor/prune.js` in a loop during repeated builds failed 13 of 10072 imports before the change and 0 of 10341 after. The build now replaces each file in one step (write beside, rename over) and never removes the folders; a test builds repeatedly and asserts no file is ever missing or empty (6793 missing reads on the old build, 0 on the new). Which of the 138 tests failed that one time was not recorded, so that it was this race is likely, not proven. Separately, the last two tests that waited for a scroll event (frames are needed in headless) now use the timer-polled page like the others; this was a precaution and never failed in the runs here.
+
+## Same picture twice in a card (2026-12-12)
+
+- Cause, fresh logged-out captures (r/pics, r/popular, r/SideProject): a link-post card holds the shown picture (a backdrop copy and the main one, same path, collapsed by the old key) and a hidden zoom/lightbox copy (`display:none`) of the original on another host (`external-preview.redd.it/...Dxz3G...` and `i.imgur.com/<id>.jpeg`). A key made from the address cannot match two hosts, so both were kept. The single post page read (article.mjs) never ran the picture dedupe at all, so a blurred backdrop and the picture itself (same path, other query) both showed.
+- Not a regression of rounds 2 and 3: the reader's picture code is unchanged since the page-side reader commit, and 012bbf9 and the current tree give the same cards on the three captures. A logged-in feed could not be tested live.
+- Fix: the page-side reader skips blurred pictures and pictures that are not rendered while the card has a rendered one; the post page runs the same `splitPictures`; `dedupeImages` keeps the largest variant (no width asked, else the widest). Real galleries (distinct ids) are untouched. Side effect: a carousel that hides its inactive slides with `display:none` shows only the rendered slide.
+- Survey "pictures-variants" row: 4 sites (arstechnica, dw, tagesschau, ted), 25 of 108 posts before; 2 sites (tagesschau, ted), 6 of 63 after, and both are icon matches, not variants.
+
+## 2026-12-12 — Preview in real Firefox (rounds 1–4)
+
+Source: the user's live runs of the preview extension in Firefox, and commits 012bbf9, dfaad9f, c3684c7, 33eb58c, 9d13b88, 6fc7aa1 (stash barefeed-m1-preview-rounds, ext/README-preview.md). The sectioned-pages and same-picture entries above hold the details for those two fixes; they are not repeated here.
+
+### What the user tested live
+
+| Site | Result |
+|---|---|
+| Lobsters, Hacker News | Clean |
+| YC jobs | Clean, better than Firefox's own reader, which keeps one block on list pages |
+| Al Jazeera | Clean, via RSS |
+| Reddit post page | Works |
+| dev.to | Switched to its RSS and looked cleaner. The cause of the switch was not reproduced |
+
+Round 1 problems: YouTube thumbnails missing; Lobsters video stills missing; "Load 50 more" did nothing on BBC, LinkedIn and YC jobs; BBC read as merged section blocks; repeated pictures on Reddit.
+
+### Causes found
+
+| Problem | Cause |
+|---|---|
+| Load more found nothing on tied pages (HN, Lobsters, plain lists) | The layer's own cards were learned as the page's list on the second read. Fix: the layer is hidden while reading |
+| Load more on YC jobs ("More", rel=next) | Real pagination needs the page's own control, pressed or fetched (same site only) |
+| YouTube thumbnails missing | Lazy thumbnails have no src until near the screen. Fix: a still derived from the video link, as a declared URL scheme (one small host table) |
+| Pictures at `/null` | A missing image address resolved to the page's own URL. Fix: an img without an address is no picture |
+| dev.to featured card lost | It sits beside the list, not in it. Fix: siblings that look like the items are read too |
+| Reddit post page read as its sidebar | No single-post reader. Fix: article.mjs reads one post as one card |
+| BBC as 5 merged blocks | Sections are separate grid containers, and slots hold several stories. Fix: unite and split (20 cards) |
+| Repeated pictures on Reddit | A hidden zoom copy on another host plus a blurred backdrop |
+| One flaky test in 138 | A build race: the build removed vendor/ and dist/ while parallel test files read them. Likely, not proven |
+
+### Not yet verified live
+
+LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1.
+
+### What this means for the new priority (Reddit, Instagram, Facebook, Threads)
+
+- Media identity matters most. One picture appears as a blurred backdrop, a hidden zoom copy on another host and size variants. Dedupe by identity, keep the largest, read only what is rendered.
+- Lazy media has no address until near the screen. Wait for it, or derive the still from the link.
+- Social feeds are virtualised inner scrollers: old items leave the page. Scroll the feed's own box in small steps and read after each step.
+- "More" is the page's own control: press the button, or fetch the same-site next page. Never menus or other sites.
+- These sites are signed in and change their markup. Live runs in real Firefox show more than saved-page breadth, so the saved sets become regression guards.
+- General rules held up across sites (unite/split, dedupe, hide-while-reading, own-control pagination); no per-site code was added. Keep it that way, and add a per-site hint only where a live measure shows a failure.
+
+### X home timeline: read as one article, so it never loaded more (round 8)
+
+- Evidence: the saved X home page (a labelled feed of `<article>` rows in absolutely positioned `<li>`s inside one tall `<ul>`, window scroll) opens with 4 posts after ads and reposts are dropped, next to a long service notice. The single-article reader (article.mjs) climbs from the first `<h1>`, counts every `<li>` as a text line, finds 3148 characters against 991 read, and 3148 >= 3 x 991 made the page "one article": no auto-load to 50, no "Load 50 more" button. Borderline by 175 characters, so it flips with what the page shows at that moment.
+- Present since 012bbf9 (the commit that added the single-article reader); checked against 012bbf9, dfaad9f, 33eb58c and HEAD.
+- Not the cause, measured on a synthetic window-scrolled virtualised timeline (painting browser): hiding the layer during a read (page height and scroll unchanged, the layer is position:fixed), the step scroll (window moved 24764 px in the first auto-load), restoring the scroll after lazy pictures, and the 2b8fb27 container change. The same list loaded 51, 102, 153 posts at 012bbf9, dfaad9f, c3684c7, 33eb58c and HEAD. Rows recycled in place (same node, new text) would starve the reader (6 posts, then 0), but a real X capture shows no node ever changes content across 9 screens, so X does not do that.
+- Fix: a block holding three or more `<article>` elements is a feed, never one article (article.mjs `maxArticles`).
+- Open, not changed: the "more" control finder can pick a sidebar "Show more" link ("Who to follow") when a round finds nothing new; it fetches that page once and puts nothing into the list. Default settle (900 ms per round, 20 s cap) took 14.6 s for 48 posts on a trivial synthetic page; a heavier real page may stop at the cap before 50.
+
+### Article pages: the list readers won, so the article was lost (round 9)
+
+- Fresh captures (2026-12-20), run through the real layer: nos.nl, BBC News, dev.to, Ars Technica and a WordPress post showed the page's paragraphs or related teasers as cards (4, 6, 10, 16, 4 cards), no article; Al Jazeera, Guardian and Medium were already read as one article. A Lever job posting (no `<h1>`, text in plain `<div>`s) showed "Nothing could be read from this page".
+- Cause, measured per page: `readArticle` found the text on all of them (3000 to 12000 characters), then `articleBeats` rejected it. Three gates compared the article with the list reading, and the list reading of an article is the article itself: its paragraphs read as posts (devto 10 and Ars 16 posts against `maxPosts` 8; text equal to the article so the 3x ratio failed) or related teasers with times (nos link share 0.22 against 0.2, BBC ratio). The 0befd1c rule (3 or more `<article>`) did not fire on these captures. Lever failed one step earlier: no `<h1>`.
+- Fix: Mozilla Readability (vendored from barebrowse like the tree reader) finds the text. A page is an article when Readability finds a long readable text (1500 characters, 4 paragraphs, `isProbablyReaderable`) and the page says article (`og:type`, or the text sits in one `<article>`), whatever the list readers found; or when the page says nothing and the list reading is small next to the text (the old rule, kept for Reddit post pages and plain blogs), with the 3-`<article>` feed guard kept on that path. A text that is mostly links, or whose cleaned content holds 3 or more `<article>` elements, is never an article.
+- Measured on the 104 saved pages (not the sealed set): the article pages above plus one Blogger post became articles; no other page changed caption or card count. Not run: apnews and a few others (the headless harness times out on them with the old build too).
+- Readability drops pictures that sit above the chosen text (Reddit post media), so pictures standing before the first paragraph are read by the usual picture rules when Readability found none of its own. The line beside the title (byline, place, team) and the page's own button (Apply) come from the block that holds the title.
+
+## 2026-12-23: branch review before the M1 merge
+
+Found by reproduction on synthetic pages and saved public pages; none blocks M1, all are open.
+
+- **Picture addresses with commas are cut.** `srcset` is split on every comma, so image CDNs that put commas in the address (Substack, Cloudinary) give broken pictures in post cards and above articles: 24 of 24 on the saved Substack page. Commas are legal inside a srcset address.
+- **The next-page fetch outlives the layer.** It has no abort and no time limit: closing during the fetch leaves the fetched items in the page, and a fetch that never answers leaves "Load more" stuck.
+- **Header patterns match ordinary headlines.** A short line ending in "follows", "boosted" or "shared this" is read as activity and the post is dropped.
+- **A JSON link is not a feed.** An oEmbed link counts as one, and an empty feed replaces the page reading.
+- **Load more can press a button inside the last post** ("Show more" on the post itself).
+- **Feeds are decoded as UTF-8 only.**

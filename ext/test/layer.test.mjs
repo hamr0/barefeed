@@ -1,0 +1,1062 @@
+// The extension: bundler, manifest, and the layer run for real in headless Chromium on saved pages (bundle injected, reader
+// triggered, layer checked in its shadow root, Esc closes it and the page is as it was).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { bundle } from '../bundle.mjs';
+import { relTime, samePage } from '../lib/extract/fields.mjs';
+import { FIX } from './helpers.mjs';
+import { runInPage, runInLivePage, skipChromium } from './page.mjs';
+
+const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let built = null;
+try { execFileSync('node', [path.join(EXT, 'build.mjs')], { stdio: 'ignore' }); built = fs.readFileSync(path.join(EXT, 'dist', 'barefeed.js'), 'utf8'); } catch { /* barebrowse source missing */ }
+const skipBuild = built ? false : 'node ext/build.mjs failed (barebrowse/src not found: set BAREBROWSE_SRC)';
+
+test('bundler: same name in two modules is fine, a cycle or an alias fails loudly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-bundle-'));
+  try {
+    const w = (n, s) => fs.writeFileSync(path.join(dir, n), s);
+    w('a.mjs', "import { two } from './b.mjs';\nconst helper = () => 1;\nexport const one = () => helper() + two();\nglobalThis.__r = one();\n");
+    w('b.mjs', 'const helper = () => 10;\nexport function two() { return helper(); }\n');
+    w('c.mjs', "import { d } from './d.mjs';\nexport const c = d;\n");
+    w('d.mjs', "import { c } from './c.mjs';\nexport const d = c;\n");
+    w('e.mjs', "import { two as t } from './b.mjs';\n");
+    new Function(bundle(path.join(dir, 'a.mjs')))();
+    assert.equal(globalThis.__r, 11);
+    assert.throws(() => bundle(path.join(dir, 'c.mjs')), /cycle/);
+    assert.throws(() => bundle(path.join(dir, 'e.mjs')), /alias/);
+  } finally { delete globalThis.__r; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('manifest: MV3 keys Firefox reads, files it names exist', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
+  assert.equal(m.manifest_version, 3);
+  assert.match(m.browser_specific_settings.gecko.id, /@/);
+  assert.equal(m.browser_specific_settings.gecko.strict_min_version, '148.0', 'the first Firefox with Element.setHTML, which a fetched next page goes through');
+  assert.deepEqual(m.background.scripts, ['bg.js']);
+  assert.ok(m.action && m.permissions.includes('activeTab') && m.permissions.includes('scripting'));
+  assert.equal(m.host_permissions, undefined);
+  assert.ok(m.commands._execute_action.suggested_key.default);
+  assert.ok(fs.existsSync(path.join(EXT, 'bg.js')));
+  assert.match(fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8'), /dist\/barefeed\.js/);
+});
+
+test('build: vendor/ and dist/ are never missing or half-written while a build runs (test files run in parallel and read them)', { skip: skipBuild }, async () => {
+  const { spawn } = await import('node:child_process');
+  const files = ['vendor/prune.js', 'vendor/aria.js', 'vendor/links.js', 'vendor/ax-inpage.js', 'dist/barefeed.js'].map((f) => path.join(EXT, f));
+  let running = 0, missing = 0, empty = 0, n = 0;
+  const startBuild = () => { running++; spawn('node', [path.join(EXT, 'build.mjs')], { stdio: 'ignore' }).on('exit', () => { running--; if (n++ < 6) startBuild(); }); };
+  startBuild();
+  while (running) {
+    for (const f of files) { try { if (!fs.statSync(f).size) empty++; } catch { missing++; } }
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(missing + empty, 0, `${missing} reads found a file missing and ${empty} found it empty while building`);
+});
+
+test('bundle: one classic script that parses and does not load modules', { skip: skipBuild }, () => {
+  new Function(built);   // parse only
+  assert.doesNotMatch(built, /^(import|export)\s/m);
+});
+
+// ---- in the browser ----
+const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
+// one browser run: inject the bundle, run the reader, look at the layer, Esc, compare the page
+const scenario = (steps, { pre = '', runOpts = '' } = {}) => `(async () => {
+  globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
+  const body0 = document.body.outerHTML;
+  const layerOf = () => { const h = document.getElementById('barefeed-layer'); return h && h.shadowRoot; };
+  const capText = (r) => { const c = r.querySelector('.caption').cloneNode(true); c.querySelectorAll('.tag').forEach((t) => t.remove()); return c.textContent; };
+  const capTag = (r) => { const t = r.querySelector('.caption .tag'); return t ? t.textContent : null; };
+  const out = {};
+  ${pre}
+  await globalThis.__barefeed.run({ settleMs: 20${runOpts} });
+  ${steps}
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  out.closed = !document.getElementById('barefeed-layer');
+  out.pageSame = document.body.outerHTML === body0;
+  return out;
+})()`;
+const describe = `const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.strip = r.querySelector('.strip').textContent; out.heads = [...r.querySelectorAll('.head')].slice(0, 3).map((e) => e.textContent);
+  out.hasMore = !r.querySelector('.more').hidden; out.caption = capText(r); out.tag = capTag(r); out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
+// pages saved by the M0 run still carry its tree marks; a live page does not, and the page-unchanged check needs it clean
+const clean = (f) => fs.readFileSync(f, 'utf8').replace(/ data-bb-ref="\d+"/g, '');
+const need = (p) => (fs.existsSync(p) ? false : `fixture missing: ${path.relative(EXT, p)} (private, gitignored)`);
+const survey = (name) => { const d = path.join(FIX, 'survey', 'dev'); const f = fs.existsSync(d) && fs.readdirSync(d).find((x) => x.startsWith(name)); return f ? path.join(d, f) : path.join(d, name); };
+const STRIP_PARTS = [/route \d \w+/, /why /, /found \d+/, /kept \d+/, /author \d+/, /picture \d+/, /dropped /, /injection \d+ ms/, /finding the feed \d+ ms/, /reading posts \d+ ms/, /drawing \d+ ms/];
+
+const TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };
+const CAPTION = { 3: /^Read from the page — labelled feed \(tree finder\)$/, 4: /^Read from the page — repeated blocks \(DOM shape\)$/ };
+for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'page.html'), 'https://www.reddit.com/', 3], ['ycombinator', path.join(FIX, 'ycombinator', 'page.html'), 'https://news.ycombinator.com/', 4]]) {
+  test(`layer on saved ${name}: cards and stats strip in a shadow root, Esc restores the page`, { skip: skipChromium || skipBuild || need(file) }, () => {
+    const o = runInPage(clean(file), scenario(`${describe}
+  out.more = await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.cardsAfter = layerOf().querySelectorAll('article').length; out.noteAfter = layerOf().querySelector('.note').textContent;`), { base });
+    assert.ok(o.cards >= 5, `cards ${o.cards}`);
+    for (const re of STRIP_PARTS) assert.match(o.strip, re);
+    assert.match(o.strip, new RegExp(`route ${route} `));
+    assert.match(o.caption, CAPTION[route]);
+    assert.equal(o.tag, TAG[route]);
+    assert.match(o.strip, /Load 50 more|Load more/);
+    assert.equal(o.badLinks, 0);
+    assert.ok(o.hasMore);
+    assert.match(o.noteAfter, /Load more: \+\d+ posts/);
+    assert.ok(o.cardsAfter >= o.cards);
+    assert.equal(o.closed, true);
+    assert.equal(o.pageSame, true, 'document.body must be exactly as before (tree marks removed)');
+  });
+}
+
+test('layer on saved lemmy: feed advertised, button fetches it (stubbed) and redraws; failure is said, not hidden', { skip: skipChromium || skipBuild || need(survey('lemmyworld')) }, () => {
+  const dir = survey('lemmyworld');
+  const xml = fs.readFileSync(path.join(dir, 'feed.xml'), 'utf8');
+  const o = runInPage(clean(path.join(dir, 'page.html')), scenario(`${describe}
+  const btn = [...layerOf().querySelectorAll('button')].find((b) => /feed/.test(b.textContent));
+  out.feedBtn = !!btn && !btn.hidden;
+  globalThis.fetch = async () => { throw new TypeError('blocked'); };
+  btn.click(); await new Promise((r) => setTimeout(r, 200));
+  out.failNote = layerOf().querySelector('.note').textContent; out.cardsAfterFail = layerOf().querySelectorAll('article').length;
+  globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });
+  btn.click(); await new Promise((r) => setTimeout(r, 200));
+  out.feedCaption = capText(layerOf()); out.feedTag = capTag(layerOf()); out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
+  assert.ok(o.feedBtn, 'button shown');
+  assert.match(o.failNote, /could not fetch the feed/);
+  assert.equal(o.cardsAfterFail, o.cards, 'a failed fetch leaves the page reading in place');
+  assert.match(o.feedStrip, /route 1 rss/);
+  assert.equal(o.feedCaption, "Read from this site's RSS feed");
+  assert.equal(o.feedTag, 'RSS');
+  assert.ok(o.feedCards > 0);
+  assert.equal(o.feedMore, false, 'no Load more on a feed');
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('layer on a page with no posts: honest "cannot read" panel with the stats, not an empty layer', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage('<!doctype html><body><h1>About</h1><p>Just one paragraph of text, nothing like a feed.</p></body>', scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.panel = (r.querySelector('.empty') || {}).textContent; out.strip = r.querySelector('.strip').textContent; out.tag = capTag(r); out.caption = capText(r);`));
+  assert.equal(o.cards, 0);
+  assert.match(o.panel, /Can't read this page cleanly/);
+  assert.equal(o.tag, null, 'nothing read: no tag');
+  assert.match(o.strip, /found 0/);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+// ---- synthetic pages for the preview fixes (no private fixture needed) ----
+const doc = (head, body) => `<!doctype html><html><head><title>t</title>${head}</head><body>${body}</body></html>`;
+const rss = (n) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Site</title>${Array.from({ length: n }, (_, i) => `<item><title>Feed item ${i}</title><link>https://feeds.test/i/${i}</link><description>Feed body ${i}</description></item>`).join('')}</channel></rss>`;
+const stubFeed = (xml) => `globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });`;
+const caps = `const r = layerOf(); out.caption = capText(r); out.tag = capTag(r); out.cards = r.querySelectorAll('article').length; out.feedBtn = [...r.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);`;
+
+// BBC-like: many teasers of one section merged into one post (one card holds six headlines)
+const mergedCards = Array.from({ length: 8 }, (_, i) => (i % 4 === 1
+  ? `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>Teaser ${i}.</p>${Array.from({ length: 5 }, (_, k) => `<h3>Another headline ${i}-${k} about a story</h3><p>Teaser ${i}-${k}.</p>`).join('')}</div>`
+  : `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`)).join('');
+const mergedHtml = (head) => doc(head, `<main>${mergedCards}</main>`);
+
+test('quality floor: a page of merged teasers falls back to its advertised feed, with the caption saying why', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="News">'), scenario(`${caps}
+  out.btn = [...layerOf().querySelectorAll('.caption button')].map((b) => b.textContent); out.strip = layerOf().querySelector('.strip').textContent;
+  layerOf().querySelector('.caption button').click(); await new Promise((r) => setTimeout(r, 50));
+  out.after = capText(layerOf()); out.afterTag = capTag(layerOf()); out.cardsAfter = layerOf().querySelectorAll('article').length;`, { pre: stubFeed(rss(3)) }), { base: 'https://news.test/' });
+  assert.match(o.caption, /^This page is many sections \(.*merged.*\); showing its RSS feed\./);
+  assert.equal(o.cards, 3, 'the feed is drawn');
+  assert.match(o.strip, /route 1 rss/);
+  assert.deepEqual(o.btn, ['Show page reading anyway']);
+  assert.match(o.after, /^Read from the page/);
+  assert.equal(o.tag, 'RSS');
+  assert.equal(o.afterTag, 'Page · DOM');
+  assert.ok(o.cardsAfter >= 6);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('quality floor: no feed advertised -> the page reading stays, with a visible warning', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml(''), scenario(caps), { base: 'https://news.test/' });
+  assert.match(o.caption, /^Read from the page — repeated blocks \(DOM shape\)\. Warning: this reading may be unreliable \(.*merged.*\); the site advertises no feed to fall back to\./);
+  assert.equal(o.tag, 'Page · DOM');
+  assert.ok(o.cards >= 6);
+});
+
+test('quality floor: a feed that cannot be fetched leaves the page reading, with the warning and the fetch error', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml">'), scenario(`${caps} out.note = layerOf().querySelector('.note').textContent;`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked'); };" }), { base: 'https://news.test/' });
+  assert.match(o.caption, /Warning: this reading may be unreliable/);
+  assert.equal(o.tag, 'Page · DOM');
+  assert.match(o.note, /could not fetch the feed/);
+});
+
+// Forum-like text posts: a few long ones made of short lines, with links and headings in the body and a section label over the
+// title. Long and line-shaped is not merged: each card holds one story.
+const textPosts = Array.from({ length: 12 }, (_, i) => `<div class="card"><h4><a href="/s/${i % 3}">Asia</a></h4><h2><a href="/t/${i}">Topic number ${i}: what did you read this week</a></h2><p>Share anything here, ${i}.</p><p>See <a href="/w/${i}">the thread from last week</a> first.</p><h3>Some things you could mention ${i}</h3><ul>${Array.from({ length: i % 3 === 0 ? 8 : 1 }, (_, k) => `<li>A short line ${i}-${k} about one of the books</li>`).join('')}</ul><h3>Where the earlier lists are ${i}: <a href="/old/${i}">archive</a></h3></div>`).join('');
+
+test('quality floor: long text posts of short lines with links and headings in the body are not merged posts', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<link rel="alternate" type="application/rss+xml" href="/feed.xml">', `<main>${textPosts}</main>`), scenario(`${caps} out.check = globalThis.__barefeedLayer.state.check; out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines);`, { pre: stubFeed(rss(3)) }), { base: 'https://forum.test/' });
+  assert.equal(o.check.ok, true, o.check.problems.join('; '));
+  assert.equal(o.tag, 'Page · DOM');
+  assert.equal(o.cards, 12);
+  assert.deepEqual(o.headlines, Array(12).fill(1));
+});
+
+// Some cards hold a second story under their own: a related one with its own linked headline; a button reveals one more card
+const headlined = (h, id) => `<h${h}><a href="/n/${id}">Story ${id}: a headline long enough to be one</a></h${h}>`;
+const linkedCard = (i) => `<div class="card">${headlined(3, i)}<p>Teaser ${i}.</p>${i % 3 === 1 ? `<ul><li><article>${headlined(5, `${i}-related`)}</article></li></ul>` : ''}</div>`;
+
+test('quality floor: cards holding more than one linked headline are merged posts; posts read by Load more carry the count too', { skip: skipChromium || skipBuild }, () => {
+  const more = `<button type="button" onclick='document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify(linkedCard(10))}); this.remove();'>Load more</button>`;
+  const o = runInPage(doc('', `<main>${Array.from({ length: 9 }, (_, i) => linkedCard(i)).join('')}</main>${more}`), scenario(`${caps} out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines);`), { base: 'https://news.test/' });
+  assert.match(o.caption, /Warning: this reading may be unreliable \(.*merged.*\)/);
+  assert.equal(o.headlines.length, 10, 'the button was pressed and its card read');
+  assert.deepEqual(o.headlines, [1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
+});
+
+// a labelled feed of 8 posts, each with a linked headline and the given body
+const feedOf = (body) => doc('', `<main role="feed">${Array.from({ length: 8 }, (_, i) => `<article aria-label="post ${i}"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3>${body(i)}</article>`).join('')}</main>`);
+const feedPosts = `${caps} out.first = (r.querySelector('article') || {}).textContent; out.check = globalThis.__barefeedLayer.state.check; out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines); out.texts = globalThis.__barefeedLayer.state.posts.map((p) => p.text);`;
+
+test('a line that only starts with a number and a unit is text; a line that is a time or reading time is dropped', { skip: skipChromium || skipBuild }, () => {
+  const kept = ['3 hrs a day of practice made the difference for me.', '2 h of sleep is not enough, whatever they say.', '5 m of rope is what you need for this.', '3 hrs ago I went to the harbour to look.', '10 min reading is all the plan asks of you.'];
+  const dropped = ['3h • Edited', '5 hrs ago', '2d · Public', '4 min read', '3 uur geleden', '6mo ago | updated'];
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p>${[...kept, ...dropped].map((t) => `<p>${t}</p>`).join('')}<p>Closing paragraph of the post.</p>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  assert.equal(o.cards, 8);
+  const lines = o.texts[0].split('\n');
+  assert.deepEqual(kept.filter((t) => !lines.includes(t)), [], 'text lines lost');
+  assert.deepEqual(dropped.filter((t) => lines.includes(t)), [], 'time lines kept');
+});
+
+test('a section heading inside a post, at the level of its linked title, is no second story', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p><h3>A section heading inside the body of the post</h3><p>More text of the section, a full sentence.</p>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  assert.deepEqual(o.headlines, Array(8).fill(1));
+  assert.equal(o.check.ok, true, o.check.problems.join('; '));
+});
+
+test('a list item of a post keeps its links: beside its own words, or alone in a list whose items are mostly worded; a list of nothing but links stays out', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p><ul><li><a href="https://x.test/a">Rust compiler</a></li><li>Docs: <a href="https://x.test/b">here</a></li><li>A plain bullet of text</li></ul><ul><li><a href="/tag/one">first-tag</a></li><li><a href="/tag/two">second-tag</a></li></ul><ul><li>Sunday at 6:37 PM</li><li><a href="/u/poster">SomePoster</a></li></ul>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  const lines = o.texts[0].split('\n');
+  for (const l of ['Rust compiler', 'Docs: here', 'A plain bullet of text']) assert.ok(lines.includes(l), `"${l}" in ${JSON.stringify(lines)}`);
+  assert.doesNotMatch(o.texts[0], /first-tag|second-tag|SomePoster/);
+});
+
+test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
+  const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
+  assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);
+  assert.equal(o.tag, 'Page · DOM');
+});
+
+// YouTube: related videos whose thumbnails the page has not loaded yet (<img> with no src until near the screen)
+const videoItems = Array.from({ length: 8 }, (_, i) => `<div class="v"><a href="/watch?v=vid${i}"><img class="th" alt="" style="width:320px;height:180px;display:block" ${i < 3 ? `src="https://img.test/${i}.jpg"` : ''}></a><h3><a href="/watch?v=vid${i}">Video title number ${i} for the list</a></h3><span>Channel ${i}</span></div>`).join('');
+
+test('lazy thumbnails: an <img> without an address is no picture (never the page itself), and a video card shows a placeholder with its link', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('', `<div id="contents">${videoItems}</div>`), scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = [...r.querySelectorAll('article a.vph')].map((a) => a.getAttribute('href')); out.cards = r.querySelectorAll('article').length;`), { base: 'https://video.test/watch?v=now' });
+  assert.equal(o.cards, 8);
+  assert.equal(o.srcs.length, 3, 'only the 3 loaded thumbnails are pictures');
+  assert.ok(o.srcs.every((u) => /^https:\/\/img\.test\/\d\.jpg$/.test(u)), o.srcs.join());
+  assert.equal(o.ph.length, 5, 'the 5 unloaded ones get a video placeholder');
+  assert.ok(o.ph.every((u) => /^https:\/\/video\.test\/watch\?v=vid\d$/.test(u)));
+});
+
+test('lazy thumbnails: the page is scrolled to each unloaded picture once so it can load them, then put back', { skip: skipChromium || skipBuild }, () => {
+  // the page sets the address when the picture is on screen (checked on a timer here: a headless run has no frames to observe)
+  const html = doc('', `<div style="height:300px"></div><div id="contents">${videoItems.replace(/<img class="th" alt=""/g, '<img class="th lazy" alt=""')}</div>
+    <script>setInterval(() => document.querySelectorAll('.lazy:not([src])').forEach((i, n) => { const r = i.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) i.src = 'https://img.test/lazy-' + Math.random() + '.jpg'; }), 10);</script>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].length; out.ph = r.querySelectorAll('article a.vph').length; out.scroll = window.scrollY;`, { runOpts: ', autoFill: false' }), { base: 'https://video.test/watch?v=now', stripScripts: false });
+  assert.equal(o.scroll, 0, 'scroll position restored');
+  assert.equal(o.srcs, 8, 'every thumbnail was loaded by the scroll-in and then read');
+  assert.equal(o.ph, 0);
+});
+
+// dev.to: the featured card (with the cover) sits next to the list, not in it
+test('lead item: a featured card beside the list, same kind as the items, is read too (its cover shows)', { skip: skipChromium || skipBuild }, () => {
+  const story = (i) => `<div class="story"><h2><a href="/p/${i}">Story title number ${i} in the list</a></h2><p>Summary ${i} of the story.</p><time datetime="2026-12-0${(i % 8) + 1}T10:00:00Z">Dec</time></div>`;
+  const html = doc('', `<main><div class="story featured"><img src="https://img.test/cover.jpg" style="width:640px;height:260px;display:block" alt=""><h2><a href="/p/featured">The featured story with the cover image</a></h2><p>Featured summary text.</p><time datetime="2026-12-08T10:00:00Z">Dec</time></div><div id="substories">${Array.from({ length: 8 }, (_, i) => story(i)).join('')}</div><div class="loading">loading</div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.first = r.querySelector('article').textContent; out.firstImg = !!r.querySelector('article img'); out.cards = r.querySelectorAll('article').length; out.cap = capText(r);`), { base: 'https://dev.test/' });
+  assert.match(o.first, /featured story/);
+  assert.equal(o.firstImg, true, 'the cover picture is on the card');
+  assert.equal(o.cards, 9);
+});
+
+// Reddit: one post page, text under the video
+test('single post page: the main text (below the video) and the video still are read, not the sidebar list', { skip: skipChromium || skipBuild }, () => {
+  const paras = Array.from({ length: 6 }, (_, i) => `<p>Paragraph ${i} of the post body that goes on for a while to make real text of it, below the media.</p>`).join('');
+  const html = doc('', `<main><div class="post"><h1>Post Title: I built a thing</h1><video poster="https://img.test/poster.jpg" style="width:400px;height:300px"></video><div class="body">${paras}</div></div><div id="side"><ul><li><a href="/r/popular/">Popular</a></li><li><a href="/r/all/">All things</a></li><li><a href="/r/x/">Best of Reddit</a></li><li><a href="/r/y/">Rules and more</a></li></ul></div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.text = r.querySelector('article').textContent; out.imgs = r.querySelectorAll('article img').length; out.caption = capText(r); out.tag = capTag(r); out.more = !r.querySelector('.more').hidden;`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
+  assert.equal(o.cards, 1);
+  assert.match(o.text, /I built a thing/);
+  assert.match(o.text, /Paragraph 5 of the post body/, 'text below the media is there');
+  assert.equal(o.imgs, 1, 'the video still');
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
+  assert.equal(o.more, false);
+});
+
+// ---- article pages: Readability finds the main text; a related-stories list, comments or a sidebar never wins ----
+const sentence = (i, w) => `Sentence ${i} of the ${w} text: the council met on Tuesday and discussed the plan for the harbour, the budget for next year and how residents will be told about it.`;
+const para = (i, w = 'story') => `<p>${sentence(i, w)} ${sentence(i + 100, w)}</p>`;
+const artFacts = `const r = layerOf(); const c = r.querySelector('article'); out.cards = r.querySelectorAll('article').length; out.text = c ? c.textContent : ''; out.caption = capText(r); out.tag = capTag(r); out.more = !r.querySelector('.more').hidden;
+  out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.heads = [...r.querySelectorAll('article h2,article h3')].map((h) => h.textContent); out.links = [...r.querySelectorAll('article a')].map((a) => a.getAttribute('href'));`;
+const pic = (n) => `<img src="https://img.test/pic-${n}-aaaaaaaa.jpg" width="640" height="360" style="width:640px;height:360px;display:block" alt="">`;
+const BASE = 'https://news.test/world/2026/story-one';
+const asArticle = (o) => {
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
+  assert.equal(o.more, false, 'no Load more');
+  assert.match(o.text, /Headline of the story/);
+  assert.match(o.text, /Sentence 7 of the story text/, 'the last paragraph is there');
+  assert.match(o.text, /Sentence 0 of the story text/, 'the first paragraph is there');
+  assert.ok(o.heads.includes('A section heading'), `the heading is a heading: ${o.heads}`);
+  assert.deepEqual(o.imgs, ['https://img.test/pic-1-aaaaaaaa.jpg'], 'the picture, once');
+  assert.ok(o.links.includes(BASE), 'a link to the original');
+  assert.doesNotMatch(o.text, /Teaser headline|Comment by|Most read item|Newsletter/, 'nothing from the related list, comments or sidebar');
+  assert.equal(o.closed && o.pageSame, true);
+};
+const storyBody = `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p>${pic(1)}${[0, 1, 2, 3].map((i) => para(i)).join('')}<h2>A section heading</h2>${[4, 5, 6, 7].map((i) => para(i)).join('')}`;
+
+// a body cut into chunks by empty ad slots, each chunk under its own single-child wrappers inside one <article> (BBC): Readability keeps
+// only the first (largest) chunk, the rest score under its sibling threshold
+const chunked = (chunks = 3) => {
+  const chunk = (k) => `<div><div><div>${Array.from({ length: k ? 3 : 8 }, (_, i) => para(k * 20 + i, 'chunk')).join('')}</div></div></div>`;
+  return `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p><article><div>${Array.from({ length: chunks }, (_, k) => chunk(k)).join('<div class="ad"></div>')}</div></article>`;
+};
+test('article cut into chunks by ad slots under deep wrappers: one Article card with every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked()}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.tag, 'Article');
+  const at = [2, 22, 42].map((i) => o.text.indexOf(`Sentence ${i} of the chunk text`));
+  assert.ok(at.every((n) => n >= 0) && at[0] < at[1] && at[1] < at[2], `all three chunks in order: ${at}`);
+});
+const chunksOnly = (chunks = 3) => chunked(chunks).replace(/<\/?article>/g, '');
+const inOrder = (o) => {
+  const at = [2, 22, 42].map((i) => o.text.indexOf(`Sentence ${i} of the chunk text`));
+  assert.ok(at.every((n) => n >= 0) && at[0] < at[1] && at[1] < at[2], `all three chunks in order: ${at}`);
+};
+test('chunks in <main> or a plain <div> with no <article>: every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  for (const wrap of ['<main>%</main>', '<div class="content">%</div>']) {
+    const o = runInPage(doc('<meta property="og:type" content="article">', wrap.replace('%', chunksOnly())), scenario(artFacts), { base: BASE });
+    assert.equal(o.cards, 1, 'one card');
+    inOrder(o);
+  }
+});
+test('one <article> and a promo <article>: every chunk, in order', { skip: skipChromium || skipBuild }, () => {
+  const promo = '<article class="promo"><h3><a href="/x">Promo</a></h3><p>Short.</p></article>';
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked()}${promo}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1, 'one card');
+  inOrder(o);
+});
+test('comments inside the article never reach the card, however many', { skip: skipChromium || skipBuild }, () => {
+  const comments = Array.from({ length: 40 }, (_, i) => `<p>Comment by user${i}: I think the harbour plan is a good idea, and the budget for next year seems reasonable to me overall.</p>`).join('');
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main><article>${storyBody}<section class="comments">${comments}</section></article></main>`), scenario(artFacts), { base: BASE });
+  assert.doesNotMatch(o.text, /Comment by/);
+  assert.match(o.text, /Sentence 7 of the story text/);
+});
+test('article in one chunk: read as Readability finds it, not gathered', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked(1)}</main>`), scenario(artFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.match(o.text, /Sentence 7 of the chunk text/);
+  assert.match(o.text, /Headline of the story/);
+});
+
+test('a wrapper inside the article whose class names comments but holds the text is not a comment region; its comment section still is', { skip: skipChromium || skipBuild }, () => {
+  const comments = `<section class="comments">${Array.from({ length: 10 }, (_, i) => `<p>Comment by user${i}: I think the harbour plan is a good idea, and the budget seems reasonable to me.</p>`).join('')}</section>`;
+  for (const og of ['<meta property="og:type" content="article">', '']) {
+    const html = doc(og, `<main>${chunked().replace('<article><div>', '<article><div class="story-body has-comments">').replace('</article>', `${comments}</article>`)}</main>`);
+    const o = runInPage(html, scenario(artFacts), { base: BASE });
+    inOrder(o);
+    assert.doesNotMatch(o.text, /Comment by/);
+  }
+});
+
+test('article code block: its line breaks, <br> and first-line indentation are drawn; a long line scrolls inside the block on a narrow screen', { skip: skipChromium || skipBuild }, () => {
+  const long = `const address = '${'x'.repeat(200)}';`;
+  const code = `    indented first line\nsecond line<br>third line<br><br>after a blank line\n  indented again\n${long}`;
+  const html = doc('<meta property="og:type" content="article"><meta name="viewport" content="width=device-width">', `<main><article>${storyBody}<pre><code>${code}</code></pre>${para(8)}</article></main>`);
+  const o = runInPage(html, scenario(`${artFacts} const pre = c.querySelector('pre'), layer = layerOf().querySelector('.layer'); const st = getComputedStyle(pre);
+    out.pre = pre.textContent; out.space = st.whiteSpace; out.drawn = pre.innerText.split('\\n').length; out.preScrolls = pre.scrollWidth > pre.clientWidth;
+    out.wider = layer.scrollWidth - layer.clientWidth; out.cardWider = c.getBoundingClientRect().right - layer.clientWidth; out.width = layer.clientWidth;`), { base: BASE, width: 500 });
+  asArticle({ ...o, more: false });
+  assert.equal(o.pre, `    indented first line\nsecond line\nthird line\n\nafter a blank line\n  indented again\n${long}`);
+  assert.equal(o.space, 'pre');
+  assert.equal(o.drawn, 7);
+  assert.ok(o.width <= 500, `narrow screen: ${o.width}`);
+  assert.ok(o.preScrolls, 'the long line scrolls inside the block');
+  assert.ok(o.wider <= 0 && o.cardWider <= 0, `nothing else scrolls sideways: ${o.wider} ${o.cardWider}`);
+});
+
+// a hidden button must not draw: the layer's own `.more{display:block}` once beat the UA [hidden] rule, so "Load 50 more" showed under an article
+const moreDraws = `const m = layerOf().querySelector('.more'); out.hidden = m.hidden; out.display = getComputedStyle(m).display; out.drawn = m.getBoundingClientRect().height > 0;`;
+test('Load more button: not drawn under an article card (hidden), drawn under a feed', { skip: skipChromium || skipBuild }, () => {
+  const art = runInPage(doc('<meta property="og:type" content="article">', `<main>${chunked(1)}</main>`), scenario(`${moreDraws} out.cards = layerOf().querySelectorAll('article').length;`), { base: BASE });
+  assert.equal(art.cards, 1);
+  assert.equal(art.hidden, true);
+  assert.equal(art.display, 'none', 'hidden attribute wins over the .more rule');
+  assert.equal(art.drawn, false);
+  const cards = Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('');
+  const feed = runInPage(doc('', `<main>${cards}</main>`), scenario(`${moreDraws} out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://news.test/' });
+  assert.ok(feed.cards > 1, `feed cards ${feed.cards}`);
+  assert.equal(feed.hidden, false);
+  assert.equal(feed.display, 'block');
+  assert.equal(feed.drawn, true);
+});
+
+test('article page with a related-stories list of <article> teasers: the article, not the teasers', { skip: skipChromium || skipBuild }, () => {
+  const teasers = Array.from({ length: 5 }, (_, i) => `<article class="teaser"><h3><a href="/world/2026/t${i}">Teaser headline number ${i} about another story</a></h3><p>Teaser summary ${i} in a sentence or two.</p><time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></article>`).join('');
+  const html = doc('<meta property="og:type" content="article">', `<header><nav><a href="/">Home</a> <a href="/world">World</a></nav></header><main><div class="story">${storyBody}</div><section class="related"><h2>Related stories</h2>${teasers}</section></main>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('article page with comments below it (no og:type): the article, not the comments', { skip: skipChromium || skipBuild }, () => {
+  const comments = Array.from({ length: 14 }, (_, i) => `<li class="comment"><a href="/u/${i}">user${i}</a> <time datetime="2026-12-0${(i % 8) + 1}T10:00:00Z">${i}h ago</time><p>Comment by user ${i}: I think the plan for the harbour is a good idea, and I would like to hear more about the budget.</p></li>`).join('');
+  const html = doc('', `<main><article><div class="story">${storyBody}</div></article><section id="comments"><h2>Comments</h2><ul>${comments}</ul></section></main>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('article page with a long "most read" sidebar and a newsletter box: the article, not the sidebar', { skip: skipChromium || skipBuild }, () => {
+  const side = Array.from({ length: 16 }, (_, i) => `<li><a href="/world/2026/m${i}">Most read item number ${i} with a headline of some length</a></li>`).join('');
+  const html = doc('<meta property="og:type" content="article">', `<div class="page"><div class="story">${storyBody}</div><aside><h2>Most read</h2><ol>${side}</ol><div class="newsletter"><h3>Newsletter</h3><p>Get our newsletter every morning, free, in your inbox.</p></div></aside></div>`);
+  asArticle(runInPage(html, scenario(artFacts), { base: BASE }));
+});
+
+test('a page with no <h1> (a job posting: title in an <h2>, place and team line, Apply button) is read as an article with its meta line and button', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('', `<div class="posting"><div class="head"><div class="headline"><h2>Field Guide</h2><div class="cats"><div>Oslo</div><div>Expeditions /</div><div>Full time</div></div></div><div class="btn-wrap"><a class="postings-btn" href="https://jobs.test/acme/1/apply">Apply for this job</a></div></div><div class="body"><div><strong>WHO WE ARE</strong></div>${Array.from({ length: 6 }, (_, i) => `<div>${sentence(i, 'job')} ${sentence(i + 50, 'job')}</div>`).join('')}<div><strong>WHAT YOU WILL DO</strong></div>${Array.from({ length: 4 }, (_, i) => `<div>${sentence(i + 9, 'job')}</div>`).join('')}</div></div>`).replace('<title>t</title>', '<title>Acme - Field Guide</title>');
+  const o = runInPage(html, scenario(`${artFacts} out.actions = [...layerOf().querySelectorAll('article .links a')].map((a) => a.textContent + ' ' + a.getAttribute('href'));`), { base: 'https://jobs.test/acme/1' });
+  assert.equal(o.cards, 1);
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.equal(o.tag, 'Article');
+  assert.match(o.text, /Field Guide/);
+  assert.match(o.text, /Oslo · Expeditions · Full time/, 'the place and team line');
+  assert.match(o.text, /WHAT YOU WILL DO/);
+  assert.match(o.text, /Sentence 12 of the job text/);
+  assert.deepEqual(o.actions, ['Apply for this job https://jobs.test/acme/1/apply', 'Original https://jobs.test/acme/1']);
+});
+
+test('article header: author, date and reading time are separate dir=auto parts, so Arabic and Latin do not scramble', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('<p class="by">By Jane Reporter</p>', '<p class="byline">أحمد السباعي</p><time datetime="2026-03-05T10:00:00Z">5 March</time>')}</div></main>`);
+  const o = runInPage(html, scenario(`${richFacts} out.parts = q('.by bdi').map((e) => [e.textContent, getComputedStyle(e).unicodeBidi]); out.byDir = c.querySelector('.by').dir;`), { base: BASE });
+  assert.equal(o.parts.length, 3, JSON.stringify(o.parts));
+  assert.equal(o.parts[0][0], 'أحمد السباعي');
+  assert.match(o.parts[1][0], /^2026-03-05/);
+  assert.match(o.parts[2][0], /min read$/);
+  assert.ok(o.parts.every((x) => /isolate/.test(x[1])), 'each part is its own isolate');
+  assert.equal(o.byDir, 'ltr', 'an English title: the line reads left to right');
+  assert.equal(o.by, 'أحمد السباعي · ' + o.parts[1][0] + ' · ' + o.parts[2][0]);
+});
+
+test('article header: an Arabic article has its byline line right to left', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('Headline of the story', 'عنوان الخبر الرئيسي اليوم')}</div></main>`);
+  const o = runInPage(html, scenario(`${richFacts} out.byDir = c.querySelector('.by').dir;`), { base: BASE });
+  assert.equal(o.byDir, 'rtl');
+});
+
+test('article header: a date in the meta line that names the byline day is dropped; another day and non-date parts stay', { skip: skipChromium || skipBuild }, () => {
+  const mk = (meta) => doc('<meta property="og:type" content="article">', `<main><header><h1>Headline of the story</h1><div class="m">${meta}</div><time datetime="2026-03-05T10:00:00Z">Mar 5, 2026</time></header><div class="story">${[0, 1, 2, 3, 4, 5, 6].map((i) => para(i)).join('')}</div></main>`);
+  const run = (meta) => runInPage(mk(meta), scenario(`${artFacts} out.meta = [...layerOf().querySelectorAll('article .cap')].map((e) => e.textContent);`), { base: BASE });
+  const same = run('<span>The economics of jobs</span><span>Mar 5, 2026</span>');
+  assert.ok(same.meta.some((m) => m === 'The economics of jobs'), JSON.stringify(same.meta));
+  assert.ok(!same.meta.some((m) => /Mar 5, 2026/.test(m)), 'same day dropped: ' + JSON.stringify(same.meta));
+  const other = run('<span>The economics of jobs</span><span>Mar 6, 2026</span>');
+  assert.ok(other.meta.some((m) => m === 'The economics of jobs · Mar 6, 2026'), 'other day kept: ' + JSON.stringify(other.meta));
+  const only = run('<span>Mar 5, 2026</span>');
+  assert.ok(!only.meta.some((m) => /2026/.test(m)), 'a meta line that is only the date goes: ' + JSON.stringify(only.meta));
+});
+
+test('a feed of long posts is still a feed, never one article', { skip: skipChromium || skipBuild }, () => {
+  const post = (i) => `<article class="post"><h2><a href="/p/${i}">Post title number ${i} of the feed</a></h2><div class="who"><a href="/u/${i}">author${i}</a> <time datetime="2026-12-0${i + 1}T10:00:00Z">${i}h ago</time></div>${para(i, 'post')}${para(i + 20, 'post')}</article>`;
+  const html = doc('', `<main><h1>Latest posts</h1><div id="feed">${Array.from({ length: 6 }, (_, i) => post(i)).join('')}</div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.caption = capText(r); out.tag = capTag(r);`), { base: 'https://blog.test/' });
+  assert.ok(o.cards >= 5, `cards ${o.cards}`);
+  assert.doesNotMatch(o.caption, /Article \(Readability\)/);
+});
+
+// An encyclopedia article: no og:type, no <article>, a long text full of links, and a long reference list the list reader takes for posts.
+test('a long article that says nothing about itself, with a long reference list under it: the article, not the references', { skip: skipChromium || skipBuild }, () => {
+  const refs = Array.from({ length: 10 }, (_, i) => `<li id="cite_note-${i}"><a href="#cite_ref-${i}">^</a> <cite>"Source title number ${i} of the references". <a href="https://refs.test/s/${i}">Publisher ${i}</a>. 12 May 2020. Retrieved 3 June 2021.</cite></li>`).join('');
+  const linked = (i) => `${sentence(i, 'story').replace(/harbour/, '<a href="/wiki/Harbour">harbour</a>')} ${[1, 2, 3, 4, 5].map((k) => sentence(i + 100 * k, 'story')).join(' ')}`;
+  const wrap = [(t) => `<div>${t}</div>`, (t) => `<section><p>${t}</p></section>`, (t) => `<p>${t}</p><hr>`, (t) => `<blockquote>${t}</blockquote>`];   // paragraphs that do not repeat one shape, so the list reader finds only the references
+  const text = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => wrap[i % 4](linked(i))).join('<h3>A part</h3>');
+  const html = doc('', `<div id="content"><h1>Headline of the story</h1><div id="body">${pic(1)}${text}<h2>References</h2><ol class="references">${refs}</ol></div></div>`);
+  const o = runInPage(html, scenario(artFacts), { base: 'https://wiki.test/wiki/Story' });
+  assert.equal(o.cards, 1, 'one card');
+  assert.equal(o.caption, 'Article (Readability)');
+  assert.match(o.text, /Headline of the story/);
+  assert.match(o.text, /Sentence 7 of the story text/);
+  assert.deepEqual(o.imgs, ['https://img.test/pic-1-aaaaaaaa.jpg']);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('a short page of 12 short items that says nothing about itself stays a list', { skip: skipChromium || skipBuild }, () => {
+  const items = Array.from({ length: 12 }, (_, i) => `<li><a href="/n/${i}">Item headline ${i} that is long enough to count as a block</a> <span>by author${i}, 3 hours ago</span></li>`).join('');
+  const html = doc('', `<div id="content"><h1>Newest items</h1><ol>${items}</ol></div>`);
+  const o = runInPage(html, scenario(artFacts), { base: 'https://list.test/new' });
+  assert.notEqual(o.caption, 'Article (Readability)');
+});
+
+test('article HTML is never inserted raw: script, event handlers, iframes, javascript: links and styles from the page do not reach the layer', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story"><h1>Headline of the story</h1>${para(0)}<p>Text with <a href="javascript:1" onclick="1">a bad link</a> and <script>1</script><img src="https://img.test/x-aaaaaaaa.jpg" width="640" height="360" onerror="1" style="width:640px;height:360px"> an image.</p><iframe src="https://evil.test/"></iframe>${[1, 2, 3, 4, 5, 6].map((i) => para(i)).join('')}</div></main>`);
+  const o = runInPage(html, scenario(`${artFacts} const all = [...layerOf().querySelectorAll('*')]; out.on = all.flatMap((e) => [...e.attributes].map((a) => a.name)).filter((n) => /^on|^style$/i.test(n)); out.frames = layerOf().querySelectorAll('iframe,script,object,embed').length; out.bad = [...layerOf().querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => !/^https?:/.test(h));`), { base: BASE, stripScripts: false });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.on, []);
+  assert.equal(o.frames, 0);
+  assert.deepEqual(o.bad, []);
+});
+
+// The same picture comes twice on one post page: a blurred background copy and the picture itself, one path, different signature
+test('single post page: one picture shown as a blurred copy and again (same path, other query) is one picture; a different picture stays', { skip: skipChromium || skipBuild }, () => {
+  const paras = Array.from({ length: 6 }, (_, i) => `<p>Paragraph ${i} of the post body that goes on for a while to make real text of it, below the media.</p>`).join('');
+  const u = (id, q) => `https://preview.test/p/some-slug-v0-${id}.jpeg?${q}`;
+  const html = doc('', `<main><div class="post"><h1>Post Title: I built a thing</h1>
+    <img src="${u('abcdefgh12345', 'width=640&s=aaa')}" style="width:400px;height:300px;filter:blur(6px)" alt="">
+    <img src="${u('abcdefgh12345', 'width=640&s=bbb')}" style="width:400px;height:300px" alt="">
+    <img src="${u('zzzzzzzz98765', 'width=640&s=ccc')}" style="width:400px;height:300px" alt="">
+    <div class="body">${paras}</div></div></main>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src'));`), { base: 'https://www.reddit.test/r/x/comments/1/thing/' });
+  assert.equal(o.srcs.length, 2, o.srcs.join('\n'));
+  assert.ok(o.srcs.some((x) => /abcdefgh12345/.test(x)) && o.srcs.some((x) => /zzzzzzzz98765/.test(x)));
+});
+
+// An endless list in its own scroll box that unloads old items (LinkedIn, BBC style)
+const endless = (limit) => doc('<style>#box{height:400px;overflow:auto}.item{box-sizing:border-box;height:80px}</style>', `<div id="box"><div id="top"></div><div id="list"></div></div>
+<script>
+const H = 80, WIN = 30; let loaded = 20; const box = document.getElementById('box'), spacer = document.getElementById('top'), list = document.getElementById('list');
+function render() { const first = Math.max(0, loaded - WIN); spacer.style.height = first * H + 'px'; list.replaceChildren(); for (let i = first; i < loaded; i++) { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = '<h3><a href="/p/' + i + '">Post number ' + i + ' with a long enough title</a></h3><p>Body text of post ' + i + ', some more words.</p>'; list.appendChild(d); } }
+render();
+box.addEventListener('scroll', () => { if (box.scrollTop + box.clientHeight >= box.scrollHeight - 120 && loaded < ${limit}) setTimeout(() => { loaded = Math.min(${limit}, loaded + 10); render(); }, 10); });
+</script>`);
+
+// A headless page gets scroll events only when it gets a frame, which a virtual-time run gives at its own pace; these pages watch
+// the scroll position on a short timer instead, so what is tested is the reader's loop and not the browser's event timing.
+const press = `const L = globalThis.__barefeedLayer; const press = async () => { layerOf().querySelector('.more').click(); await new Promise((r) => setTimeout(r, 30)); while (L.state.loading) await new Promise((r) => setTimeout(r, 30)); return L.state.posts.length; };`;
+const polled = (limit) => endless(limit).replace(/box\.addEventListener\('scroll', \(\) => \{(.*)\}\);/, (m, body) => `setInterval(() => {${body}}, 5);`);
+test('load more: an inner scroll box that unloads old items is walked step by step until 50 posts are read', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(polled(300), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.links = new Set(S().posts.map((p) => p.link)).size; out.inPage = document.querySelectorAll('.item').length; out.firstGone = !document.querySelector('a[href="/p/0"]'); out.note = (r.querySelector('.note') || {}).textContent; out.btn = r.querySelector('.more').textContent; out.winScroll = window.scrollY;
+  out.more = await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.after = S().posts.length; out.afterNote = r.querySelector('.note').textContent;`.replace(/S\(\)/g, 'globalThis.__barefeedLayer.state')), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.cards >= 50, `cards ${o.cards}`);
+  assert.equal(o.links, o.cards, 'no post twice');
+  assert.ok(o.inPage <= 30 && o.firstGone, 'the page really unloaded its old items');
+  assert.match(o.note, /reached 50 more|Load more/);
+  assert.equal(o.btn, 'Load 50 more');
+  assert.ok(o.after >= o.cards + 50, `after ${o.after}`);
+});
+
+test('load more: a list that ends stops after three rounds with nothing new and says so', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(polled(35), scenario(`const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.note = r.querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.equal(o.cards, 35);
+  assert.match(o.note, /nothing new in 3 tries/);
+});
+
+// ---- round 2: "Load 50 more" pressed again and again ----
+const polledFeed = (limit) => polled(limit).replace('<div id="list"></div>', '<div id="list" role="feed"></div>').replace("d.className = 'item';", "d.className = 'item'; d.setAttribute('role', 'article'); d.setAttribute('aria-label', 'Post ' + i);");
+
+for (const [name, html] of [['inner scroller (repeated blocks)', polled(5000)], ['inner scroller (labelled feed)', polledFeed(5000)]]) {
+  test(`load more pressed again: ${name} grows by 50 on every press`, { skip: skipChromium || skipBuild }, () => {
+    const o = runInPage(html, scenario(`${press} out.n0 = L.state.posts.length; out.route = layerOf().querySelector('.strip').textContent.match(/route \\d/)[0]; out.n1 = await press(); out.n2 = await press(); out.note = layerOf().querySelector('.note').textContent; out.cards = layerOf().querySelectorAll('article').length; out.btn = layerOf().querySelector('.more').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+    assert.ok(o.n0 >= 50, `auto ${o.n0} (${o.route})`);
+    assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} (${o.route}) ${o.note}`);
+    assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+    assert.equal(o.cards, o.n2);
+    assert.equal(o.btn, 'Load 50 more');
+  });
+}
+
+// A list in the window, items the page adds when the window is near its end; a button; HN-style "More" pages.
+const story = (i) => `<div class="story"><h2><a href="/p/${i}">Story title number ${i} in the list</a></h2><p>Summary ${i} of the story, a sentence long.</p></div>`;
+const stories = (a, b) => Array.from({ length: b - a }, (_, k) => story(a + k)).join('');
+const windowList = doc('<style>li{margin-bottom:40px}</style>', `<ul>${Array.from({ length: 25 }, (_, i) => `<li><a href="/p/${i}">Story title number ${i} in the list</a> <span>by someone ${i}</span></li>`).join('')}</ul><script>
+let n = 25; setInterval(() => { if (scrollY > 0 && innerHeight + scrollY >= document.body.scrollHeight - 200) { document.querySelector("ul").insertAdjacentHTML("beforeend", Array.from({ length: 1 }, (_, k) => '<li><a href="/p/' + (n + k) + '">Story title number ' + (n + k) + ' in the list</a> <span>by someone ' + (n + k) + '</span></li>').join('')); n += 1; } }, 5);
+</script>`);
+const buttonList = (label, attrs = '') => doc('<style>.story{height:100px;box-sizing:border-box}</style>', `<main id="m">${stories(0, 25)}</main><button id="b" ${attrs}>${label}</button><script>
+let n = 25; document.getElementById('b').addEventListener('click', () => { document.getElementById('m').insertAdjacentHTML('beforeend', Array.from({ length: 25 }, (_, k) => '<div class="story"><h2><a href="/p/' + (n + k) + '">Story title number ' + (n + k) + ' in the list</a></h2><p>Summary ' + (n + k) + ' of the story, a sentence long.</p></div>').join('')); n += 25; });
+</script>`);
+const pagesOf = (href) => `(() => { const pg = (p) => '<!doctype html><html><body><table><tbody>' + Array.from({ length: 25 }, (_, k) => { const i = p * 25 + k; return '<tr class="story"><td><a href="p/' + i + '">Story title number ' + i + ' in the list</a><span>Summary ' + i + ' of the story, a sentence long.</span></td></tr>'; }).join('') + '<tr><td><a class="more" rel="next" href="${href}' + (p + 1) + '">More</a></td></tr></tbody></table></body></html>';
+  globalThis.__fetched = []; globalThis.fetch = async (u) => { globalThis.__fetched.push(String(u)); const p = Number(String(u).split('=').pop()); return { ok: true, text: async () => pg(p) }; }; })();`;
+const nextPage = doc('', `<table><tbody>${Array.from({ length: 25 }, (_, i) => `<tr class="story"><td><a href="p/${i}">Story title number ${i} in the list</a><span>Summary ${i} of the story, a sentence long.</span></td></tr>`).join('')}<tr><td><a class="more" rel="next" href="/news?p=1">More</a></td></tr></tbody></table>`);
+
+test('load more pressed again: a list in the window, filled when the window nears its end, grows on every press and the layer is never the list read', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(windowList, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.n2 = await press(); out.learned = L.state.shapeSession && L.state.shapeSession.learned && L.state.shapeSession.learned.ids; out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1}`);
+  assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2}`);
+  assert.doesNotMatch(o.learned, /#/, `the reader learned the layer's own shadow root as the list: ${o.learned}`);
+  assert.equal(o.cards, o.n2);
+});
+
+test('more control: a "Show more" button after the list is pressed when scrolling brings nothing', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(buttonList('Show more'), scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.note = layerOf().querySelector('.note').textContent;`), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `press ${o.n0} -> ${o.n1}`);
+  assert.match(o.note, /used the page's "more" control/);
+});
+
+test('more control: a menu or a form submit that says "More" is not pressed', { skip: skipChromium || skipBuild }, () => {
+  for (const attrs of ['aria-haspopup="menu"', 'aria-expanded="false"']) {
+    const o = runInPage(buttonList('More', attrs), scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length;`), { base: 'https://feed.test/', stripScripts: false });
+    assert.equal(o.n0, 25, attrs);
+  }
+});
+
+test('more control: HN-style "More" link to the next page of the same site is fetched into the list, page after page; a link off the site is not', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.fetched = globalThis.__fetched; out.injected = L.state.injected.length; out.links = [...layerOf().querySelectorAll('article a')].map((a) => a.href).filter((h) => !h.startsWith('https://news.test/')).length;`, { pre: pagesOf('/news?p=') }), { base: 'https://news.test/news', stripScripts: false });
+  assert.ok(o.n0 >= 50, `auto ${o.n0}`);
+  assert.ok(o.n1 >= o.n0 + 50, `press ${o.n0} -> ${o.n1}`);
+  assert.deepEqual(o.fetched.slice(0, 2), ['https://news.test/news?p=1', 'https://news.test/news?p=2'], 'one page after the other, each once');
+  assert.equal(new Set(o.fetched).size, o.fetched.length);
+  assert.equal(o.links, 0);
+  assert.ok(o.injected > 0);
+  assert.equal(o.pageSame, true, 'closing the layer takes the fetched rows out of the page again');
+  const off = runInPage(nextPage.replace('/news?p=1', 'https://elsewhere.test/news?p=1'), scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length; out.fetched = globalThis.__fetched;`, { pre: pagesOf('/news?p=') }), { base: 'https://news.test/news', stripScripts: false });
+  assert.equal(off.n0, 25);
+  assert.deepEqual(off.fetched, []);
+});
+
+test('more control: items fetched from the next page keep no event attributes and no javascript: addresses, so nothing of the fetched page runs in the host page', { skip: skipChromium || skipBuild }, () => {
+  const hostile = `<tr class="story"><td><img src="data:image/x,bad" onerror="window.__onerror=(window.__onerror||0)+1"><a href="javascript:window.__js=1">Hostile story title in the list</a><span onclick="window.__c=1">Summary of it, a sentence long.</span><iframe srcdoc="<script>parent.__srcdoc=1<\\/script>"></iframe><svg><a xlink:href="javascript:window.__x=1"><text>x</text></a></svg><meta http-equiv="refresh" content="3600;url=https://elsewhere.test/"><object data="/plugin.swf"></object><form><button formaction="javascript:window.__f=1">b</button></form></td></tr>`;
+  const pre = pagesOf('/news?p=').replace("<table><tbody>' +", `<table><tbody>${hostile}' +`);
+  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); await new Promise((r) => setTimeout(r, 300));
+    out.injected = L.state.injected.length; out.fired = window.__onerror || 0; out.handlers = document.querySelectorAll('[onerror],[onclick]').length;
+    out.srcdoc = window.__srcdoc || 0; out.live = [...document.querySelectorAll('iframe,object,meta[http-equiv],a,[formaction]')].filter((e) => e.matches('iframe,object,meta') || [...e.attributes].some((a) => /^javascript:/i.test(a.value))).length;
+    out.jsHrefs = [...document.querySelectorAll('a')].filter((a) => /^javascript:/i.test(a.getAttribute('href') || '')).length; out.kept = document.querySelectorAll('a[href^="https://news.test/news/p/"],a[href^="https://news.test/p/"]').length;`, { pre }), { base: 'https://news.test/news', stripScripts: false });
+  assert.ok(o.injected > 0, 'rows were fetched into the page');
+  assert.equal(o.fired, 0, 'an onerror of the fetched page ran in the host page');
+  assert.equal(o.handlers, 0, 'event attributes were kept');
+  assert.equal(o.jsHrefs, 0, 'a javascript: address was kept');
+  assert.equal(o.srcdoc, 0, 'a script in an iframe srcdoc ran in the host page');
+  assert.equal(o.live, 0, 'an iframe, object, meta refresh or javascript: svg / form address was kept');
+  assert.ok(o.kept > 0, 'ordinary links are still there');
+});
+
+// ---- round 2: video stills and slow lazy pictures ----
+test('lazy thumbnails: a page that needs a moment on screen before it sets the address gets that moment', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('', `<div style="height:300px"></div><div id="contents">${videoItems.replace(/height:180px/g, 'height:900px').replace(/<img class="th" alt=""/g, '<img class="th lazy" alt=""')}</div>
+    <script>setInterval(() => document.querySelectorAll('.lazy:not([src])').forEach((i) => { const r = i.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) { i._t = (i._t || 0) + 10; if (i._t >= 90) i.src = 'https://img.test/slow-' + Math.random() + '.jpg'; } }), 10);</script>`);
+  const o = runInPage(html, scenario(`const r = layerOf(); out.srcs = r.querySelectorAll('article img').length; out.scroll = window.scrollY;`, { runOpts: ', autoFill: false' }), { base: 'https://video.test/watch?v=now', stripScripts: false });
+  assert.equal(o.scroll, 0);
+  assert.equal(o.srcs, 8, 'each picture was kept on screen long enough to load');
+});
+
+const ytLinks = Array.from({ length: 5 }, (_, i) => `https://www.youtube.com/watch?v=dQw4w9WgXc${i}`);
+const linkList = (hrefs) => doc('', `<ul>${hrefs.map((h, i) => `<li><a href="${h}">Story title number ${i} in the list</a> <span>by someone ${i}</span> <a href="/s/${i}">${i} comments</a></li>`).join('')}</ul>`);
+test('video stills: a card whose link is a YouTube video gets its published still; a host with no public still keeps no invented one', { skip: skipChromium || skipBuild }, () => {
+  const hrefs = [...ytLinks, 'https://youtu.be/abcdefghij1', 'https://vimeo.com/123456789', 'https://example.org/a-story'];
+  const o = runInPage(linkList(hrefs), scenario(`const r = layerOf(); out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = r.querySelectorAll('a.vph').length; out.cards = r.querySelectorAll('article').length;`, { runOpts: ', autoFill: false' }), { base: 'https://lobste.rs/' });
+  assert.equal(o.cards, 8);
+  assert.deepEqual(o.imgs, [...ytLinks.map((h) => `https://i.ytimg.com/vi/${h.split('=')[1]}/hqdefault.jpg`), 'https://i.ytimg.com/vi/abcdefghij1/hqdefault.jpg']);
+  assert.equal(o.ph, 0);
+});
+
+test('video stills: on a video page, cards that link back to that same video (its comments) get no still; other videos do', { skip: skipChromium || skipBuild }, () => {
+  const hrefs = ['https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx1', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx2', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx3', 'https://www.youtube.com/watch?v=dQw4w9WgXc0&lc=Ugx4', 'https://www.youtube.com/watch?v=otherVideo1'];
+  const o = runInPage(linkList(hrefs), scenario(`const r = layerOf(); out.imgs = [...r.querySelectorAll('article img')].map((i) => i.getAttribute('src')); out.ph = r.querySelectorAll('a.vph').length; out.cards = r.querySelectorAll('article').length;`, { runOpts: ', autoFill: false' }), { base: 'https://www.youtube.com/watch?v=dQw4w9WgXc0' });
+  assert.equal(o.ph, 0, 'no video box on a comment either');
+  assert.equal(o.cards, 5);
+  assert.deepEqual(o.imgs, ['https://i.ytimg.com/vi/otherVideo1/hqdefault.jpg']);
+});
+
+test('more control: a next page that cannot be fetched is said, and the loop ends normally with what it has', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`out.n0 = globalThis.__barefeedLayer.state.posts.length; out.note = layerOf().querySelector('.note').textContent;`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked by the page policy'); };" }), { base: 'https://news.test/news', stripScripts: false });
+  assert.equal(o.n0, 25);
+  assert.match(o.note, /nothing new in 3 tries.*the next page could not be fetched \(blocked by the page policy\)/);
+  assert.doesNotMatch(o.note, /failed:/);
+});
+
+// ---- a sectioned news page: several sections, each a grid of story cards (one slot of each grid holds three stories) ----
+const storyCard = (id) => `<div class="card"><a href="/story/${id}"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="300" height="160"><h3>Story headline number ${id} about something that matters</h3></a><p>Summary of story ${id} in one sentence.</p></div>`;
+const sectioned = (head) => doc(head, `<main>${[0, 1, 2].map((s) => `<section><h2>Section ${s}</h2><div class="grid">${storyCard(`${s}-0`)}${storyCard(`${s}-1`)}<div class="slot">${[2, 3, 4].map((k) => storyCard(`${s}-${k}`)).join('')}</div>${storyCard(`${s}-5`)}${storyCard(`${s}-6`)}</div></section>`).join('')}</main>`);
+
+test('sectioned page: every story of every section is its own card, no merged warning', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(sectioned(''), scenario(`${describe}
+  out.links = [...layerOf().querySelectorAll('article a[href]')].map((a) => a.getAttribute('href')).filter((h) => /story/.test(h)); out.texts = [...layerOf().querySelectorAll('article')].map((c) => c.textContent);`), { base: 'https://news.test/' });
+  assert.equal(o.cards, 21, 'three sections of seven stories');
+  assert.doesNotMatch(o.caption, /Warning|many sections/);
+  assert.equal(new Set(o.links).size, 21);
+  assert.ok(o.texts.every((t) => (t.match(/Story headline/g) || []).length === 1), 'one headline per card');
+});
+
+test('prose with several inline links is not cut into pieces', { skip: skipChromium || skipBuild }, () => {
+  const para = (i) => `<p>Paragraph ${i} of an essay that goes on for a good while about one subject, with <a href="/a/${i}">a long link text number one ${i}</a> and <a href="/b/${i}">a long link text number two ${i}</a> inside the sentence.</p>`;
+  const o = runInPage(doc('', `<article><h1>An essay</h1>${Array.from({ length: 12 }, (_, i) => para(i)).join('')}</article>`), scenario(describe), { base: 'https://blog.test/' });
+  assert.ok(o.cards <= 12, `cards ${o.cards}`);
+});
+
+// A front page of mixed sections: single-story items and sections of 3 to 5 stories side by side. The median item is already a
+// section, so "far longer than the median" finds nothing to cut; the reference is a single card. Each section also repeats
+// one short label link (3 times): those are labels, not stories.
+test('mixed sections: sections of several stories are cut into their stories whatever the median item is; a repeated label link is no story', { skip: skipChromium || skipBuild }, () => {
+  const lab = '<div class="lab"><a href="/t/sport">Sport news</a></div>';
+  const blk = (id, n) => `<div class="blk">${Array.from({ length: n }, (_, k) => (k % 2 ? lab : '') + storyCard(`${id}-${k}`)).join('')}${lab}</div>`;
+  const html = doc('', `<main>${[1, 1, 1, 1, 1, 1, 3, 4, 5, 3, 4, 5].map((n, i) => blk(i, n)).join('')}</main>`);
+  const o = runInPage(html, scenario(`${describe} out.links = [...layerOf().querySelectorAll('article a[href]')].map((a) => a.getAttribute('href'));`), { base: 'https://news.test/' });
+  assert.equal(o.cards, 6 + 24, 'every story is its own card');
+  assert.equal(o.links.filter((h) => /\/t\/sport/.test(h)).length, 0, 'no label card');
+  assert.doesNotMatch(o.caption, /Warning|many sections/);
+});
+
+// Playable video in the card: a plain file Firefox plays itself (<video src>, <source type=mp4/webm/ogg>) is played in the card;
+// HLS / DASH is not playable without a library, so such a card keeps its still and the link.
+const videoPosts = (inner) => doc('', `<div id="contents">${Array.from({ length: 8 }, (_, i) => `<div class="v"><h3><a href="/watch/${i}">Video title number ${i} for the list</a></h3><span>Channel ${i}</span>${inner(i)}</div>`).join('')}</div>`);
+const videoFacts = `const r = layerOf(); out.cards = r.querySelectorAll('article').length;
+  out.vids = [...r.querySelectorAll('article video')].map((v) => ({ src: v.getAttribute('src'), poster: v.getAttribute('poster'), controls: v.controls, preload: v.getAttribute('preload'), muted: v.muted, autoplay: v.autoplay }));
+  out.imgs = r.querySelectorAll('article img').length; out.links = [...r.querySelectorAll('article a')].filter((a) => /video/.test(a.textContent)).length;`;
+const vidBase = { base: 'https://video.test/' };
+
+test('video in the card: a <video><source type=video/mp4> post plays in the card (controls, preload none, muted, no autoplay) and keeps the video link', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"><source src="https://cdn.test/v${i}.mp4" type="video/mp4"><source src="https://cdn.test/v${i}.m3u8" type="application/vnd.apple.mpegURL"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 8);
+  assert.deepEqual(o.vids[0], { src: 'https://cdn.test/v0.mp4', poster: 'https://img.test/p0.jpg', controls: true, preload: 'none', muted: true, autoplay: false });
+  assert.equal(o.links, 8, 'the video link stays');
+  assert.equal(o.imgs, 0, 'the still is the player poster, not a second picture');
+});
+
+test('video in the card: a post whose video is only HLS keeps the still and the link, no player', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"><source src="https://cdn.test/v${i}/HLSPlaylist.m3u8?f=hd" type="application/vnd.apple.mpegURL"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 0);
+  assert.equal(o.imgs, 8);
+  assert.equal(o.links, 8);
+});
+
+test('video in the card: a post with a poster only keeps the still and the link, no player', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" width="320" height="180" style="display:block"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 0);
+  assert.equal(o.imgs, 8);
+  assert.equal(o.links, 8);
+});
+
+test('video in the card: a media JSON the page declares that names mp4 files gives the file up to 854 px; HLS beside it is ignored; a non-http file is never kept', { skip: skipChromium || skipBuild }, () => {
+  const json = (i) => JSON.stringify({ playbackMp4s: { permutations: [220, 480, 854, 1920].map((w) => ({ source: { dimensions: { width: w, height: w * 2 }, url: `https://cdn.test/${i}/res_${w}.mp4?m=DASH` } })) } }).replace(/"/g, '&quot;');
+  const o = runInPage(videoPosts((i) => `<div class="pl" media-json="x" packaged-media-json="${json(i)}" src="https://cdn.test/${i}/HLSPlaylist.m3u8" poster="https://img.test/p${i}.jpg" style="display:block;width:320px;height:180px"></div>`), scenario(videoFacts), vidBase);
+  assert.equal(o.vids.length, 8);
+  assert.equal(o.vids[0].src, 'https://cdn.test/0/res_220.mp4?m=DASH', 'largest listed file whose long side is up to 854 px (width 220, height 440)');
+  const bad = runInPage(videoPosts((i) => `<video poster="https://img.test/p${i}.jpg" src="javascript:alert(1)" width="320" height="180" style="display:block"></video><video src="blob:https://video.test/${i}" width="320" height="180" style="display:block"></video>`), scenario(videoFacts), vidBase);
+  assert.equal(bad.vids.length, 0);
+});
+
+// A list that loads more only when a sentinel below it comes into view (a real IntersectionObserver), after a short network
+// delay. (Run in a painting browser: an IntersectionObserver only reports on a rendered frame.) `sections`: each batch arrives as its own new container after the last one (a result list that adds a section per
+// batch), else into the one container. Batches of 20, 12 in all.
+const sentinelList = (sections) => doc('<style>.item{height:90px;box-sizing:border-box}#end{height:40px}</style>', `<main id="main">${sections ? '<section><div class="c" id="c0"></div></section>' : '<div class="c" id="c0"></div>'}</main><div id="end"></div><script>
+let n = 0, batches = 0, busy = false;
+const add = () => {
+  const html = Array.from({ length: 20 }, (_, k) => { const i = n + k; return '<div class="item"><h3><a href="/v/' + i + '">Video title number ' + i + ' in the list</a></h3><p>Channel number ' + i + '</p></div>'; }).join('');
+  if (${sections} && batches) { const s = document.createElement('section'); s.innerHTML = '<div class="c">' + html + '</div>'; document.getElementById('main').appendChild(s); }
+  else document.querySelector('.c').insertAdjacentHTML('beforeend', html);
+  n += 20; batches++; busy = false;
+};
+add();
+new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && !busy && batches < 12) { busy = true; setTimeout(add, 10); } }).observe(document.getElementById('end'));
+</script>`);
+for (const sections of [false, true]) {
+  test(`load more pressed again: a list that grows when a sentinel below it intersects the window (${sections ? 'each batch is a new section container' : 'one container'}) grows by 50 on every press`, { skip: skipChromium || skipBuild }, async () => {
+    const o = await runInLivePage(sentinelList(sections), scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.n2 = await press(); out.note = layerOf().querySelector('.note').textContent; out.cards = layerOf().querySelectorAll('article').length;`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/' });
+    assert.ok(o.n0 >= 50, `auto ${o.n0} ${o.note}`);
+    assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} ${o.note}`);
+    assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+    assert.equal(o.cards, o.n2);
+  });
+}
+
+// A virtualised window-scrolled timeline (labelled feed: <article> rows, each in an absolutely positioned <li> moved by translateY inside one
+// tall <ul>; only the rows near the window are in the page; the next batch of rows is added when the window nears the bottom). Row 0 is a
+// long notice that is no post (a service announcement), so the first read finds few posts while the page holds a lot of text.
+const virtualTimeline = () => doc('<style>body{margin:0}main{width:600px;margin:0 auto}ul{margin:0;padding:0;position:relative}li{list-style:none}article{height:500px;box-sizing:border-box;padding:8px}</style>', `<main><h1>Home</h1><section aria-labelledby="tl"><h2 id="tl">Your Home Timeline</h2><div><ul id="ul" style="height:10400px"></ul></div></section></main><script>
+const H = 520, OVER = 3000, BATCH = 20; let total = 20, busy = false; const ul = document.getElementById('ul'), live = new Map();
+const row = (i) => i === 0 ? '<div><div role="heading" aria-level="1">Update on the service</div><div dir="auto"><span>' + 'This notice explains a policy in many words. '.repeat(60) + '</span></div></div>'
+  : '<div role="link" data-href="/u' + (i % 7) + '/status/' + (9000 + i) + '"><article><div><a href="/u' + (i % 7) + '"><span>User ' + (i % 7) + '</span></a> <a href="/u' + (i % 7) + '/status/' + (9000 + i) + '">' + (1 + i % 23) + 'h</a></div><div dir="auto"><span>Post number ' + i + ' says something distinct about topic ' + (i * 37 % 101) + ' for the reader.</span></div></article></div>';
+const render = () => {
+  const top = ul.getBoundingClientRect().top + scrollY, a = scrollY - top - OVER, b = scrollY + innerHeight - top + OVER;
+  for (const [i, li] of [...live]) if (i * H + H <= a || i * H >= b) { live.delete(i); li.remove(); }
+  for (let i = 0; i < total; i++) if (i * H + H > a && i * H < b && !live.has(i)) {
+    const li = document.createElement('li'); li.dataset.index = i; li.style.cssText = 'left:0;position:absolute;top:0;width:100%;transform:translateY(' + i * H + 'px)'; li.innerHTML = row(i); ul.appendChild(li); live.set(i, li);
+  }
+  if (!busy && scrollY + innerHeight > top + total * H - 1500) { busy = true; setTimeout(() => { total += BATCH; ul.style.height = total * H + 'px'; busy = false; render(); }, 60); }
+};
+let queued = false; addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }); render();
+</script>`);
+test('load more: a labelled timeline whose rows are <article>s is a list even when the first read finds few posts next to a long notice (not one article)', { skip: skipChromium || skipBuild }, async () => {
+  const o = await runInLivePage(virtualTimeline(), scenario(`${press} out.n0 = L.state.posts.length; out.single = L.state.single; out.n1 = await press(); out.n2 = await press(); out.note = (layerOf().querySelector('.note') || {}).textContent; out.cards = layerOf().querySelectorAll('article').length;`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/home' });
+  assert.equal(o.single, false, 'read as one article');
+  assert.ok(o.n0 >= 50, `auto ${o.n0} ${o.note}`);
+  assert.ok(o.n1 >= o.n0 + 50, `1st press ${o.n0} -> ${o.n1} ${o.note}`);
+  assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
+  assert.equal(o.cards, o.n2);
+});
+
+// a real Esc press with the keyboard focus inside an iframe of the page: the key goes to the iframe's window, so the layer must hold focus itself
+test('Esc closes the layer when the page had its keyboard focus moved into an iframe of the page after it opened (real key press)', { skip: skipChromium || skipBuild }, async () => {
+  const html = doc('', `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main><iframe id="f" srcdoc="<input id=i>" style="width:200px;height:50px"></iframe><div style="height:4000px"></div>`);
+  const expr = `(async () => { globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
+    window.scrollTo(0, 120);
+    await globalThis.__barefeed.run({ settleMs: 20 });
+    const f = document.getElementById('f'); f.contentDocument.getElementById('i').focus(); f.contentWindow.focus();   // the page puts the keyboard in a frame after the layer is open
+    await new Promise((r) => setTimeout(r, 100));
+    return !!document.getElementById('barefeed-layer'); })()`;
+  const o = await runInLivePage(html, expr, { base: 'https://news.test/', key: 'Escape', then: `({ closed: !document.getElementById('barefeed-layer'), y: window.scrollY })` });
+  assert.equal(o.closed, true, 'the layer is still open after Esc');
+  assert.equal(o.y, 120, 'the page scroll is not put back');
+});
+
+// ---- close works at any moment ----
+const listPage = (extra = '', tall = true) => doc('', `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>${extra}${tall ? '<div style="height:4000px"></div>' : ''}`);
+const esc = "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));";
+const tick = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
+
+test('close during a running load: the loop stops, the page own control is not pressed afterwards, scroll is put back, no layer reappears', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('<button id="more" onclick="window.__pressed=(window.__pressed||0)+1">Load more</button>'), scenario(`
+  window.__pressed = 0;
+  const p = globalThis.__barefeedLayer.loadMore({ settle: 150, want: 50, cap: 60000 });
+  ${tick(40)}
+  ${esc}
+  out.closedAtOnce = !document.getElementById('barefeed-layer') && !globalThis.__barefeedLayer;
+  const pressedAtClose = window.__pressed;
+  const r = await p;
+  ${tick(1200)}
+  out.pressedAfterClose = window.__pressed - pressedAtClose;
+  out.scrollY = window.scrollY;
+  out.layers = document.querySelectorAll('#barefeed-layer').length;
+  out.settled = r.added === 0;`), { base: 'https://news.test/', stripScripts: false });
+  assert.equal(o.closedAtOnce, true);
+  assert.equal(o.pressedAfterClose, 0, 'the load went on after close and pressed the page control');
+  assert.equal(o.scrollY, 0, 'scroll position restored');
+  assert.equal(o.layers, 0);
+  assert.equal(o.settled, true);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('close after the page replaces its body: the button still closes, and a toggle closes too', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('', false), scenario(`
+  const nb = document.createElement('body'); nb.innerHTML = '<p>the page drew itself again</p>';
+  document.body.replaceWith(nb);
+  out.stillThere = !!layerOf();
+  const close = [...layerOf().querySelectorAll('button')].find((b) => /Close/.test(b.textContent));
+  close.click();
+  out.closedByButton = !document.getElementById('barefeed-layer') && !globalThis.__barefeedLayer;`).replace('const body0 = document.body.outerHTML;', 'const body0 = null;'), { base: 'https://news.test/' });
+  assert.equal(o.stillThere, true);
+  assert.equal(o.closedByButton, true);
+});
+
+test('toggle twice: the second press closes the open layer, the third opens a new one; a layer left by a dead earlier copy is removed by the press', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('', false), scenario(`
+  out.opened = !!layerOf();
+  out.second = (await globalThis.__barefeed.run({ settleMs: 20 })).closed === true && !document.getElementById('barefeed-layer');
+  await globalThis.__barefeed.run({ settleMs: 20 });
+  out.third = document.querySelectorAll('#barefeed-layer').length;
+  delete globalThis.__barefeedLayer;   // what a reloaded extension looks like: the layer is in the page, nothing alive owns it
+  out.orphanPress = (await globalThis.__barefeed.run({ settleMs: 20 })).closed === true;
+  out.orphanGone = document.querySelectorAll('#barefeed-layer').length;`), { base: 'https://news.test/' });
+  assert.equal(o.opened, true);
+  assert.equal(o.second, true);
+  assert.equal(o.third, 1);
+  assert.equal(o.orphanPress, true);
+  assert.equal(o.orphanGone, 0, 'a layer nothing owns stayed on the page');
+});
+
+test('a page element that uses the id barefeed-layer is not taken for a leftover layer: it stays and the layer opens on the first press', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('', `<div id="barefeed-layer" class="page-own">mine</div><main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>`), scenario(`
+  out.pageOwn = document.querySelectorAll('.page-own').length;
+  out.layers = [...document.querySelectorAll('#barefeed-layer')].filter((e) => e.shadowRoot).length;`), { base: 'https://news.test/' });
+  assert.equal(o.pageOwn, 1, 'the page element was removed');
+  assert.equal(o.layers, 1, 'the layer did not open on the first press');
+});
+
+test('a modal dialog the page opens over the layer does not make Close unreachable', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('<dialog id="wall">Sign in to continue</dialog>', false), scenario(`
+  const closeBtn = () => [...layerOf().querySelectorAll('button')].find((b) => /Close/.test(b.textContent));
+  const reachable = () => { const r = closeBtn().getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === document.getElementById('barefeed-layer'); };
+  out.before = reachable();
+  document.getElementById('wall').showModal();
+  ${tick(50)}
+  out.after = reachable();`), { base: 'https://news.test/' });
+  assert.equal(o.before, true);
+  assert.equal(o.after, true, 'the page dialog sits over the layer and takes its clicks');
+});
+
+// ---- right-to-left pages ----
+test('a right-to-left page keeps the layer frame as it is: column centred in the viewport, left-to-right frame, each post text dir=auto', { skip: skipChromium || skipBuild }, () => {
+  const ar = (i) => `<div class="card"><h3><a href="/n/${i}">${i % 2 ? `عنوان الخبر رقم ${i} عن موضوع مهم جدا` : `Headline number ${i} about a story that matters`}</a></h3><p>${i % 2 ? 'هذا نص الخبر الطويل الذي يشرح ما حدث اليوم في المدينة' : 'A summary sentence in English for story ' + i}</p></div>`;
+  const page = `<!doctype html><html dir="rtl" lang="ar"><head><title>t</title></head><body><main>${Array.from({ length: 8 }, (_, i) => ar(i)).join('')}</main></body></html>`;
+  const o = runInPage(page, scenario(`const r = layerOf(); const c = r.querySelector('.col').getBoundingClientRect(); const L = r.querySelector('.layer');
+  out.vw = L.clientWidth; out.left = c.left; out.right = c.right; out.vwFull = innerWidth;
+  out.dirs = [...r.querySelectorAll('article p')].map((p) => p.getAttribute('dir'));
+  out.frameDir = [getComputedStyle(r.querySelector('.strip')).direction, getComputedStyle(r.querySelector('.col')).direction, getComputedStyle(r.querySelector('.head')).direction];
+  out.barFirst = r.querySelector('.bar').firstElementChild.getBoundingClientRect().left;
+  out.arabicAligned = [...r.querySelectorAll('article p')].filter((p) => /[\\u0600-\\u06ff]/.test(p.textContent)).map((p) => getComputedStyle(p).direction);
+  out.cards = r.querySelectorAll('article').length;`), { base: 'https://news.test/' });
+  assert.ok(o.cards >= 6);
+  assert.ok(o.dirs.length && o.dirs.every((d) => d === 'auto'), o.dirs.join());
+  assert.deepEqual(o.frameDir, ['ltr', 'ltr', 'ltr']);
+  assert.ok(o.left >= 0 && o.right <= o.vwFull, `column ${o.left}..${o.right} in ${o.vwFull}`);
+  assert.ok(Math.abs(o.left - (o.vw - o.right)) < 2 && o.left > 100, `column off centre: ${o.left}..${o.right} in ${o.vw} (scrollbar excluded)`);
+  assert.ok(o.barFirst < 40, 'the layer title starts at the left, as on a left-to-right page');
+  assert.ok(o.arabicAligned.every((d) => d === 'rtl'), 'Arabic text reads right-to-left inside its card');
+});
+
+// ---- the article card reads like a reader view: inline links and emphasis, lists, quotes, tables, a header ----
+const richBody = `<h1>Headline of the story</h1><p class="by">By Jane Reporter</p>${pic(1)}
+  <p>Intro with <a href="/wiki/Harbour">a good link</a>, <a href="javascript:alert(1)" onclick="1">a bad link</a>, <em>some emphasis</em> and <b>bold <i>both</i></b>. ${sentence(0, 'story')} ${sentence(1, 'story')}</p>
+  <ul><li>First item with <a href="https://other.test/x">a link</a><ul><li>Nested item</li></ul></li><li>Second item</li></ul>
+  <ol><li>Step one</li><li>Step two</li></ol>
+  <blockquote><p>A quoted <em>line</em> from someone.</p></blockquote>
+  <table><tr><th>Name</th><th colspan="2">Score</th></tr><tr><td>Ann</td><td>1</td><td><a href="/ann">2</a></td></tr></table>
+  <figure><img src="https://img.test/fig-bbbbbbbb.jpg" width="640" height="360" alt=""><figcaption>The caption of the figure</figcaption></figure>
+  ${[2, 3, 4, 5].map((i) => para(i)).join('')}`;
+const richFacts = `const c = layerOf().querySelector('article'); const q = (s) => [...c.querySelectorAll(s)];
+  out.cards = layerOf().querySelectorAll('article').length; out.cls = c.className;
+  out.links = q('p a').map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel]); out.em = q('em').map((e) => e.textContent); out.strong = q('strong').map((e) => e.textContent);
+  out.nested = q('ul > li > ul > li').map((e) => e.textContent); out.ul = q('.read > ul > li').map((e) => e.firstChild.textContent); out.ol = q('ol > li').map((e) => e.textContent);
+  out.quote = q('blockquote').map((e) => e.textContent); out.cells = q('.tw table tr').map((tr) => [...tr.children].map((x) => x.tagName + x.textContent + x.colSpan)); out.cellLink = q('td a').map((a) => a.getAttribute('href'));
+  out.order = [...c.children].map((e) => e.tagName === 'DIV' && e.className === 'tw' ? 'table' : e.tagName === 'FIGURE' ? 'fig' : e.tagName + (e.className ? '.' + e.className : ''));
+  out.site = (q('.site a')[0] || {}).textContent; out.siteHref = (q('.site a')[0] || {}).getAttribute('href'); out.h1 = q('h1').map((e) => e.textContent); out.by = (q('.by')[0] || {}).textContent; out.hr = q('hr').length;
+  out.badEls = q('script,iframe,style,form,[onclick],[style]').length;`;
+// The frame is always ltr (all:initial leaves direction inherited), so every block the article renderer makes reads in the direction of
+// its own text. A list left without dir=auto kept its markers on the left of Arabic text (Al Jazeera).
+const dirFacts = `const c = layerOf().querySelector('article'); const q = (s) => [...c.querySelectorAll(s)]; const d = (e) => getComputedStyle(e).direction;
+  out.dirs = { h1: q('h1').map(d), ul: q('ul').map(d), ol: q('ol').map(d), li: q('li').map(d), quote: q('blockquote').map(d), cells: q('th,td').map(d) };
+  out.liOffsets = (() => { const l = q('.read > ul')[0], t = l.getBoundingClientRect(), b = l.firstElementChild.getBoundingClientRect(); return [b.left - t.left, t.right - b.right]; })();`;
+const arBody = `<h1>عنوان الخبر الرئيسي</h1><p class="by">بقلم محرر</p>${pic(1)}
+  <p>مقدمة طويلة عن الخبر ${sentence(0, 'story')} ${sentence(1, 'story')}</p>
+  <ul><li>البند الأول من القائمة</li><li>البند الثاني من القائمة</li></ul>
+  <ol><li>الخطوة الأولى</li><li>الخطوة الثانية</li></ol>
+  <blockquote><p>اقتباس من أحد المتحدثين.</p></blockquote>
+  <table><tr><th>الاسم</th><th>النتيجة</th></tr><tr><td>أحمد</td><td>ممتاز</td></tr></table>
+  <figure><img src="https://img.test/fig-bbbbbbbb.jpg" width="640" height="360" alt=""><figcaption>شرح الصورة</figcaption></figure>
+  ${[2, 3, 4, 5].map((i) => para(i)).join('')}`;
+test('article card: an Arabic article reads right-to-left block by block (lists, quote, table); an English one stays left-to-right', { skip: skipChromium || skipBuild }, () => {
+  const run = (body) => runInPage(doc('<meta property="og:type" content="article">', `<main><div class="story">${body}</div></main>`), scenario(dirFacts), { base: BASE });
+  const ar = run(arBody), en = run(richBody);
+  for (const k of ['h1', 'ul', 'ol', 'li', 'quote', 'cells']) assert.ok(ar.dirs[k].length && ar.dirs[k].every((x) => x === 'rtl'), `${k} rtl: ${ar.dirs[k]}`);
+  assert.ok(ar.liOffsets[1] > ar.liOffsets[0], `the list's indent is on the right: ${ar.liOffsets}`);
+  for (const k of ['h1', 'ul', 'ol', 'quote', 'cells']) assert.ok(en.dirs[k].every((x) => x === 'ltr'), `English ${k} ltr: ${en.dirs[k]}`);
+  assert.ok(en.liOffsets[0] > en.liOffsets[1], `English indent on the left: ${en.liOffsets}`);
+});
+test('article card keeps links, emphasis, lists, quote, table and a figure caption as structure (data, never raw HTML)', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main><div class="story">${richBody}</div></main>`), scenario(richFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.links.find((l) => l[0] === 'a good link'), ['a good link', 'https://news.test/wiki/Harbour', '_blank', 'noopener noreferrer']);
+  assert.ok(!o.links.some((l) => /javascript/.test(l[1])), 'a javascript: link is not a link');
+  assert.ok(o.links.some((l) => l[0] === 'a link' && l[1] === 'https://other.test/x'), 'a link inside a list item');
+  assert.deepEqual(o.em.slice(0, 3), ['some emphasis', 'both', 'line']);
+  assert.deepEqual(o.strong, ['bold both']);
+  assert.deepEqual(o.nested, ['Nested item']);
+  assert.deepEqual(o.ul, ['First item with a link', 'Second item']);
+  assert.deepEqual(o.ol, ['Step one', 'Step two']);
+  assert.deepEqual(o.quote, ['A quoted line from someone.']);
+  assert.deepEqual(o.cells, [['THName1', 'THScore2'], ['TDAnn1', 'TD11', 'TD21']]);
+  assert.deepEqual(o.cellLink, ['https://news.test/ann']);
+  assert.equal(o.badEls, 0);
+  const t = o.order.indexOf('table'), f = o.order.indexOf('IMG', t), cap = o.order.indexOf('P.cap', f);
+  assert.ok(f > t && cap === f + 1, `the caption directly under its picture: ${o.order}`);
+});
+
+test('article card header: site (links to the article), the title large, byline, date and reading time, then a rule', { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:type" content="article">', `<main><div class="story">${storyBody.replace('<p class="by">By Jane Reporter</p>', '<p class="byline">Jane Reporter</p><time datetime="2026-03-05T10:00:00Z">5 March</time>')}</div></main>`);
+  const o = runInPage(html, scenario(richFacts), { base: BASE });
+  assert.equal(o.cls, 'read');
+  assert.equal(o.site, 'news.test');
+  assert.equal(o.siteHref, BASE);
+  assert.deepEqual(o.h1, ['Headline of the story']);
+  assert.match(o.by, /Jane Reporter/);
+  assert.match(o.by, /2026-03-05/);
+  assert.match(o.by, /\b\d+ min read$/);
+  assert.equal(o.hr, 1);
+  assert.deepEqual(o.order.slice(0, 4).map((x) => x.split('.')[0]), ['DIV', 'H1', 'DIV', 'HR'], o.order.join());
+});
+
+test('article title: the <h1> the page title agrees with, not a section heading set in an earlier <h1>', { skip: skipChromium || skipBuild }, () => {
+  const html = `<!doctype html><html><head><title>The Real Title of the Post</title><meta property="og:title" content="The Real Title of the Post"><meta property="og:type" content="article"></head><body><main><div class="story"><h1>Ghosts of a Section</h1>${para(0)}<h1 class="post-title">The Real Title of the Post</h1>${[1, 2, 3, 4, 5].map((i) => para(i)).join('')}</div></main></body></html>`;
+  const o = runInPage(html, scenario(richFacts), { base: BASE });
+  assert.equal(o.cards, 1);
+  assert.deepEqual(o.h1.slice(0, 1), ['The Real Title of the Post']);
+});
+
+// saved real pages (gitignored): ext/test/fixtures/articles/ and ext/test/fixtures/wikipedia/
+const savedPage = (rel) => path.join(FIX, rel);
+const haveSaved = (rel) => (fs.existsSync(savedPage(rel)) ? false : `fixture missing: ext/test/fixtures/${rel} (gitignored)`);
+test('real page: Substack post is titled by its own <h1>, with its byline', { skip: skipChromium || skipBuild || haveSaved('articles/substack-imas.html') }, () => {
+  const o = runInPage(fs.readFileSync(savedPage('articles/substack-imas.html'), 'utf8'), scenario(richFacts), { base: 'https://aleximas.substack.com/p/how-will-ai-driven-automation-actually' });
+  assert.equal(o.cards, 1);
+  assert.equal(o.h1[0], 'How Will AI-driven Automation Actually Affect Jobs?');
+  assert.match(o.by, /^Alex Imas/);
+  assert.match(o.by, /2026-03-23/);
+});
+for (const name of ['firefox', 'netherlands']) {
+  test(`real page: Wikipedia ${name}: no date made up from a link's title text, no stray "video" marker`, { skip: skipChromium || skipBuild || haveSaved(`wikipedia/${name}.html`) }, () => {
+    const o = runInPage(fs.readFileSync(savedPage(`wikipedia/${name}.html`), 'utf8'), scenario(`${richFacts} out.markers = q('a').filter((a) => /^\u25b6 video/.test(a.textContent)).map((a) => a.textContent); out.player = q('video').length;`), { base: `https://en.wikipedia.org/wiki/${name[0].toUpperCase()}${name.slice(1)}` });
+    assert.equal(o.cards, 1);
+    assert.doesNotMatch(o.by, /\d{4}-\d\d-\d\d/, `no date: ${o.by}`);
+    assert.deepEqual(o.markers, []);
+    if (name === 'firefox') assert.equal(o.player, 1, 'the page video itself stays');
+  });
+}
+
+test('article date: a link title that only has a number in it ("Windows Server 2016", "ISO 4217") is not a date; a real date label still is', { skip: skipChromium || skipBuild }, () => {
+  const mk = (extra) => doc('<meta property="og:type" content="article">', `<main><div class="story"><h1>Headline of the story</h1>${para(0)}<p>See <a href="/a" title="Windows Server 2016">one</a> and <a href="/b" title="ISO 4217">two</a> ${extra}.</p>${[1, 2, 3, 4, 5].map((i) => para(i)).join('')}</div></main>`);
+  const none = runInPage(mk(''), scenario(richFacts), { base: BASE });
+  assert.doesNotMatch(none.by || '', /\d{4}-\d\d/, none.by);
+  const dated = runInPage(mk('<a href="/c" title="Thursday, December 5, 2024 at 3:12 PM">three</a>'), scenario(richFacts), { base: BASE });
+  assert.match(dated.by, /2024-12-05/);
+});
+
+// A labelled-feed text post keeps its structure (the user's Reddit post came out one word group per line). Markup made up here.
+const richPost = (i) => `<article aria-label="Post ${i}" author="someone${i}">
+  <a class="over" href="/r/s/comments/${i}/slug"><span class="sr">A tool built for shells ${i}</span></a>
+  <div><a href="/who/someone${i}">someone${i}</a> <span><time datetime="2026-12-20T10:00:00Z">21 hr. ago</time></span></div>
+  <div><a href="/r/s/comments/${i}/slug"><span>A tool built for shells ${i}</span></a></div>
+  <div class="body">
+    <p>It cleans history for <strong>Bash</strong>, <code>zsh</code>, and <em>Fish</em> in one go.</p>
+    <ul><li><p>Search</p><ul><li><p>Press <code>Alt+P</code> to <a href="https://tool.test/sum">sum it up</a> quickly.</p></li></ul></li><li><p>Preview</p></li></ul>
+    <ol><li><p>Download it</p></li><li><p>Run <strong>smart-history</strong>.</p></li></ol>
+    <blockquote><p>No key required.</p></blockquote>
+    <pre>sudo apt install x
+smart-history</pre>
+    <p dir="auto">Do not <a href="javascript:alert(1)">press here</a> ever.</p>
+  </div>
+  <div><button>Upvote</button> <span>12</span> <button>Share</button> <button>Reply</button></div>
+</article>`;
+const richPage = `<!doctype html><title>Feed</title><style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.over{display:block;height:1px}</style><body><main><div role="feed">${[0, 1, 2, 3, 4, 5].map(richPost).join('')}</div></main></body>`;
+test('labelled-feed post: paragraphs, nested bullets, numbered list, bold, code and links inside their sentences; title once; no time, author or buttons', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(richPage, scenario(`const c = layerOf().querySelectorAll('article')[0]; const q = (s) => [...c.querySelectorAll(s)].map((e) => e.textContent);
+  out.tag = capTag(layerOf()); out.cls = c.className; out.p = q('p'); out.nested = q('ul > li > ul > li'); out.ul = q(':scope > ul > li > p'); out.ol = q('ol > li'); out.strong = q('strong'); out.em = q('em'); out.quote = q('blockquote'); out.pre = q('pre');
+  out.links = [...c.querySelectorAll('p a')].map((a) => [a.textContent, a.getAttribute('href')]); out.body = [...c.children].filter((e) => e.className !== 'head' && e.className !== 'links').map((e) => e.textContent).join(' ');
+  out.text = globalThis.__barefeedLayer.state.posts[0].text;`, { runOpts: ', autoFill: false' }), { base: BASE });
+  assert.equal(o.tag, TAG[3]);
+  assert.equal(o.cls, '', 'a feed card, not the reader view');
+  assert.equal(o.p[1], 'It cleans history for Bash, zsh, and Fish in one go.');
+  assert.deepEqual(o.nested, ['Press Alt+P to sum it up quickly.']);
+  assert.deepEqual(o.ul, ['Search', 'Preview']);
+  assert.deepEqual(o.ol, ['Download it', 'Run smart-history.']);
+  assert.deepEqual(o.strong, ['Bash', 'smart-history']);
+  assert.deepEqual(o.em, ['Fish']);
+  assert.deepEqual(o.quote, ['No key required.']);
+  assert.deepEqual(o.pre, ['sudo apt install x\nsmart-history']);
+  assert.deepEqual(o.links, [['sum it up', 'https://tool.test/sum']], 'the javascript: link is plain text, and so is the title (a link to the post itself)');
+  assert.ok(o.p.includes('Do not press here ever.'), o.p.join(' / '));
+  assert.equal(o.text.match(/A tool built for shells 0/g).length, 1, o.text);
+  assert.equal(o.body.match(/A tool built for shells 0/g).length, 1, o.body);
+  for (const t of [o.text, o.body]) assert.doesNotMatch(t, /hr\. ago|someone0|Upvote|Share|Reply|\b12\b/);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('time written "21 hr." is read as a time', () => {
+  const b = { role: 'article', name: '', children: [{ role: 'StaticText', name: '21 hr. ago', children: [] }] };
+  assert.ok(Math.abs(Date.now() - 21 * 3600e3 - Date.parse(relTime(b).approx)) < 5000);
+});
+
+// Reddit's home wraps a post's preview (and title) in a link to the post itself: that is how the site opens it, not a link of the
+// text. Markup made up here.
+const wrappedPost = (i) => `<article aria-label="Post ${i}" author="maker${i}"><div><a href="/who/maker${i}">maker${i}</a> <time datetime="2026-12-20T10:00:00Z">2 hr. ago</time></div>
+  <a href="/r/s/comments/${i}/slug/#top"><div><span>A question about deciding things ${i}</span></div></a>
+  <a href="/r/s/comments/${i}/slug"><div><p>The whole preview of this post sits inside a link to the post, long enough to be a paragraph of its own.</p></div></a>
+  <div><p>See <a href="https://other.test/paper">the paper</a> and <a href="/r/s/comments/${i}/slug?sort=new">the newest replies</a> first.</p></div>
+  <div><button>Share</button></div></article>`;
+test('a link to the post itself is plain text (wrapper, title); a link elsewhere and one with another query stay', { skip: skipChromium || skipBuild }, () => {
+  const html = `<!doctype html><title>Feed</title><body><main><div role="feed">${[0, 1, 2, 3, 4, 5].map(wrappedPost).join('')}</div></main></body>`;
+  const o = runInPage(html, scenario(`const c = layerOf().querySelector('article'); out.links = [...c.querySelectorAll('p a')].map((a) => [a.textContent, a.getAttribute('href')]);
+  out.p = [...c.querySelectorAll('p')].map((e) => e.textContent); out.own = [...c.querySelectorAll('.links a')].map((a) => a.getAttribute('href'));`, { runOpts: ', autoFill: false' }), { base: BASE });
+  assert.deepEqual(o.links, [['the paper', 'https://other.test/paper'], ['the newest replies', 'https://news.test/r/s/comments/0/slug?sort=new']]);
+  assert.ok(o.p.includes('The whole preview of this post sits inside a link to the post, long enough to be a paragraph of its own.'), o.p.join(' / '));
+  assert.ok(o.p.includes('A question about deciding things 0'));
+  assert.match(o.own[0], /^https:\/\/news\.test\/r\/s\/comments\/0\/slug/, 'the card still links the post');
+});
+
+test('samePage: hash and trailing slash do not count, the query does', () => {
+  assert.ok(samePage('https://a.test/p/1/#c', 'https://a.test/p/1'));
+  assert.ok(!samePage('https://a.test/item?id=1', 'https://a.test/item?id=2'));
+  assert.ok(!samePage('https://a.test/p/1', 'https://b.test/p/1'));
+  assert.ok(!samePage('not a url', 'not a url'));
+});

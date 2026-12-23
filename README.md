@@ -7,7 +7,7 @@
 ```
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-module%200-2a4f8c" alt="status: module 0">
+  <img src="https://img.shields.io/badge/status-work%20in%20progress-2a4f8c" alt="status: work in progress">
   <img src="https://img.shields.io/badge/browser-Firefox-2a4f8c" alt="browser: Firefox">
   <img src="https://img.shields.io/badge/license-Apache%202.0-2a4f8c" alt="license: Apache 2.0">
 </p>
@@ -20,34 +20,32 @@ barefeed uses RSS wherever it exists. Where it doesn't, it reads the page you ar
 
 ## Status
 
-Early. Module 0 (the extractor test) is in progress. There is nothing to install yet.
+**Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). It stores nothing.
 
-First result, LinkedIn logged in: posts captured in true time order, the promoted post dropped, no ads in the output. Open gaps: LinkedIn has no post link in the page, and some image types are missed. Reddit and X are still to be tested logged in. Details in [findings](docs/wiki/findings.md).
+Module 0, the extractor test, passed on all three sites, logged in, on their chronological views:
+
+- **Reddit** (Following, New): every post captured in exact time order, with author, text, link and time. No ads.
+- **X** (Following, Recent): posts in time order with links; ads and reposts dropped. X shows only relative times ("16m", "Dec 6").
+- **LinkedIn** (Most recent first): posts in time order, no ads. Items link to the author, not the post: LinkedIn keeps no post link on the post.
+
+Only original posts by people you follow are kept: no "likes this", no reposts, no counts or buttons. The same code, with no site-specific changes, also read about half of nine public sites cleanly (news, Stack Overflow, GitHub, Bluesky, Mastodon). Details in [findings](docs/wiki/findings.md).
 
 ## How it works
+
+This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed); following sources, the merged chronological scroll and storage come later.
 
 - **RSS first, always.** News, blogs and YouTube subscriptions come in through their feeds (RSS, Atom, JSON Feed).
 - **Extractor as the fallback.** For sites with no feed, barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
 - **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Everything is sorted by post time.
-- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Videos are a picture and a link back.
+- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
 - **Stays in your browser.** Posts are stored locally and deleted after 30 days, unless starred.
-
-## What's planned
-
-| Module | What it does |
-|---|---|
-| M0 Extractor test | Can one generic, mechanical extractor turn logged-in Reddit, X and LinkedIn into clean posts with no ads? The go/no-go |
-| M1 Read this page | Click on any page and it is redrawn cleanly in a layer on top: articles as text with pictures, feeds as cards |
-| M2 Extension shell | Follow button, refresh while you browse or on a slow timer, local storage, 30-day prune, star |
-| M3 Feeds | RSS, Atom, JSON Feed, feed discovery, OPML import and export, YouTube channels |
-| M4 Reader | One chronological scroll of text and pictures, filter by source, unread only, mute words |
 
 ## What it will not do
 
 - Post, like, reply or write anything to a site. It only reads.
 - Use AI, a server, an account or a paid service.
 - Sync across devices, run on a phone, or run in Chrome.
-- Play video, expand cut-off posts, or show comment threads.
+- Play streaming video (HLS, DASH), expand cut-off posts, or show comment threads.
 
 ## bare suite
 
