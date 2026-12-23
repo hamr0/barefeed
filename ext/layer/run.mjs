@@ -11,7 +11,6 @@ import { normPost, splitNonPosts } from '../lib/extract/normalize.mjs';
 import { buildStats } from '../lib/extract/stats.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { readArticle, articleBeats } from '../lib/extract/article.mjs';
-import { safeUrl } from '../lib/extract/fields.mjs';
 import { prune } from '../vendor/prune.js';
 import { formatTree } from '../vendor/aria.js';
 import { createLayer } from './draw.mjs';
@@ -116,26 +115,27 @@ const listOf = (from, posts) => {
 const nodeAt = (doc, ids) => { let n = doc.documentElement; for (const i of ids ? ids.split('/') : []) { if (!n || i === '#') return null; n = n.children[+i]; } return n || null; };
 // The next page of a list, fetched from the same site, its items appended to the list container (found by the address the shape
 // session learned). Returns the nodes put in the page (taken out again when the layer closes), or null.
+// What the fetched page carries goes through the browser's HTML Sanitizer, never into the host page as it came: nothing in it runs
+// (scripts, event attributes, frames, plugins, javascript: addresses), and these elements, which act on the whole page, go too.
+const NOT_IN_HOST = ['meta', 'base', 'link', 'style', 'noscript'];
 async function followPage(href, ids) {
   const res = await fetch(href, { credentials: 'same-origin' });
   if (!res.ok) return null;
   const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-  const from = nodeAt(doc, ids), to = nodeAt(document, ids);
+  const from = nodeAt(doc, ids), to = nodeAt(document, ids);   // the address counts children: found before anything is taken out
   if (!from || !to) return null;
+  const box = doc.createElement(from.localName);   // the same tag, so table rows parse as rows
+  box.setHTML(from.innerHTML, { sanitizer: { removeElements: NOT_IN_HOST } });
   const added = [];
-  for (const k of Array.from(from.children)) {
-    if (k.matches('script,style,link,noscript')) continue;
-    const n = document.importNode(k, true);
-    // what the fetched page carries is markup only: no event attribute runs in this page, no address but http(s) is kept
-    for (const e of [n, ...n.querySelectorAll('*')]) {
-      for (const a of Array.from(e.attributes)) {
-        if (/^on/i.test(a.name) || (/^(href|src|action|formaction)$/i.test(a.name) && !safeUrl(a.value, href))) e.removeAttribute(a.name);
+  for (const k of Array.from(box.children)) {
+    for (const [sel, attr] of [['a[href]', 'href'], ['img[src]', 'src']]) {
+      for (const e of [...(k.matches(sel) ? [k] : []), ...k.querySelectorAll(sel)]) {
+        const u = URL.parse(e.getAttribute(attr), href);   // relative to the page it came from
+        if (u) e.setAttribute(attr, u.href);
       }
     }
-    for (const a of n.querySelectorAll('a[href]')) a.setAttribute('href', new URL(a.getAttribute('href'), href).href);
-    for (const i of n.querySelectorAll('img[src]')) i.setAttribute('src', new URL(i.getAttribute('src'), href).href);
-    to.appendChild(n);
-    added.push(n);
+    to.appendChild(k);
+    added.push(k);
   }
   return added;
 }
@@ -332,6 +332,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     // post that holds several of the posts already read
     const ids = route === 4 && s.shapeSession && s.shapeSession.learned ? s.shapeSession.learned.ids : idsOf(listOf(anchor, s.posts));
     if (ids == null) return false;
+    // without the sanitizer nothing of another page is put into this one
+    if (!Element.prototype.setHTML) { s.moreError = 'this browser has no HTML sanitizer'; return false; }
     followed.add(u.href);
     let added = null;
     try { added = await followPage(u.href, ids); } catch (e) { s.moreError = String(e && e.message || e); }   // blocked or offline: scrolling is all there is, the loop goes on

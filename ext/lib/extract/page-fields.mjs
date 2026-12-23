@@ -159,7 +159,8 @@ export function readFields(reqs, opts = {}) {
   };
 
   // ---- headlines: how many separate stories the block holds. Another one is a heading that is a link of its own, or a heading
-  // at the level of the block's linked title. A heading inside a text body is neither. A short heading is a label over a
+  // at the level of the block's linked title. A heading inside a text body is neither: where the page declares the title's block
+  // one composition (<article>), an unlinked heading in it heads a section of that text. A short heading is a label over a
   // story ("Asia", "Inland"), not a headline (the same 20 characters the finder asks of a sub-item's text).
   const HEADLINE_MIN = 20;
   const countHeadlines = (el) => {
@@ -169,10 +170,12 @@ export function readFields(reqs, opts = {}) {
     const heads = [...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
     if (!heads.length) return 0;
     const titled = !!linkOf(heads[0]), links = new Set(), peers = new Set();
+    const ART = 'article,[role="article"]';
+    const own = [...(el.matches && el.matches(ART) ? [el] : []), ...el.querySelectorAll(ART)].filter((a) => a.contains(heads[0]));
     for (const h of heads) {
       const to = linkOf(h);
       if (to) links.add(to);
-      if (titled && level(h) === level(heads[0])) peers.add(flat(h));
+      if (titled && level(h) === level(heads[0]) && (to || !own.some((a) => a.contains(h)))) peers.add(flat(h));
     }
     return Math.max(1, links.size, peers.size);
   };

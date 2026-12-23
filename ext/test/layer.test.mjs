@@ -208,6 +208,33 @@ test('quality floor: cards holding more than one linked headline are merged post
   assert.deepEqual(o.headlines, [1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
 });
 
+// a labelled feed of 8 posts, each with a linked headline and the given body
+const feedOf = (body) => doc('', `<main role="feed">${Array.from({ length: 8 }, (_, i) => `<article aria-label="post ${i}"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3>${body(i)}</article>`).join('')}</main>`);
+const feedPosts = `${caps} out.first = (r.querySelector('article') || {}).textContent; out.check = globalThis.__barefeedLayer.state.check; out.headlines = globalThis.__barefeedLayer.state.posts.map((p) => p.headlines); out.texts = globalThis.__barefeedLayer.state.posts.map((p) => p.text);`;
+
+test('a line that only starts with a number and a unit is text; a line that is a time or reading time is dropped', { skip: skipChromium || skipBuild }, () => {
+  const kept = ['3 hrs a day of practice made the difference for me.', '2 h of sleep is not enough, whatever they say.', '5 m of rope is what you need for this.', '3 hrs ago I went to the harbour to look.', '10 min reading is all the plan asks of you.'];
+  const dropped = ['3h • Edited', '5 hrs ago', '2d · Public', '4 min read', '3 uur geleden', '6mo ago | updated'];
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p>${[...kept, ...dropped].map((t) => `<p>${t}</p>`).join('')}<p>Closing paragraph of the post.</p>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  assert.equal(o.cards, 8);
+  const lines = o.texts[0].split('\n');
+  assert.deepEqual(kept.filter((t) => !lines.includes(t)), [], 'text lines lost');
+  assert.deepEqual(dropped.filter((t) => lines.includes(t)), [], 'time lines kept');
+});
+
+test('a section heading inside a post, at the level of its linked title, is no second story', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p><h3>A section heading inside the body of the post</h3><p>More text of the section, a full sentence.</p>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  assert.deepEqual(o.headlines, Array(8).fill(1));
+  assert.equal(o.check.ok, true, o.check.problems.join('; '));
+});
+
+test('a list item of a post keeps its links: beside its own words, or alone in a list whose items are mostly worded; a list of nothing but links stays out', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p><ul><li><a href="https://x.test/a">Rust compiler</a></li><li>Docs: <a href="https://x.test/b">here</a></li><li>A plain bullet of text</li></ul><ul><li><a href="/tag/one">first-tag</a></li><li><a href="/tag/two">second-tag</a></li></ul><ul><li>Sunday at 6:37 PM</li><li><a href="/u/poster">SomePoster</a></li></ul>`), scenario(feedPosts), { base: 'https://feed.test/' });
+  const lines = o.texts[0].split('\n');
+  for (const l of ['Rust compiler', 'Docs: here', 'A plain bullet of text']) assert.ok(lines.includes(l), `"${l}" in ${JSON.stringify(lines)}`);
+  assert.doesNotMatch(o.texts[0], /first-tag|second-tag|SomePoster/);
+});
+
 test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
   const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
   assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);
@@ -325,6 +352,16 @@ test('article in one chunk: read as Readability finds it, not gathered', { skip:
   assert.equal(o.cards, 1);
   assert.match(o.text, /Sentence 7 of the chunk text/);
   assert.match(o.text, /Headline of the story/);
+});
+
+test('a wrapper inside the article whose class names comments but holds the text is not a comment region; its comment section still is', { skip: skipChromium || skipBuild }, () => {
+  const comments = `<section class="comments">${Array.from({ length: 10 }, (_, i) => `<p>Comment by user${i}: I think the harbour plan is a good idea, and the budget seems reasonable to me.</p>`).join('')}</section>`;
+  for (const og of ['<meta property="og:type" content="article">', '']) {
+    const html = doc(og, `<main>${chunked().replace('<article><div>', '<article><div class="story-body has-comments">').replace('</article>', `${comments}</article>`)}</main>`);
+    const o = runInPage(html, scenario(artFacts), { base: BASE });
+    inOrder(o);
+    assert.doesNotMatch(o.text, /Comment by/);
+  }
 });
 
 // a hidden button must not draw: the layer's own `.more{display:block}` once beat the UA [hidden] rule, so "Load 50 more" showed under an article
@@ -553,16 +590,27 @@ test('more control: HN-style "More" link to the next page of the same site is fe
 });
 
 test('more control: items fetched from the next page keep no event attributes and no javascript: addresses, so nothing of the fetched page runs in the host page', { skip: skipChromium || skipBuild }, () => {
-  const hostile = `<tr class="story"><td><img src="data:image/x,bad" onerror="window.__onerror=(window.__onerror||0)+1"><a href="javascript:window.__js=1">Hostile story title in the list</a><span onclick="window.__c=1">Summary of it, a sentence long.</span></td></tr>`;
+  const hostile = `<tr class="story"><td><img src="data:image/x,bad" onerror="window.__onerror=(window.__onerror||0)+1"><a href="javascript:window.__js=1">Hostile story title in the list</a><span onclick="window.__c=1">Summary of it, a sentence long.</span><iframe srcdoc="<script>parent.__srcdoc=1<\\/script>"></iframe><svg><a xlink:href="javascript:window.__x=1"><text>x</text></a></svg><meta http-equiv="refresh" content="3600;url=https://elsewhere.test/"><object data="/plugin.swf"></object><form><button formaction="javascript:window.__f=1">b</button></form></td></tr>`;
   const pre = pagesOf('/news?p=').replace("<table><tbody>' +", `<table><tbody>${hostile}' +`);
   const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); await new Promise((r) => setTimeout(r, 300));
     out.injected = L.state.injected.length; out.fired = window.__onerror || 0; out.handlers = document.querySelectorAll('[onerror],[onclick]').length;
+    out.srcdoc = window.__srcdoc || 0; out.live = [...document.querySelectorAll('iframe,object,meta[http-equiv],a,[formaction]')].filter((e) => e.matches('iframe,object,meta') || [...e.attributes].some((a) => /^javascript:/i.test(a.value))).length;
     out.jsHrefs = [...document.querySelectorAll('a')].filter((a) => /^javascript:/i.test(a.getAttribute('href') || '')).length; out.kept = document.querySelectorAll('a[href^="https://news.test/news/p/"],a[href^="https://news.test/p/"]').length;`, { pre }), { base: 'https://news.test/news', stripScripts: false });
   assert.ok(o.injected > 0, 'rows were fetched into the page');
   assert.equal(o.fired, 0, 'an onerror of the fetched page ran in the host page');
   assert.equal(o.handlers, 0, 'event attributes were kept');
   assert.equal(o.jsHrefs, 0, 'a javascript: address was kept');
+  assert.equal(o.srcdoc, 0, 'a script in an iframe srcdoc ran in the host page');
+  assert.equal(o.live, 0, 'an iframe, object, meta refresh or javascript: svg / form address was kept');
   assert.ok(o.kept > 0, 'ordinary links are still there');
+});
+
+test('more control: a browser without the HTML sanitizer adds nothing of a fetched page, and says so', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.injected = L.state.injected.length; out.rows = document.querySelectorAll('tr.story').length; out.note = layerOf().querySelector('.note').textContent;`, { pre: `delete Element.prototype.setHTML; ${pagesOf('/news?p=')}` }), { base: 'https://news.test/news', stripScripts: false });
+  assert.equal(o.injected, 0);
+  assert.equal(o.rows, 25);
+  assert.equal(o.n1, o.n0);
+  assert.match(o.note, /no HTML sanitizer/);
 });
 
 // ---- round 2: video stills and slow lazy pictures ----

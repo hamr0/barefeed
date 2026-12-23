@@ -153,18 +153,19 @@ export function readArticle(document, { site, base, lib } = {}) {
   // loses every chunk but the first. When Readability found under 60% of the text blocks of the page's text box, those blocks are read
   // gathered in one box instead; its text and pictures replace the first reading's, the title and byline stay. The text box is the one
   // <article>, else (on a page that says og:type article) the nearest ancestor of Readability's first paragraph holding 60% of the page's text blocks. Comment and
-  // complementary regions are not counted and not gathered.
+  // complementary regions are not counted and not gathered; a region that holds Readability's first paragraph is neither, whatever
+  // it is called (a text wrapper named "has-comments").
   {
     const d = document.cloneNode(true), arts = d.querySelectorAll('article');
+    const first = new DOMParser().parseFromString(r.content, 'text/html').querySelector('p');
+    const t = first && squash(first.textContent), lead = t && [...d.querySelectorAll('p')].find((p) => squash(p.textContent) === t);
     const blocksIn = (root) => [...root.querySelectorAll('p,h2,h3,h4,blockquote,ul,ol,figure,pre')].filter((e) => {
       const c = e.closest('[id*="comment" i],[class*="comment" i],[role="complementary"]');
-      return !(c && c !== root && root.contains(c)) && !e.parentElement.closest('p,blockquote,ul,ol,figure,pre,a,nav,aside,footer,button');
+      return !(c && c !== root && root.contains(c) && !(lead && c.contains(lead))) && !e.parentElement.closest('p,blockquote,ul,ol,figure,pre,a,nav,aside,footer,button');
     });
     const size = (list) => list.reduce((n, e) => n + squash(e.textContent).length, 0);
     let root = arts.length === 1 ? arts[0] : null, blocks = root && blocksIn(root);
     if (!root && /article/i.test((document.querySelector('meta[property="og:type"]') || {}).content || '')) {
-      const first = new DOMParser().parseFromString(r.content, 'text/html').querySelector('p');
-      const t = first && squash(first.textContent), lead = t && [...d.querySelectorAll('p')].find((p) => squash(p.textContent) === t);
       const all = lead && size(blocksIn(d.body));
       for (let a = lead && lead.parentElement; a && !root; a = a.parentElement) {
         const list = blocksIn(a);

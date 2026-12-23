@@ -32,15 +32,33 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
   const lines = new Set([...kept].map(lineOf)), words = new Map();   // words: how much kept text outside links each line holds
   for (const s of kept) if (!at(s, 'a')) words.set(lineOf(s), (words.get(lineOf(s)) || 0) + s.t.length);
   const linked = new Map();   // each link's whole text: "19 comments" is a counter though "comments" alone is not
-  for (const s of segs) { const a = at(s, 'a'); if (a) linked.set(a.id, linked.has(a.id) ? linked.get(a.id) + ' ' + s.t : s.t); }
-  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote); elsewhere only
-  // in a line with a sentence's worth of kept words around it (else it is a tag, an author or a counter beside a label) and when
-  // the caller's line filters do not call it chrome. In running text also the punctuation and numbers those filters take when
-  // they stand alone.
+  const readable = new Set();   // links that show a word or a number (a bare "…" beside a hidden "comments" is a counter not loaded)
+  for (const s of segs) {
+    const a = at(s, 'a');
+    if (!a) continue;
+    linked.set(a.id, linked.has(a.id) ? linked.get(a.id) + ' ' + s.t : s.t);
+    if (!s.sr && /[\p{L}\p{N}]/u.test(s.t)) readable.add(a.id);
+  }
+  // The list item a piece sits in and its list, else null (a post that is itself an <li> is in no list of its own). A list's items
+  // are counted as worded (text of the post's own) or not: it is part of the post's text when more of them are than are not.
+  const itemOf = (s) => { const p = s.path || [], i = p.findLastIndex((x) => x.k === 'li'), list = p.slice(0, Math.max(0, i)).findLast((x) => x.k === 'ul' || x.k === 'ol'); return list ? { li: p[i].id, list: list.id } : null; };
+  const items = new Map();   // list -> item -> worded
+  for (const s of segs) {
+    const it = itemOf(s);
+    if (!it) continue;
+    if (!items.has(it.list)) items.set(it.list, new Map());
+    items.get(it.list).set(it.li, items.get(it.list).get(it.li) || (kept.has(s) && !at(s, 'a') && /\p{L}/u.test(s.t)));
+  }
+  const inList = (s) => { const it = itemOf(s), all = it && [...items.get(it.list).values()]; return !!it && (items.get(it.list).get(it.li) || all.filter(Boolean).length > all.length / 2); };
+  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote); in a list item
+  // that has words of its own, or whose list is part of the text (a bullet that is only a link); elsewhere only in a line with a
+  // sentence's worth of kept words around it (else it is a tag, an author or a counter beside a label). The last two only when the
+  // caller's line filters do not call it chrome. In running text also the punctuation and numbers those filters take when they
+  // stand alone.
   const inSentence = (s) => {
     if (s.btn || s.sr) return false;
     const a = at(s, 'a');
-    if (a) return !!at(s, 'p', 'quote') || (words.get(lineOf(s)) >= SENTENCE_MIN && !chrome(linked.get(a.id)));
+    if (a) return !!at(s, 'p', 'quote') || ((words.get(lineOf(s)) >= SENTENCE_MIN || (readable.has(a.id) && inList(s))) && !chrome(linked.get(a.id)));
     return lines.has(lineOf(s)) && !!at(s, 'p', 'h', 'li', 'quote', 'pre') && (s.t.length < 2 || /^[\d.,]+[kKM]?$/.test(s.t));
   };
   const take = segs.filter((s) => kept.has(s) || inSentence(s));

@@ -6,7 +6,9 @@ import { cleanAuthor, relTime, splitPictures, videosOf, REL_UNITS } from './fiel
 import { htmlToText, hasMarkup } from '../routes/text.mjs';
 import { compose, matchPieces, linesOf } from './rich.mjs';
 
-const TIME_LINE = new RegExp(`^\\d+\\s*(${REL_UNITS})\\b.*(•|ago|geleden)?$`, 'i');
+// A line that IS a time or reading time: number and unit, then at most "ago" / "geleden" / "read", then the end or a separator
+// ("3h • Edited"). Words going on after it make a sentence ("3 hrs a day of practice").
+const TIME_LINE = new RegExp(`^\\d+\\s*(${REL_UNITS})\\b\\.?(\\s+(ago|geleden|read))?\\s*($|[•·|])`, 'i');
 
 const COUNT_LINK = /^[\d.,]+[kKM]?(\s|$)/;   // "0 Go to comments": a counter, not text
 // a text leaf that is not post text: counters, times, the author echo, markers, engagement lines
