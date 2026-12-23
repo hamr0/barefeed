@@ -15,7 +15,8 @@ Code today: `ext/lib/extract/markdown.mjs` (the writer), `ext/lib/extract/normal
 | `time_text` | Only when the page has nothing but a relative time ("4d ago", "1h"): the text as shown, plus an approximate ISO value for sorting. Shown when `time` is empty. |
 | `text` | The post's own words. One line per paragraph. No UI text (Like, Reply, Show more, counts, "Score of 1"). |
 | `images` | Absolute https URLs of the post's pictures. No duplicates, no avatars, no icons. |
-| `videos` | A still image plus the link to play it on the site (`{poster, link}`). Videos are never played. |
+| `videos` | A still image plus the link to play it on the site (`{poster, link, src?}`). `src` is a plain mp4, webm or ogg file, which the card plays (muted, no autoplay, nothing loads before play); streaming formats are never played. |
+| `blocks` | Optional, page routes and articles: the text with its structure (paragraphs, lists, bold, links, quotes, code). `text` is derived from it; the card draws `blocks` when present. |
 | `link` | Absolute https URL to read the rest or go to the source. |
 | `link_kind` | `post` (the post itself), `article` (the page the post points to), `author` (the author's profile, when the site gives no post link). |
 | `discussion` | Optional. Absolute https URL of the site's own page for the conversation about the post, when `link` goes elsewhere (Hacker News `item?id=`, Lobsters `/s/`). Not set when `link` is already on the site (Stack Overflow, YouTube). |
@@ -56,7 +57,7 @@ Each post is drawn from its Markdown inside a white card on a light grey page:
 
 1. No UI text in any field: no buttons, menu items, counts or "Show more".
 2. No empty image marks: a picture without a URL is not written.
-3. Every link is absolute and https. Relative links are resolved against the page's own origin.
+3. Every link is absolute and http or https. Relative links are resolved against the page's own address.
 4. Times are times. A bare "1M", "87K" or "12m" next to a video or post is a view count or a number, never a time. Relative times are accepted only in words ("2 hours ago", "3d ago").
 5. Reposts are dropped by default. Ads, "likes this / commented" activity and authors the user does not follow are dropped too.
 6. An item with no author, no time and no link is page furniture ("Start a post", "New posts"), not a post. Dropped.

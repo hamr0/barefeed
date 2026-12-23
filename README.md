@@ -20,7 +20,7 @@ barefeed uses RSS wherever it exists. Where it doesn't, it reads the page you ar
 
 ## Status
 
-**Work in progress.** There is nothing to install yet.
+**Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). It stores nothing.
 
 Module 0, the extractor test, passed on all three sites, logged in, on their chronological views:
 
@@ -32,10 +32,12 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 
 ## How it works
 
+This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed); following sources, the merged chronological scroll and storage come later.
+
 - **RSS first, always.** News, blogs and YouTube subscriptions come in through their feeds (RSS, Atom, JSON Feed).
 - **Extractor as the fallback.** For sites with no feed, barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
 - **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Everything is sorted by post time.
-- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Videos are a picture and a link back.
+- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
 - **Stays in your browser.** Posts are stored locally and deleted after 30 days, unless starred.
 
 ## What it will not do
@@ -43,7 +45,7 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 - Post, like, reply or write anything to a site. It only reads.
 - Use AI, a server, an account or a paid service.
 - Sync across devices, run on a phone, or run in Chrome.
-- Play video, expand cut-off posts, or show comment threads.
+- Play streaming video (HLS, DASH), expand cut-off posts, or show comment threads.
 
 ## bare suite
 

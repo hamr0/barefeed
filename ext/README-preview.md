@@ -1,6 +1,6 @@
 # barefeed preview (Firefox)
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. Nothing is stored, nothing is sent anywhere. The only network request it can make is the page's own advertised feed, and only when you press "Use this site's feed".
+A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. Nothing is stored and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), and the pictures and video stills the cards show.
 
 ## Build
 
@@ -23,13 +23,13 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Use
 
 1. Open a page, click the barefeed button (or press Alt+Shift+B). Firefox may ask for no permission; it only touches the tab you clicked.
-2. The layer covers the page: a caption and a stats strip on top, one column of cards below (author, time, text, pictures up to 320 px wide, "video" still with a link, Original / Discussion links).
-3. Esc, the Close button, or clicking the barefeed button again removes the layer. The page underneath is untouched.
+2. The layer covers the page: a caption and a stats strip on top, one column of cards below (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
+3. Esc, the Close button, or clicking the barefeed button again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip. Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
 5. If the site advertises a feed, "Use this site's feed" appears in the strip and redraws from that feed. "Read the page again" goes back.
 6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with the caption saying why and a "Show page reading anyway" button. Without a feed the page reading stays, with a warning in the caption.
 7. If nothing passes, you get a "Can't read this page cleanly" panel with the same stats instead of an empty layer.
-8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: only its text, headings and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
+8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: its text, headings, links, emphasis, lists, quotes, tables, code blocks (line breaks and indentation kept) and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
 
 ## The caption
 
@@ -55,7 +55,7 @@ A detected-but-unread protocol keeps its note in the text and the pill shows wha
 
 Sectioned pages (a news front page: several sections, each a grid of cards): same-shaped containers are read as one list, and a card that is several story cards (each its own block with its own link and a headline) is cut into them (ext/lib/extract/shape.mjs `unite`, `split`).
 
-The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (one post far longer than the rest, made of many headline-sized lines).
+The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (a post's own element holding two or more separate headlines, on more than 15% of posts).
 
 ## The stats strip
 
@@ -77,7 +77,8 @@ The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have t
 - While Load more reads, the layer is taken off the screen for the length of the read, so the readers never mistake the layer's own cards for the page's list.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge.
-- The preview was tested on saved pages in Chromium; this is its first run in Firefox.
+- Automated tests run on saved pages in headless Chromium only; behaviour in Firefox is checked by hand (all M1 live checks passed, 2026-12-23).
+- On some pages (dev.to's front page) the titles are missing from the cards read as a labelled feed; fixing this is the first task of M2.
 
 ## Pages to try
 

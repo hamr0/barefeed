@@ -342,3 +342,14 @@ LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it
 - Fix: Mozilla Readability (vendored from barebrowse like the tree reader) finds the text. A page is an article when Readability finds a long readable text (1500 characters, 4 paragraphs, `isProbablyReaderable`) and the page says article (`og:type`, or the text sits in one `<article>`), whatever the list readers found; or when the page says nothing and the list reading is small next to the text (the old rule, kept for Reddit post pages and plain blogs), with the 3-`<article>` feed guard kept on that path. A text that is mostly links, or whose cleaned content holds 3 or more `<article>` elements, is never an article.
 - Measured on the 104 saved pages (not the sealed set): the article pages above plus one Blogger post became articles; no other page changed caption or card count. Not run: apnews and a few others (the headless harness times out on them with the old build too).
 - Readability drops pictures that sit above the chosen text (Reddit post media), so pictures standing before the first paragraph are read by the usual picture rules when Readability found none of its own. The line beside the title (byline, place, team) and the page's own button (Apply) come from the block that holds the title.
+
+## 2026-12-23: branch review before the M1 merge
+
+Found by reproduction on synthetic pages and saved public pages; none blocks M1, all are open.
+
+- **Picture addresses with commas are cut.** `srcset` is split on every comma, so image CDNs that put commas in the address (Substack, Cloudinary) give broken pictures in post cards and above articles: 24 of 24 on the saved Substack page. Commas are legal inside a srcset address.
+- **The next-page fetch outlives the layer.** It has no abort and no time limit: closing during the fetch leaves the fetched items in the page, and a fetch that never answers leaves "Load more" stuck.
+- **Header patterns match ordinary headlines.** A short line ending in "follows", "boosted" or "shared this" is read as activity and the post is dropped.
+- **A JSON link is not a feed.** An oEmbed link counts as one, and an empty feed replaces the page reading.
+- **Load more can press a button inside the last post** ("Show more" on the post itself).
+- **Feeds are decoded as UTF-8 only.**
