@@ -7,7 +7,8 @@
 //     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
-//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, x, y, w, h, dbg, facts? }]
+//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, x, y, w, h, dbg, facts? | segs? }]
+//     segs (tree-finder blocks) / facts.segs: the block's text pieces with their structure, for rich.mjs.
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
   // urn:li:(activity|share|ugcPost):<id> has no anchor on the page; the post lives at /feed/update/<urn>/ (seen on LinkedIn).
@@ -206,28 +207,52 @@ export function readFields(reqs, opts = {}) {
     };
   };
 
-  // ---- raw facts of a DOM-shape item: every link, visible text piece (with the block it sits in), date-ish attribute ----
+  // ---- raw facts of a block: every link, text piece (with the elements it sits in) and date-ish attribute ----
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const readFacts = (els) => {
-    const blockId = new Map();
-    const blockOf = (n) => {
-      let p = n.parentElement;
-      while (p && /^inline/.test(getComputedStyle(p).display)) p = p.parentElement;
-      if (!blockId.has(p)) blockId.set(p, blockId.size);
-      return blockId.get(p);
+  // Text pieces in reading order: { t, sp (white space before it), br (a line break before it), path, btn, sr, lines?, raw? }.
+  // path = the elements from the block down that shape the text: { id, k (p h li ul ol quote pre strong em a), href, block }.
+  // deep: walk as the tree reader does (shadow roots, slots). skip(el, style) prunes a subtree, shows(el) judges a text piece.
+  const KIND = { P: 'p', LI: 'li', UL: 'ul', OL: 'ol', BLOCKQUOTE: 'quote', PRE: 'pre', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', A: 'a' };
+  const textPieces = (els, { deep, skip, shows }) => {
+    const out = [];
+    let gap = false, br = false, ids = 0;
+    const rec = (n, path, btn, sr, keep) => {
+      if (n.nodeType === 3) {
+        const raw = n.nodeValue, t = squash(raw), pre = path.some((x) => x.k === 'pre');
+        if (!t || !shows(n)) { if (!t) gap = true; return; }
+        const seg = { t, sp: gap || /^\s/.test(raw), br: br || (keep && /^\s*\n/.test(raw)), path, btn, sr };
+        if (pre) seg.raw = raw;
+        else if (keep && raw.trim().includes('\n')) seg.lines = raw.split('\n').map(squash).filter(Boolean);
+        out.push(seg);
+        gap = /\s$/.test(raw); br = !!keep && /\n\s*$/.test(raw);
+        return;
+      }
+      if (n.nodeType !== 1) return;
+      const cs = getComputedStyle(n);
+      if (skip(n, cs)) return;
+      if (n.tagName === 'BR') { br = true; return; }
+      const k = /^H[1-6]$/.test(n.tagName) ? 'h' : KIND[n.tagName], block = !/^(inline|contents)/.test(cs.display);
+      if (k || block) path = path.concat({ id: ++ids, k, block, ...(k === 'a' ? { href: abs(n.getAttribute('href')) } : {}) });
+      btn = btn || n.tagName === 'BUTTON' || n.getAttribute('role') === 'button';
+      // the screen-reader copy: taken out of sight, not out of the page
+      sr = sr || (cs.position === 'absolute' && (/^rect\(0px,? 0px/.test(cs.clip) || cs.clipPath === 'inset(50%)' || (cs.overflow === 'hidden' && n.offsetWidth <= 1)));
+      const assigned = deep && n.tagName === 'SLOT' ? n.assignedNodes({ flatten: true }) : [];
+      const kids = assigned.length ? assigned : deep && n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes;
+      for (const c of kids) rec(c, path, btn, sr, /^(pre|break-spaces)/.test(cs.whiteSpace));
     };
-    const anchors = [], segs = [], dates = [];
+    for (const el of els) rec(el, [], false, false, false);
+    return out;
+  };
+  const unseen = (e, cs) => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(e.tagName) || cs.display === 'none' || cs.visibility === 'hidden' || e.hasAttribute('hidden') || e.getAttribute('aria-hidden') === 'true';   // the tree reader's own rule
+  const readFacts = (els) => {
+    const anchors = [], dates = [];
+    const shows = (n) => !!n.parentElement && !n.parentElement.closest('script,style,noscript,template,button,svg,summary,details:not([open])') && n.parentElement.checkVisibility();
+    const segs = textPieces(els, { deep: false, skip: () => false, shows });
     for (const el of els) {
       for (const a of [...(el.matches('a[href]') ? [el] : []), ...el.querySelectorAll('a[href]')]) {
         const href = abs(a.getAttribute('href'));
         if (!href || /^(javascript:|#)/i.test(a.getAttribute('href')) || /^https?:\/\/[^/]+\/?#/.test(href)) continue;
         anchors.push({ href, text: squash(a.textContent), heading: !!a.closest('h1,h2,h3,h4,[role=heading]'), title: a.getAttribute('title') || '', cls: String(a.className || '') });
-      }
-      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let n = w.nextNode(); n; n = w.nextNode()) {
-        const t = squash(n.nodeValue), p = n.parentElement;
-        if (!t || !p || p.closest('script,style,noscript,template,button,svg,summary,details:not([open])') || !p.checkVisibility()) continue;
-        segs.push({ t, b: blockOf(n) });
       }
       for (const e of [...(el.matches('time,[title],[datetime]') ? [el] : []), ...el.querySelectorAll('time,[title],[datetime]')]) {
         const d = { datetime: e.getAttribute('datetime') || '', title: e.getAttribute('title') || '', text: squash(e.textContent).slice(0, 40) };
@@ -260,6 +285,7 @@ export function readFields(reqs, opts = {}) {
     const r = el.getBoundingClientRect();
     const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (req.facts) res.facts = readFacts(req.els || [el]);
+    else if (ref != null) res.segs = textPieces([el], { deep: true, skip: unseen, shows: () => true });
     out.push(res);
   }
   return out;

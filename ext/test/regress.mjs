@@ -19,10 +19,13 @@ export async function runM0(run) {
   return m0.finalize(all, sess);
 }
 export const sig = (p) => JSON.stringify([p.ref, p.author, p.link, p.link_kind, p.time, p.text, p.images, (p.videos || []).map((v) => v.poster), p.time_text && p.time_text.text]);
-export function diff(a, b) {   // lists of posts -> list of differences (order matters)
+// M0 kept a stand-alone age line ("5 hr. ago") in some post texts by mistake; the extractor drops it (approved
+// 2026-12-23). Removed from the expected side only, so the line coming back in new output still fails.
+const expected = (p) => p && { ...p, text: p.text.split('\n').filter((l) => !/^\d+ hr\. ago$/.test(l)).join('\n') };
+export function diff(a, b) {   // expected posts, new posts -> list of differences (order matters)
   const out = [];
   if (a.length !== b.length) out.push(`count ${a.length} vs ${b.length}`);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) if (!a[i] || !b[i] || sig(a[i]) !== sig(b[i])) out.push(`#${i}: ${a[i] ? a[i].ref : '-'} vs ${b[i] ? b[i].ref : '-'}`);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if (!a[i] || !b[i] || sig(expected(a[i])) !== sig(b[i])) out.push(`#${i}: ${a[i] ? a[i].ref : '-'} vs ${b[i] ? b[i].ref : '-'}`);
   return out;
 }
 const COUNTERS = ['dropped_offcolumn', 'dropped_unlabelled', 'dropped_social', 'dropped_notfollowed'];

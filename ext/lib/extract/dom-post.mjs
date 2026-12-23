@@ -2,9 +2,10 @@
 // Pure functions, no DOM. The reader supplies pictures, still frames and exact time; the choices here pick the main link
 // (and the discussion link), the author, the time, and the text.
 //
-//   facts = { anchors: [{ href, text, heading, title, cls }], segs: [{ t, b }], dates: [{ datetime, title, text }] }
+//   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
 import { splitPictures, videosOf } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
+import { compose, linesOf } from './rich.mjs';
 
 // ---------- links ----------
 const USER_PATH = /\/(?:users?|u|profile|member|channel|c)\/[^/?#]+|\/@[^/?#]+|\/~[^/?#]+|\/user\?id=|\/(?:in|company)\/[^/?#]+/i;
@@ -57,7 +58,7 @@ export const iso = (s) => {
 // Relative time in words ("2 hours ago", "3 days ago", "Streamed 5 minutes ago"). A bare "1M" / "87K" / "12m" is a count, never a time.
 const UNITS = { second: 1, sec: 1, minute: 60, min: 60, hour: 3600, hr: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
 const SHORT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
-const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\s+ago\b|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\s+ago$/i;
+const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/i;
 export function relativeTime(t, now = Date.now()) {
   t = String(t);
   const m = t.match(REL_WORDS);
@@ -81,21 +82,13 @@ export function pickTime(fieldsTime, dates, segs) {
 // UI words and count lines: whole line only.
 const UI = /^(?:hide|flag|past|web|favorite|discuss|vote|upvote|downvote|reply|share|save|more|by|via|on|from|to|ago|new|live|now playing|watch later|add to queue|no comments?|built by|score of -?\d+|reputation score [\d.,]+[kKmM]?|asked|answers?|views?|votes?|-\d+|\d[\d.,]*\s+stars?(?:\s+today)?|feed post|\d+\.|[|•·\-–—.:,()/]+|\d[\d.,]*\s*[kKMm]?|\d[\d.,]*\s*(?:votes?|answers?|answer|vote|views?|comments?|replies|reply|stars?|forks?|points?)|(?:authored|submitted|posted|asked|answered|modified) (?:by|\d.*)|\(?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?\)?|\d{1,2}:\d{2}(?::\d{2})?|please reload this page\.?|sponsor(?: @\S+)?|view profile|sign in|log in)$/i;
 
-export function textOf(segs, { author, time_text, side = new Set() }) {
-  const kept = [];
-  for (const s of segs) {
-    const t = s.t;
-    if (t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || side.has(t) || (time_text && t.includes(time_text.text)) || relativeTime(t)) continue;
-    kept.push(s);
-  }
-  const lines = [];   // consecutive pieces in the same block are one line
-  for (const s of kept) {
-    const last = lines[lines.length - 1];
-    if (last && last.b === s.b) last.t += ' ' + s.t; else lines.push({ b: s.b, t: s.t });
-  }
-  const seen = new Set();
-  return lines.map((l) => l.t).filter((t) => (seen.has(t) ? false : seen.add(t))).join('\n');
+export function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
+  const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || !!relativeTime(t);
+  const kept = new Set(segs.filter(({ t }) => !chrome(t) && !side.has(t)));
+  const chars = [...kept].reduce((n, s) => n + s.t.length, 0);
+  return { chars, blocks: compose(segs, kept, chrome, { once: true, own }) };
 }
+export const textOf = (segs, opts) => linesOf(blocksOfSegs(segs, opts).blocks);
 
 // f = readFields result, facts = f.facts, origin = the page's origin, owner = the profile page's name (YouTube channel) or null
 export function buildDomPost(site, f, facts, origin, owner = null) {
@@ -106,8 +99,9 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   const { images, stills } = splitPictures(f.images, f.posters);
   // other links in the item (tags, domain, comment count, channel names) are metadata, not post text
   const side = new Set(facts.anchors.filter((a) => a.href !== link).map((a) => a.text));
-  const text = textOf(facts.segs, { author, time_text, side });
+  const { blocks, chars } = blocksOfSegs(facts.segs, { author, time_text, side, own: [link, discussion].filter(Boolean) }), text = linesOf(blocks);
   const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null, headlines: f.headlines };
+  if (blocks.length) Object.assign(post, { blocks, chars });
   if (discussion) post.discussion = discussion;
   return post;
 }

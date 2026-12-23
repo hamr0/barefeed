@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '../bundle.mjs';
+import { relTime, samePage } from '../lib/extract/fields.mjs';
 import { FIX } from './helpers.mjs';
 import { runInPage, runInLivePage, skipChromium } from './page.mjs';
 
@@ -932,4 +933,73 @@ test('article date: a link title that only has a number in it ("Windows Server 2
   assert.doesNotMatch(none.by || '', /\d{4}-\d\d/, none.by);
   const dated = runInPage(mk('<a href="/c" title="Thursday, December 5, 2024 at 3:12 PM">three</a>'), scenario(richFacts), { base: BASE });
   assert.match(dated.by, /2024-12-05/);
+});
+
+// A labelled-feed text post keeps its structure (the user's Reddit post came out one word group per line). Markup made up here.
+const richPost = (i) => `<article aria-label="Post ${i}" author="someone${i}">
+  <a class="over" href="/r/s/comments/${i}/slug"><span class="sr">A tool built for shells ${i}</span></a>
+  <div><a href="/who/someone${i}">someone${i}</a> <span><time datetime="2026-12-20T10:00:00Z">21 hr. ago</time></span></div>
+  <div><a href="/r/s/comments/${i}/slug"><span>A tool built for shells ${i}</span></a></div>
+  <div class="body">
+    <p>It cleans history for <strong>Bash</strong>, <code>zsh</code>, and <em>Fish</em> in one go.</p>
+    <ul><li><p>Search</p><ul><li><p>Press <code>Alt+P</code> to <a href="https://tool.test/sum">sum it up</a> quickly.</p></li></ul></li><li><p>Preview</p></li></ul>
+    <ol><li><p>Download it</p></li><li><p>Run <strong>smart-history</strong>.</p></li></ol>
+    <blockquote><p>No key required.</p></blockquote>
+    <pre>sudo apt install x
+smart-history</pre>
+    <p dir="auto">Do not <a href="javascript:alert(1)">press here</a> ever.</p>
+  </div>
+  <div><button>Upvote</button> <span>12</span> <button>Share</button> <button>Reply</button></div>
+</article>`;
+const richPage = `<!doctype html><title>Feed</title><style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.over{display:block;height:1px}</style><body><main><div role="feed">${[0, 1, 2, 3, 4, 5].map(richPost).join('')}</div></main></body>`;
+test('labelled-feed post: paragraphs, nested bullets, numbered list, bold, code and links inside their sentences; title once; no time, author or buttons', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(richPage, scenario(`const c = layerOf().querySelectorAll('article')[0]; const q = (s) => [...c.querySelectorAll(s)].map((e) => e.textContent);
+  out.tag = capTag(layerOf()); out.cls = c.className; out.p = q('p'); out.nested = q('ul > li > ul > li'); out.ul = q(':scope > ul > li > p'); out.ol = q('ol > li'); out.strong = q('strong'); out.em = q('em'); out.quote = q('blockquote'); out.pre = q('pre');
+  out.links = [...c.querySelectorAll('p a')].map((a) => [a.textContent, a.getAttribute('href')]); out.body = [...c.children].filter((e) => e.className !== 'head' && e.className !== 'links').map((e) => e.textContent).join(' ');
+  out.text = globalThis.__barefeedLayer.state.posts[0].text;`, { runOpts: ', autoFill: false' }), { base: BASE });
+  assert.equal(o.tag, TAG[3]);
+  assert.equal(o.cls, '', 'a feed card, not the reader view');
+  assert.equal(o.p[1], 'It cleans history for Bash, zsh, and Fish in one go.');
+  assert.deepEqual(o.nested, ['Press Alt+P to sum it up quickly.']);
+  assert.deepEqual(o.ul, ['Search', 'Preview']);
+  assert.deepEqual(o.ol, ['Download it', 'Run smart-history.']);
+  assert.deepEqual(o.strong, ['Bash', 'smart-history']);
+  assert.deepEqual(o.em, ['Fish']);
+  assert.deepEqual(o.quote, ['No key required.']);
+  assert.deepEqual(o.pre, ['sudo apt install x\nsmart-history']);
+  assert.deepEqual(o.links, [['sum it up', 'https://tool.test/sum']], 'the javascript: link is plain text, and so is the title (a link to the post itself)');
+  assert.ok(o.p.includes('Do not press here ever.'), o.p.join(' / '));
+  assert.equal(o.text.match(/A tool built for shells 0/g).length, 1, o.text);
+  assert.equal(o.body.match(/A tool built for shells 0/g).length, 1, o.body);
+  for (const t of [o.text, o.body]) assert.doesNotMatch(t, /hr\. ago|someone0|Upvote|Share|Reply|\b12\b/);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('time written "21 hr." is read as a time', () => {
+  const b = { role: 'article', name: '', children: [{ role: 'StaticText', name: '21 hr. ago', children: [] }] };
+  assert.ok(Math.abs(Date.now() - 21 * 3600e3 - Date.parse(relTime(b).approx)) < 5000);
+});
+
+// Reddit's home wraps a post's preview (and title) in a link to the post itself: that is how the site opens it, not a link of the
+// text. Markup made up here.
+const wrappedPost = (i) => `<article aria-label="Post ${i}" author="maker${i}"><div><a href="/who/maker${i}">maker${i}</a> <time datetime="2026-12-20T10:00:00Z">2 hr. ago</time></div>
+  <a href="/r/s/comments/${i}/slug/#top"><div><span>A question about deciding things ${i}</span></div></a>
+  <a href="/r/s/comments/${i}/slug"><div><p>The whole preview of this post sits inside a link to the post, long enough to be a paragraph of its own.</p></div></a>
+  <div><p>See <a href="https://other.test/paper">the paper</a> and <a href="/r/s/comments/${i}/slug?sort=new">the newest replies</a> first.</p></div>
+  <div><button>Share</button></div></article>`;
+test('a link to the post itself is plain text (wrapper, title); a link elsewhere and one with another query stay', { skip: skipChromium || skipBuild }, () => {
+  const html = `<!doctype html><title>Feed</title><body><main><div role="feed">${[0, 1, 2, 3, 4, 5].map(wrappedPost).join('')}</div></main></body>`;
+  const o = runInPage(html, scenario(`const c = layerOf().querySelector('article'); out.links = [...c.querySelectorAll('p a')].map((a) => [a.textContent, a.getAttribute('href')]);
+  out.p = [...c.querySelectorAll('p')].map((e) => e.textContent); out.own = [...c.querySelectorAll('.links a')].map((a) => a.getAttribute('href'));`, { runOpts: ', autoFill: false' }), { base: BASE });
+  assert.deepEqual(o.links, [['the paper', 'https://other.test/paper'], ['the newest replies', 'https://news.test/r/s/comments/0/slug?sort=new']]);
+  assert.ok(o.p.includes('The whole preview of this post sits inside a link to the post, long enough to be a paragraph of its own.'), o.p.join(' / '));
+  assert.ok(o.p.includes('A question about deciding things 0'));
+  assert.match(o.own[0], /^https:\/\/news\.test\/r\/s\/comments\/0\/slug/, 'the card still links the post');
+});
+
+test('samePage: hash and trailing slash do not count, the query does', () => {
+  assert.ok(samePage('https://a.test/p/1/#c', 'https://a.test/p/1'));
+  assert.ok(!samePage('https://a.test/item?id=1', 'https://a.test/item?id=2'));
+  assert.ok(!samePage('https://a.test/p/1', 'https://b.test/p/1'));
+  assert.ok(!samePage('not a url', 'not a url'));
 });

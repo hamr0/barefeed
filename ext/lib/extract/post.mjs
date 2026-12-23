@@ -2,8 +2,16 @@
 // publish() turns a draft that passed the filters into the post other code sees.
 import { squash, textOf, firstHeading } from './tree.mjs';
 import { AD_RE, adMarker, notFollowed, socialContext, isEngagement } from './filters.mjs';
-import { cleanAuthor, relTime, splitPictures, videosOf } from './fields.mjs';
+import { cleanAuthor, relTime, splitPictures, videosOf, REL_UNITS } from './fields.mjs';
 import { htmlToText, hasMarkup } from '../routes/text.mjs';
+import { compose, matchPieces, linesOf } from './rich.mjs';
+
+const TIME_LINE = new RegExp(`^\\d+\\s*(${REL_UNITS})\\b.*(•|ago|geleden)?$`, 'i');
+
+const COUNT_LINK = /^[\d.,]+[kKM]?(\s|$)/;   // "0 Go to comments": a counter, not text
+// a text leaf that is not post text: counters, times, the author echo, markers, engagement lines
+const isChrome = (t, author) => /^Item \d+ of \d+$/.test(t) || t.length <= 1 || /^[\d.,kKM]+$/.test(t) || TIME_LINE.test(t) || t === author
+  || /^(r\/|u\/)\S+$/.test(t) || AD_RE.test(t) || isEngagement(t);
 
 // Text of a post: StaticText leaves outside buttons, without the author echo, counters, relative times, markers,
 // engagement lines, and the activity header (skipNode).
@@ -14,13 +22,11 @@ export function postText(block, author, skipNode = null) {
     if (n.role === 'StaticText') {
       let t = squash(n.name);
       if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
-      if (!inBtn && !/^Item \d+ of \d+$/.test(t) && t.length > 1 && !/^[\d.,kKM]+$/.test(t)
-        && !/^\d+\s*(s|m|h|d|w|mo|y|mins?\.?|uur|u)\b.*(•|ago|geleden)?$/i.test(t) && t !== author
-        && !/^(r\/|u\/)\S+$/.test(t) && !AD_RE.test(t) && !isEngagement(t)) parts.push(t);
+      if (!inBtn && !isChrome(t, author)) parts.push(t);
       return;
     }
     n.children.forEach((c) => rec(c, inBtn || n.role === 'button'
-      || (n.role === 'link' && author && n.name.startsWith(author)) || (n.role === 'link' && /^[\d.,]+[kKM]?(\s|$)/.test(n.name))));
+      || (n.role === 'link' && author && n.name.startsWith(author)) || (n.role === 'link' && COUNT_LINK.test(n.name))));
   };
   rec(block, false);
   return parts.join('\n');
@@ -29,6 +35,15 @@ export function postText(block, author, skipNode = null) {
 // Activity headers of a batch of blocks, computed before the page read so the read can skip the header's anchors.
 export const contextsOf = (blocks) => blocks.map(socialContext);
 export const skipRef = (ctx) => (ctx && !ctx.only ? ctx.hdr.ref : null);
+
+// The post's words are the tree's; the page's text pieces say how they are set (paragraphs, lists, links). Text comes from the
+// blocks. A block whose words cannot all be found among the pieces keeps one line per tree leaf.
+function body(text, segs, author, own) {
+  const kept = segs && matchPieces(segs, text ? text.split('\n') : []);
+  const blocks = kept ? compose(segs, kept, (t) => isChrome(t, author) || COUNT_LINK.test(t) || (!!author && t.startsWith(author)), { own }) : [];
+  // chars = the size of the words the line filters keep, without what the blocks add to them: what the article test is measured on
+  return blocks.length ? { text: linesOf(blocks), blocks, chars: text.length } : { text };
+}
 
 // meta = the page-side reading of this block ({} when there is none)
 export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
@@ -42,7 +57,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     ad: adMarker(block), heading: firstHeading(block), context: ctx ? ctx.line : null, notFollowed: notFollowed(block),
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
-    author, text: postText(block, author, ctx && !ctx.only ? ctx.hdr : null),
+    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null), m.segs, author, m.link ? [m.link] : []),
     images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
     time: m.time || null,

@@ -5,6 +5,10 @@ import { walk } from './tree.mjs';
 // The one http(s) check: a URL (resolved against base when given) as its normalized href, or null for any other scheme or a non-URL.
 export const safeUrl = (v, base) => { try { const u = new URL(v, base); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; } };
 
+// Two addresses of one page: the same but for the hash and a trailing slash. The query counts (item?id=1 is not item?id=2).
+const pageOf = (v) => { try { const u = new URL(v); return u.origin + u.pathname.replace(/\/+$/, '') + u.search; } catch { return null; } };
+export const samePage = (a, b) => pageOf(a) !== null && pageOf(a) === pageOf(b);
+
 // ---------- pictures ----------
 // Identity: trailing id token of the filename (no extension, size or query params) plus its directory, so
 // preview.redd.it/<slug>-v0-<id>.jpg?width=.. and i.redd.it/<id>.jpg collide, while LinkedIn document pages
@@ -44,8 +48,10 @@ export function videosOf(stills, files, link) {
 }
 
 // ---------- relative time ----------
+// The short units ("19m", "21 hr.", "3 uur"), for every rule that reads a time written this way.
+export const REL_UNITS = 's|mins?|m|hrs?|h|uur|u|d|w|mo|y';
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
-const UNIT = { s: 1, m: 60, min: 60, h: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
+const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
 const MONTHS = { jan: 0, feb: 1, mar: 2, mrt: 2, apr: 3, may: 4, mei: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, okt: 9, nov: 10, dec: 11 };
 function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or last year if that would be in the future
   const m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})$/) || t.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?$/);
@@ -59,8 +65,8 @@ function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or 
   return d.toISOString();
 }
 // StaticText may carry trailing noise ("2d • Edited"); link/generic names must be the time alone.
-const REL_LOOSE = /^(\d+)\s*(s|min|m|h|uur|u|d|w|mo|y)\b\.?\s*(ago|geleden|•)?/i;
-const REL_EXACT = /^(\d+)\s*(s|min|m|h|uur|u|d|w|mo|y)\.?(?:\s*(?:ago|geleden|•))?$/i;
+const REL_LOOSE = new RegExp(`^(\\d+)\\s*(${REL_UNITS})\\b\\.?\\s*(ago|geleden|•)?`, 'i');
+const REL_EXACT = new RegExp(`^(\\d+)\\s*(${REL_UNITS})\\.?(?:\\s*(?:ago|geleden|•))?$`, 'i');
 export function relTime(block) {
   let hit = null;
   walk(block, (n) => {
@@ -68,7 +74,7 @@ export function relTime(block) {
     const t = n.name.trim();
     if (t.length >= 20) return;
     const m = t.match(n.role === 'StaticText' ? REL_LOOSE : REL_EXACT);
-    if (m) { hit = { text: t, approx: new Date(Date.now() - Number(m[1]) * UNIT[m[2].toLowerCase()] * 1000).toISOString() }; return; }
+    if (m) { hit = { text: t, approx: new Date(Date.now() - Number(m[1]) * UNIT[m[2].toLowerCase().replace(/^(hr|min)s$/, '$1')] * 1000).toISOString() }; return; }
     const a = absDay(t);
     if (a) hit = { text: t, approx: a };
   });

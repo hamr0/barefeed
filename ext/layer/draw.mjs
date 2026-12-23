@@ -15,7 +15,7 @@ button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
-article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
+article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article ul,article ol{margin:6px 0;padding-inline-start:1.5em}article li>p{margin:0}article p a,article li a{color:#0b6bcb}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
 .read{max-width:38em;margin:0 auto 10px;padding:20px 24px 26px;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222}.col:has(.read){max-width:780px}
 .read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h1{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
@@ -52,7 +52,7 @@ const mediaOf = (p) => {
   const out = [];
   for (const v of p.videos || []) {
     const pl = v.src ? player(v.src, v.poster || stillOf(v.link)) : null;
-    const i = pl ? null : picture(v.poster || stillOf(v.link)), l = p.blocks && pl ? null : link(v.link, '▶ video');   // an article's own player needs no link back to the article
+    const i = pl ? null : picture(v.poster || stillOf(v.link)), l = p.article && pl ? null : link(v.link, '▶ video');   // an article's own player needs no link back to the article
     const ph = i || pl ? null : placeholder(v.link);
     if (pl) out.push(pl);
     if (i) out.push(i);
@@ -102,8 +102,8 @@ const blockNode = (b, p, inner) => {
 export function card(p) {
   const a = el('article');
   const text = (tag, cls, line) => { const t = el(tag, cls, line); t.dir = 'auto'; return t; };   // each post's text reads in its own direction; the frame keeps the layer's
-  const media = () => mediaOf(p.blocks ? { ...p, images: [] } : p);
-  if (p.blocks) {   // an article, set like a reader view: site, title, byline line, a rule, then the video (if any) and the blocks in page order
+  const media = () => mediaOf(p.article ? { ...p, images: [] } : p);
+  if (p.article) {   // an article, set like a reader view: site, title, byline line, a rule, then the video (if any) and the blocks in page order
     a.className = 'read';
     const site = link(p.link, (() => { try { return new URL(p.link).hostname.replace(/^www\./, ''); } catch { return p.source || ''; } })());
     if (site) { const d = el('div', 'site'); d.appendChild(site); a.appendChild(d); }
@@ -122,7 +122,8 @@ export function card(p) {
     for (const b of rest) { const n = blockNode(b, p); if (n) a.appendChild(n); }
   } else {
     a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
-    for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
+    if (p.blocks) for (const b of p.blocks) { const n = blockNode(b, p); if (n) a.appendChild(n); }   // the post's own structure
+    else for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
     for (const n of media()) a.appendChild(n);
   }
   const links = el('div', 'links');

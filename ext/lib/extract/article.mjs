@@ -40,7 +40,7 @@ function tidy(runs) {   // whitespace squashed across run boundaries, both ends 
   return trim(go(runs));
 }
 // leaf blocks: the runs and the plain text derived from them (the one place `text` is written)
-const leaf = (tag, runs) => { const r = tidy(runs), text = plain(r); return text ? { tag, runs: r, text } : null; };
+export const leaf = (tag, runs) => { const r = tidy(runs), text = plain(r); return text ? { tag, runs: r, text } : null; };
 // every text-carrying leaf of a block list, in order, whatever it sits in (list item, quote, table cell)
 export const leaves = (bs) => bs.flatMap((b) => (b.items ? b.items.flatMap(leaves) : b.quote ? leaves(b.quote) : b.table ? b.table.flat().filter((c) => c.text).map((c) => ({ tag: 'p', text: c.text })) : b.text ? [b] : []));
 
@@ -230,7 +230,7 @@ export function readArticle(document, { site, base, lib } = {}) {
       source: site, author: byline && byline.length <= 80 && !/\d/.test(byline) ? byline : null, time: when, time_text: null, meta: head.meta, minutes: Math.max(1, Math.round(words / READ_WPM)),
       text: [title, ...(head.meta ? [head.meta] : []), ...all.map((b) => b.text)].join('\n'),
       blocks: [{ tag: 'h1', runs: [title], text: title }, ...body], actions: head.actions, images: body.filter((b) => b.img).map((b) => b.img), videos: videosOf(stills, f.files, base),
-      link: base, link_kind: 'post', route: 4,
+      link: base, link_kind: 'post', route: 4, article: true,
     },
   };
 }
@@ -249,6 +249,6 @@ export function articleBeats(art, posts) {
   if (f.linkShare > ARTICLE.maxLinkShare || f.articles >= ARTICLE.maxArticles) return false;
   const long = f.readerable && f.chars >= ARTICLE.minChars && f.paras >= ARTICLE.minParas;
   if ((f.og || f.wrapped) && long) return true;
-  const read = posts.reduce((n, p) => n + String(p.text || '').length, 0);
+  const read = posts.reduce((n, p) => n + (p.chars ?? String(p.text || '').length), 0);
   return f.docArticles < ARTICLE.maxArticles && f.chars >= ARTICLE.minShort && (posts.length <= ARTICLE.maxPosts || long) && f.chars >= ARTICLE.ratio * read;
 }
