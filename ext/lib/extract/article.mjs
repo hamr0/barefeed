@@ -39,8 +39,9 @@ function tidy(runs) {   // whitespace squashed across run boundaries, both ends 
   };
   return trim(go(runs));
 }
-// leaf blocks: the runs and the plain text derived from them (the one place `text` is written)
-export const leaf = (tag, runs) => { const r = tidy(runs), text = plain(r); return text ? { tag, runs: r, text } : null; };
+// leaf blocks: the runs and the plain text derived from them (the one place `text` is written). A code block keeps its white space:
+// only its `text` is trimmed, so the first line's indentation is still drawn.
+export const leaf = (tag, runs) => { const r = tag === 'pre' ? runs : tidy(runs), text = plain(r).trim(); return text ? { tag, runs: r, text } : null; };
 // every text-carrying leaf of a block list, in order, whatever it sits in (list item, quote, table cell)
 export const leaves = (bs) => bs.flatMap((b) => (b.items ? b.items.flatMap(leaves) : b.quote ? leaves(b.quote) : b.table ? b.table.flat().filter((c) => c.text).map((c) => ({ tag: 'p', text: c.text })) : b.text ? [b] : []));
 
@@ -147,7 +148,9 @@ function headerOf(title, firstPara, time) {
 
 export function readArticle(document, { site, base, lib } = {}) {
   const parse = (doc) => { try { return new lib.Readability(doc).parse(); } catch { return null; /* a page Readability cannot parse is not an article */ } };
-  let r = parse(document.cloneNode(true));
+  // a <br> in a code block is a line break, set as one before Readability sees it (it takes two <br> in a row for a paragraph break)
+  const copy = () => { const c = document.cloneNode(true); c.querySelectorAll('pre br').forEach((b) => b.replaceWith('\n')); return c; };
+  let r = parse(copy());
   if (!r || !r.content) return null;
   // Readability keeps its top block and only the siblings that score >= 10; a body cut into chunks by ad slots under deep wrappers (BBC)
   // loses every chunk but the first. When Readability found under 60% of the text blocks of the page's text box, those blocks are read
@@ -156,7 +159,7 @@ export function readArticle(document, { site, base, lib } = {}) {
   // complementary regions are not counted and not gathered; a region that holds Readability's first paragraph is neither, whatever
   // it is called (a text wrapper named "has-comments").
   {
-    const d = document.cloneNode(true), arts = d.querySelectorAll('article');
+    const d = copy(), arts = d.querySelectorAll('article');
     const first = new DOMParser().parseFromString(r.content, 'text/html').querySelector('p');
     const t = first && squash(first.textContent), lead = t && [...d.querySelectorAll('p')].find((p) => squash(p.textContent) === t);
     const textElements = (root) => [...root.querySelectorAll('p,h2,h3,h4,blockquote,ul,ol,figure,pre')].filter((e) => {

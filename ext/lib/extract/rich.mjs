@@ -70,8 +70,8 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
   let cur = null;              // the line being filled: { key, tag, runs, inline: [{ id, c }], pre?, prose }
   const flush = () => {
     if (!cur) return;
-    const b = cur.pre != null ? { tag: 'pre', runs: [cur.pre], text: cur.pre.trim() } : leaf(cur.tag, cur.runs);
-    if (b && b.text && !(once && !cur.prose && lineTexts.has(b.text))) cur.into.push(b);
+    const b = cur.pre != null ? leaf('pre', [cur.pre]) : leaf(cur.tag, cur.runs);
+    if (b && !(once && !cur.prose && lineTexts.has(b.text))) cur.into.push(b);
     if (b) lineTexts.add(b.text);
     cur = null;
   };

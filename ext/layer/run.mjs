@@ -332,8 +332,6 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     // post that holds several of the posts already read
     const ids = route === 4 && s.shapeSession && s.shapeSession.learned ? s.shapeSession.learned.ids : idsOf(listOf(anchor, s.posts));
     if (ids == null) return false;
-    // without the sanitizer nothing of another page is put into this one
-    if (!Element.prototype.setHTML) { s.moreError = 'this browser has no HTML sanitizer'; return false; }
     followed.add(u.href);
     let added = null;
     try { added = await followPage(u.href, ids); } catch (e) { s.moreError = String(e && e.message || e); }   // blocked or offline: scrolling is all there is, the loop goes on

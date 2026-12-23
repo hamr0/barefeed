@@ -37,6 +37,7 @@ test('manifest: MV3 keys Firefox reads, files it names exist', () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
   assert.match(m.browser_specific_settings.gecko.id, /@/);
+  assert.equal(m.browser_specific_settings.gecko.strict_min_version, '148.0', 'the first Firefox with Element.setHTML, which a fetched next page goes through');
   assert.deepEqual(m.background.scripts, ['bg.js']);
   assert.ok(m.action && m.permissions.includes('activeTab') && m.permissions.includes('scripting'));
   assert.equal(m.host_permissions, undefined);
@@ -364,6 +365,22 @@ test('a wrapper inside the article whose class names comments but holds the text
   }
 });
 
+test('article code block: its line breaks, <br> and first-line indentation are drawn; a long line scrolls inside the block on a narrow screen', { skip: skipChromium || skipBuild }, () => {
+  const long = `const address = '${'x'.repeat(200)}';`;
+  const code = `    indented first line\nsecond line<br>third line<br><br>after a blank line\n  indented again\n${long}`;
+  const html = doc('<meta property="og:type" content="article"><meta name="viewport" content="width=device-width">', `<main><article>${storyBody}<pre><code>${code}</code></pre>${para(8)}</article></main>`);
+  const o = runInPage(html, scenario(`${artFacts} const pre = c.querySelector('pre'), layer = layerOf().querySelector('.layer'); const st = getComputedStyle(pre);
+    out.pre = pre.textContent; out.space = st.whiteSpace; out.drawn = pre.innerText.split('\\n').length; out.preScrolls = pre.scrollWidth > pre.clientWidth;
+    out.wider = layer.scrollWidth - layer.clientWidth; out.cardWider = c.getBoundingClientRect().right - layer.clientWidth; out.width = layer.clientWidth;`), { base: BASE, width: 500 });
+  asArticle({ ...o, more: false });
+  assert.equal(o.pre, `    indented first line\nsecond line\nthird line\n\nafter a blank line\n  indented again\n${long}`);
+  assert.equal(o.space, 'pre');
+  assert.equal(o.drawn, 7);
+  assert.ok(o.width <= 500, `narrow screen: ${o.width}`);
+  assert.ok(o.preScrolls, 'the long line scrolls inside the block');
+  assert.ok(o.wider <= 0 && o.cardWider <= 0, `nothing else scrolls sideways: ${o.wider} ${o.cardWider}`);
+});
+
 // a hidden button must not draw: the layer's own `.more{display:block}` once beat the UA [hidden] rule, so "Load 50 more" showed under an article
 const moreDraws = `const m = layerOf().querySelector('.more'); out.hidden = m.hidden; out.display = getComputedStyle(m).display; out.drawn = m.getBoundingClientRect().height > 0;`;
 test('Load more button: not drawn under an article card (hidden), drawn under a feed', { skip: skipChromium || skipBuild }, () => {
@@ -603,14 +620,6 @@ test('more control: items fetched from the next page keep no event attributes an
   assert.equal(o.srcdoc, 0, 'a script in an iframe srcdoc ran in the host page');
   assert.equal(o.live, 0, 'an iframe, object, meta refresh or javascript: svg / form address was kept');
   assert.ok(o.kept > 0, 'ordinary links are still there');
-});
-
-test('more control: a browser without the HTML sanitizer adds nothing of a fetched page, and says so', { skip: skipChromium || skipBuild }, () => {
-  const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.injected = L.state.injected.length; out.rows = document.querySelectorAll('tr.story').length; out.note = layerOf().querySelector('.note').textContent;`, { pre: `delete Element.prototype.setHTML; ${pagesOf('/news?p=')}` }), { base: 'https://news.test/news', stripScripts: false });
-  assert.equal(o.injected, 0);
-  assert.equal(o.rows, 25);
-  assert.equal(o.n1, o.n0);
-  assert.match(o.note, /no HTML sanitizer/);
 });
 
 // ---- round 2: video stills and slow lazy pictures ----

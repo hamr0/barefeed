@@ -12,6 +12,8 @@ Needs the barebrowse source next to this repo (`../barebrowse/src`) or `BAREBROW
 
 ## Load in Firefox
 
+Needs Firefox 148 or newer: a fetched next page goes through the browser's HTML sanitizer (`Element.setHTML`).
+
 1. Open `about:debugging#/runtime/this-firefox`.
 2. "Load Temporary Add-on...", pick `ext/manifest.json`.
 3. Optional: pin the "barefeed preview" button to the toolbar.
