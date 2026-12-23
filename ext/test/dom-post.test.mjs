@@ -43,7 +43,7 @@ test('time: exact time from the reader, then from an attribute, in that order', 
 test('text: count lines and UI words are not text', () => {
   const segs = ['Score of 1', '0 answers', '1 answer', '219 stars today', 'Please reload this page.', 'Sponsor', 'View profile', 'The actual question text lives here', 'reputation score 11'].map((t) => ({ t, b: 0 }));
   const facts = { anchors: [], segs: segs.map((s, i) => ({ ...s, b: i })), dates: [] };
-  const lines = buildDomPost('s', { images: [], posters: [], time: null }, facts, O, 'x').text.split('\n');
+  const lines = buildDomPost('s', { images: [], posters: [], time: null }, facts, O).text.split('\n');
   assert.deepEqual(lines, ['The actual question text lives here']);
 });
 

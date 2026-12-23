@@ -177,7 +177,7 @@ Test bar for step 2, three parts:
 - **Held-out set.** About 5 public sites nobody tuned on, for example a Discourse forum, a WordPress blog index, dev.to, a Lemmy community, a news listing page. The 0.5 share and the fill-in weights are re-checked here, not only on the 12 saved pages. A threshold that only works on the 12 is a bug.
 - **Live pages.** Runs on live Reddit, X and YouTube (signed in, real Firefox).
 
-Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, the held-out sets and the sealed set are now regression guards, not tuning targets; ABC Australia (`abcau`), a sealed survey site, was used in development by mistake and no longer counts as unseen. Tuning effort goes to live signed-in runs on the target sites, with the user as final judge in real Firefox. XenForo's forum index going from 75 to 101 entries is accepted.
+Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, the held-out sets and the sealed set are now regression guards, not tuning targets; ABC Australia (`abcau`) and Medium (`medium`), both on the sealed survey list, no longer count as unseen: the first was used in development by mistake, and Medium's saved page was read during development. Tuning effort goes to live signed-in runs on the target sites, with the user as final judge in real Firefox. XenForo's forum index going from 75 to 101 entries is accepted.
 
 | Group | Sites | Bar |
 |---|---|---|
