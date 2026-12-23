@@ -5,18 +5,18 @@
 // have no element and are items of their own).
 export const FLOOR = { minPosts: 4, text: 0.9, link: 0.9, chrome: 0.1, merged: 0.15, chromeLines: 0.6, repeatShare: 0.4 };
 
-const linesOf = (p) => String(p.text || '').split('\n').filter(Boolean);
+const textLines = (p) => String(p.text || '').split('\n').filter(Boolean);
 
 export function qualityCheck(posts, floor = FLOOR) {
   const n = posts.length;
   if (!n) return { ok: false, problems: ['no posts found'], measures: {} };
   const share = (k) => posts.filter(k).length / n;
-  const withText = share((p) => linesOf(p).length > 0), withLink = share((p) => !!p.link);
+  const withText = share((p) => textLines(p).length > 0), withLink = share((p) => !!p.link);
   // a line (short, identical) shared by many posts is page chrome; a post made mostly of such lines is chrome, not a post
   const count = new Map();
-  for (const p of posts) for (const l of new Set(linesOf(p))) if (l.length <= 40) count.set(l, (count.get(l) || 0) + 1);
+  for (const p of posts) for (const l of new Set(textLines(p))) if (l.length <= 40) count.set(l, (count.get(l) || 0) + 1);
   const repeated = (l) => n >= floor.minPosts && count.get(l) >= floor.repeatShare * n;
-  const chrome = share((p) => { const ls = linesOf(p); return ls.length > 0 && ls.filter(repeated).length > ls.length * floor.chromeLines; });
+  const chrome = share((p) => { const ls = textLines(p); return ls.length > 0 && ls.filter(repeated).length > ls.length * floor.chromeLines; });
   const merged = share((p) => n >= floor.minPosts && p.headlines >= 2);
   const problems = [];
   if (withText < floor.text) problems.push(`${Math.round((1 - withText) * 100)}% of the posts have no text`);

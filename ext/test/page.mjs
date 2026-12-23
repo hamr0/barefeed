@@ -68,5 +68,11 @@ export async function runInLivePage(html, expression, { base = 'https://example.
     ws.close();
     if (r.exceptionDetails) throw new Error(String((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text).split('\n').slice(0, 3).join(' / '));
     return r.result.value === undefined ? null : r.result.value;
-  } finally { proc.kill(); await sleep(300); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
+  } finally {
+    // the folder is removed only after the browser is gone; a helper of it may still be writing, and a folder left in the
+    // temp directory must not replace the test's own result
+    const gone = proc.exitCode !== null || proc.signalCode !== null ? null : new Promise((r) => proc.once('close', r));
+    proc.kill(); await gone;
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* left in the temp directory */ }
+  }
 }

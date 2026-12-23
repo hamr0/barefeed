@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickLink, pickDiscussion, pickAuthor, pickTime, relativeTime, textOf, buildDomPost } from '../lib/extract/dom-post.mjs';
+import { pickLink, pickDiscussion, pickAuthor, pickTime, relativeTime, buildDomPost } from '../lib/extract/dom-post.mjs';
 
 const O = 'https://news.test';
 const a = (text, href, extra = {}) => ({ text, href, heading: false, title: '', cls: '', ...extra });
@@ -42,7 +42,8 @@ test('time: exact time from the reader, then from an attribute, in that order', 
 
 test('text: count lines and UI words are not text', () => {
   const segs = ['Score of 1', '0 answers', '1 answer', '219 stars today', 'Please reload this page.', 'Sponsor', 'View profile', 'The actual question text lives here', 'reputation score 11'].map((t) => ({ t, b: 0 }));
-  const lines = textOf(segs.map((s, i) => ({ ...s, b: i })), { author: 'x' }).split('\n');
+  const facts = { anchors: [], segs: segs.map((s, i) => ({ ...s, b: i })), dates: [] };
+  const lines = buildDomPost('s', { images: [], posters: [], time: null }, facts, O, 'x').text.split('\n');
   assert.deepEqual(lines, ['The actual question text lives here']);
 });
 

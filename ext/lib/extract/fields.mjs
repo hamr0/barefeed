@@ -51,7 +51,8 @@ export function videosOf(stills, files, link) {
 // The short units ("19m", "21 hr.", "3 uur"), for every rule that reads a time written this way.
 export const REL_UNITS = 's|mins?|m|hrs?|h|uur|u|d|w|mo|y';
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
-const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
+// seconds in each unit, short or written out; which of them a rule accepts is up to its pattern
+export const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000, second: 1, sec: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
 const MONTHS = { jan: 0, feb: 1, mar: 2, mrt: 2, apr: 3, may: 4, mei: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, okt: 9, nov: 10, dec: 11 };
 function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or last year if that would be in the future
   const m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})$/) || t.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?$/);

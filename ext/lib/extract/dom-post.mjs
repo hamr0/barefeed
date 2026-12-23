@@ -3,7 +3,7 @@
 // (and the discussion link), the author, the time, and the text.
 //
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
-import { splitPictures, videosOf } from './fields.mjs';
+import { splitPictures, videosOf, UNIT } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
 import { compose, linesOf } from './rich.mjs';
 
@@ -56,15 +56,13 @@ export const iso = (s) => {
   return Number.isNaN(+d) ? null : d.toISOString();
 };
 // Relative time in words ("2 hours ago", "3 days ago", "Streamed 5 minutes ago"). A bare "1M" / "87K" / "12m" is a count, never a time.
-const UNITS = { second: 1, sec: 1, minute: 60, min: 60, hour: 3600, hr: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
-const SHORT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000 };
 const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/i;
 export function relativeTime(t, now = Date.now()) {
   t = String(t);
   const m = t.match(REL_WORDS);
   if (!m || t.length > 40) return null;
   const n = /^(an?)\s/i.test(m[0].trim()) ? 1 : parseInt(m[0], 10);
-  const unit = m[1] ? UNITS[m[1].toLowerCase()] : SHORT[m[2].toLowerCase()];
+  const unit = UNIT[(m[1] || m[2]).toLowerCase()];
   return { text: t.replace(/^(?:streamed|premiered|posted|submitted|asked|answered|modified|edited)\s+/i, ''), approx: new Date(now - n * unit * 1000).toISOString() };
 }
 
@@ -82,13 +80,12 @@ export function pickTime(fieldsTime, dates, segs) {
 // UI words and count lines: whole line only.
 const UI = /^(?:hide|flag|past|web|favorite|discuss|vote|upvote|downvote|reply|share|save|more|by|via|on|from|to|ago|new|live|now playing|watch later|add to queue|no comments?|built by|score of -?\d+|reputation score [\d.,]+[kKmM]?|asked|answers?|views?|votes?|-\d+|\d[\d.,]*\s+stars?(?:\s+today)?|feed post|\d+\.|[|•·\-–—.:,()/]+|\d[\d.,]*\s*[kKMm]?|\d[\d.,]*\s*(?:votes?|answers?|answer|vote|views?|comments?|replies|reply|stars?|forks?|points?)|(?:authored|submitted|posted|asked|answered|modified) (?:by|\d.*)|\(?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?\)?|\d{1,2}:\d{2}(?::\d{2})?|please reload this page\.?|sponsor(?: @\S+)?|view profile|sign in|log in)$/i;
 
-export function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
+function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
   const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || !!relativeTime(t);
   const kept = new Set(segs.filter(({ t }) => !chrome(t) && !side.has(t)));
   const chars = [...kept].reduce((n, s) => n + s.t.length, 0);
   return { chars, blocks: compose(segs, kept, chrome, { once: true, own }) };
 }
-export const textOf = (segs, opts) => linesOf(blocksOfSegs(segs, opts).blocks);
 
 // f = readFields result, facts = f.facts, origin = the page's origin, owner = the profile page's name (YouTube channel) or null
 export function buildDomPost(site, f, facts, origin, owner = null) {

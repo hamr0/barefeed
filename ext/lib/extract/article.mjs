@@ -159,16 +159,16 @@ export function readArticle(document, { site, base, lib } = {}) {
     const d = document.cloneNode(true), arts = d.querySelectorAll('article');
     const first = new DOMParser().parseFromString(r.content, 'text/html').querySelector('p');
     const t = first && squash(first.textContent), lead = t && [...d.querySelectorAll('p')].find((p) => squash(p.textContent) === t);
-    const blocksIn = (root) => [...root.querySelectorAll('p,h2,h3,h4,blockquote,ul,ol,figure,pre')].filter((e) => {
+    const textElements = (root) => [...root.querySelectorAll('p,h2,h3,h4,blockquote,ul,ol,figure,pre')].filter((e) => {
       const c = e.closest('[id*="comment" i],[class*="comment" i],[role="complementary"]');
       return !(c && c !== root && root.contains(c) && !(lead && c.contains(lead))) && !e.parentElement.closest('p,blockquote,ul,ol,figure,pre,a,nav,aside,footer,button');
     });
     const size = (list) => list.reduce((n, e) => n + squash(e.textContent).length, 0);
-    let root = arts.length === 1 ? arts[0] : null, blocks = root && blocksIn(root);
+    let root = arts.length === 1 ? arts[0] : null, blocks = root && textElements(root);
     if (!root && /article/i.test((document.querySelector('meta[property="og:type"]') || {}).content || '')) {
-      const all = lead && size(blocksIn(d.body));
+      const all = lead && size(textElements(d.body));
       for (let a = lead && lead.parentElement; a && !root; a = a.parentElement) {
-        const list = blocksIn(a);
+        const list = textElements(a);
         if (size(list) >= 0.6 * all) { root = a; blocks = list; }
       }
     }
