@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseFeed } from '../lib/routes/rss.mjs';
+import { parseFeed, fetchFeed } from '../lib/routes/rss.mjs';
 import { htmlToText } from '../lib/routes/text.mjs';
 import { mapBlueskyFeed } from '../lib/routes/bluesky.mjs';
 import { mapStatuses } from '../lib/routes/mastodon.mjs';
@@ -96,4 +96,28 @@ test('cached Bluesky and Mastodon samples map without UI text or empty fields', 
   assert.ok(m.length > 20 && m.every((p) => p.author && p.time && p.link.startsWith('https://')));
   assert.ok(m.every((p) => !/<\/?[a-z]+[^>]*>/i.test(p.text)));
   assert.match(toMarkdown(m.slice(0, 3)), /\[Original\]\(https:/);
+});
+
+test('JSON that is no JSON Feed (no list of items) is not a feed; an empty list is an empty feed', () => {
+  assert.throws(() => parseFeed('{"id":1,"title":{"rendered":"A page"}}', 'x'), /not a feed/);
+  assert.deepEqual(parseFeed('{"version":"https://jsonfeed.org/version/1.1","title":"J","items":[]}', 'x'), []);
+});
+
+// The feed is decoded as it says it is written: a byte-order mark, else the answer's charset, else the XML declaration, else UTF-8
+const WORD = 'Caf\u00e9 \u00e0 l\u2019\u00e9t\u00e9';
+const xmlOf = (encoding, title) => `<?xml version="1.0"${encoding ? ` encoding="${encoding}"` : ''}?><rss version="2.0"><channel><title>Site</title><item><title>${title}</title><link>https://site.test/1</link></item></channel></rss>`;
+const latin = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));   // ISO-8859-1: one byte per code point below 256
+const utf8 = (s) => new TextEncoder().encode(s);
+const utf16 = (s) => new Uint8Array(Buffer.from('\ufeff' + s, 'utf16le'));
+const title = async (bytes, type) => (await fetchFeed('https://site.test/feed', 'x', { fetch: async () => new Response(bytes, { headers: type ? { 'content-type': type } : {} }) }))[0].text;
+test('feed text is decoded by byte-order mark, charset of the answer, XML declaration, else UTF-8', async () => {
+  const L1 = 'Caf\u00e9 \u00e0 la mer';
+  assert.equal(await title(latin(xmlOf('ISO-8859-1', L1))), L1, 'the declaration');
+  assert.equal(await title(latin(xmlOf(null, L1)), 'text/xml; charset="ISO-8859-1"'), L1, 'the charset of the answer');
+  assert.equal(await title(utf8(xmlOf('ISO-8859-1', WORD)), 'application/rss+xml; charset=utf-8'), WORD, 'the answer before the declaration');
+  assert.equal(await title(utf8('\ufeff' + xmlOf('ISO-8859-1', WORD)), 'text/xml; charset=iso-8859-1'), WORD, 'the mark before both');
+  assert.equal(await title(utf16(xmlOf('UTF-16', WORD)), 'text/xml; charset=iso-8859-1'), WORD, 'a UTF-16 mark');
+  assert.equal(await title(utf8(xmlOf(null, WORD))), WORD, 'nothing said');
+  assert.equal(await title(utf8(xmlOf('x-invented', WORD))), WORD, 'an unknown label in the declaration');
+  assert.equal(await title(utf8(xmlOf(null, WORD)), 'text/xml; charset=x-invented'), WORD, 'an unknown label in the answer');
 });

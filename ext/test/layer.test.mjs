@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '../bundle.mjs';
 import { relTime, samePage } from '../lib/extract/fields.mjs';
+import { createFeedSession, readFields, treeTextFromPage } from '../lib/extract/index.mjs';
 import { FIX } from './helpers.mjs';
 import { runInPage, runInLivePage, skipChromium } from './page.mjs';
 
@@ -120,7 +121,7 @@ test('layer on saved lemmy: feed advertised, button fetches it (stubbed) and red
   globalThis.fetch = async () => { throw new TypeError('blocked'); };
   btn.click(); await new Promise((r) => setTimeout(r, 200));
   out.failNote = layerOf().querySelector('.note').textContent; out.cardsAfterFail = layerOf().querySelectorAll('article').length;
-  globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });
+  globalThis.fetch = async () => new Response(${lit(xml)});
   btn.click(); await new Promise((r) => setTimeout(r, 200));
   out.feedCaption = capText(layerOf()); out.feedTag = capTag(layerOf()); out.feedStrip = layerOf().querySelector('.strip').textContent; out.feedCards = layerOf().querySelectorAll('article').length; out.feedMore = !layerOf().querySelector('.more').hidden;`), { base: 'https://lemmy.world/' });
   assert.ok(o.feedBtn, 'button shown');
@@ -146,7 +147,7 @@ test('layer on a page with no posts: honest "cannot read" panel with the stats, 
 // ---- synthetic pages for the preview fixes (no private fixture needed) ----
 const doc = (head, body) => `<!doctype html><html><head><title>t</title>${head}</head><body>${body}</body></html>`;
 const rss = (n) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Site</title>${Array.from({ length: n }, (_, i) => `<item><title>Feed item ${i}</title><link>https://feeds.test/i/${i}</link><description>Feed body ${i}</description></item>`).join('')}</channel></rss>`;
-const stubFeed = (xml) => `globalThis.fetch = async () => ({ ok: true, text: async () => ${lit(xml)} });`;
+const stubFeed = (xml) => `globalThis.fetch = async () => new Response(${lit(xml)});`;
 const caps = `const r = layerOf(); out.caption = capText(r); out.tag = capTag(r); out.cards = r.querySelectorAll('article').length; out.feedBtn = [...r.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);`;
 
 // BBC-like: many teasers of one section merged into one post (one card holds six headlines)
@@ -228,6 +229,35 @@ test('a section heading inside a post, at the level of its linked title, is no s
   assert.deepEqual(o.headlines, Array(8).fill(1));
   assert.equal(o.check.ok, true, o.check.problems.join('; '));
 });
+
+// The labelled route by itself (the whole layer may pick the DOM route for the same page): the in-page tree reader, prune,
+// the page-side field reader and the session, as run.mjs puts them together.
+async function labelledPosts(html) {
+  const ax = fs.readFileSync(path.join(EXT, 'vendor', 'ax-inpage.js'), 'utf8').trim().replace(/;$/, '');
+  const o = runInPage(html, `({ ax: ${ax}, fields: (${readFields})([...document.querySelectorAll('article')].map((a) => ({ ref: a.getAttribute('data-bb-ref') })), { base: 'https://feed.test/' }) })`, { base: 'https://feed.test/' });
+  const byRef = new Map(o.fields.map((f) => [f.ref, f]));
+  const s = createFeedSession({ site: 'feed', fetchFields: async (rs) => rs.map((r) => byRef.get(r.ref)) });
+  return (await s.read(await treeTextFromPage(o.ax))).posts;
+}
+// a heading's name is made from its content, so the pruned tree keeps no text below it: the words come from the page's pieces
+const srOnly = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)';
+const titled = (title) => doc('', `<main role="feed">${Array.from({ length: 8 }, (_, i) => `<article aria-label="post ${i}"><h2 style="${srOnly}">Hidden card label ${i}</h2><a href="/u/writer${i}">Invented Writer ${i}</a><h4>Unlinked card label ${i}</h4>${title(i)}<p>Opening paragraph of post ${i}, a normal sentence.</p></article>`).join('')}</main>`);
+
+for (const [what, title, line] of [
+  ['a linked heading', (i) => `<h3><a href="/n/${i}"><svg width="12" height="12"><title>decorative icon name</title></svg>Invented title number ${i} of a post</a></h3>`, (i) => `Invented title number ${i} of a post`],
+  ['a heading in several elements', (i) => `<h3><a href="/n/${i}"><span>Ask:</span> <span>invented title ${i} in two parts</span></a></h3>`, (i) => `Ask: invented title ${i} in two parts`],
+  ['an element with the heading role', (i) => `<div role="heading" aria-level="3"><a href="/n/${i}">Invented role title number ${i}</a></div>`, (i) => `Invented role title number ${i}`],
+]) {
+  test(`a post title that is ${what} is in the text and the blocks, once; screen-reader-only and unlinked headings are not`, { skip: skipChromium || skipBuild }, async () => {
+    const posts = await labelledPosts(titled(title));
+    assert.equal(posts.length, 8);
+    posts.forEach((p, i) => {
+      const want = [line(i), `Opening paragraph of post ${i}, a normal sentence.`];
+      assert.deepEqual(p.text.split('\n'), want);
+      assert.deepEqual((p.blocks || []).map((b) => b.text), want);
+    });
+  });
+}
 
 test('a list item of a post keeps its links: beside its own words, or alone in a list whose items are mostly worded; a list of nothing but links stays out', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(feedOf((i) => `<p>Opening paragraph of post ${i}, a normal sentence.</p><ul><li><a href="https://x.test/a">Rust compiler</a></li><li>Docs: <a href="https://x.test/b">here</a></li><li>A plain bullet of text</li></ul><ul><li><a href="/tag/one">first-tag</a></li><li><a href="/tag/two">second-tag</a></li></ul><ul><li>Sunday at 6:37 PM</li><li><a href="/u/poster">SomePoster</a></li></ul>`), scenario(feedPosts), { base: 'https://feed.test/' });
@@ -1059,4 +1089,87 @@ test('samePage: hash and trailing slash do not count, the query does', () => {
   assert.ok(!samePage('https://a.test/item?id=1', 'https://a.test/item?id=2'));
   assert.ok(!samePage('https://a.test/p/1', 'https://b.test/p/1'));
   assert.ok(!samePage('not a url', 'not a url'));
+});
+
+// ---- the next page of a list: nothing reaches the page once the layer is closed, and it never waits past the time cap ----
+const card = (i, extra = '') => `<li class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p>${extra}</li>`;
+const paged = (from, n, extra = () => '') => Array.from({ length: n }, (_, k) => card(from + k, extra(from + k))).join('');
+const secondPage = doc('', `<main><ul>${paged(8, 5)}</ul></main>`);
+const listWithNext = doc('', `<main><ul>${paged(0, 8)}</ul><a href="/page/2">Next</a></main>`);
+const answer = `{ ok: true, text: async () => ${lit(secondPage)} }`;
+const loadOnce = (steps, pre, opts) => runInPage(listWithNext, scenario(`const L = globalThis.__barefeedLayer, wait = (t) => new Promise((r) => setTimeout(r, t));
+  ${steps}`, { pre, runOpts: ', autoFill: false' }), { base: 'https://news.test/', ...opts });
+
+test('load more: the next page of a list is fetched and read', { skip: skipChromium || skipBuild }, () => {
+  const o = loadOnce(`await L.loadMore({ settle: 20 }); out.posts = L.state.posts.length;`, `globalThis.fetch = async () => (${answer});`);
+  assert.equal(o.posts, 13);
+  assert.equal(o.closed && o.pageSame, true, 'the items are taken out again');
+});
+
+test('load more: Esc while the next page is on its way aborts the fetch and nothing is put in the page', { skip: skipChromium || skipBuild }, () => {
+  // two answers: one from a fetch that gives up when told to, one that arrives anyway
+  for (const heeds of [true, false]) {
+    const o = loadOnce(`const p = L.loadMore({ settle: 20 }); for (let i = 0; i < 100 && !window.__answer; i++) await wait(20);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.aborted = !!window.__signal && window.__signal.aborted; window.__answer(); await p; await wait(50); out.items = document.querySelectorAll('li').length;`,
+    `globalThis.fetch = (u, o = {}) => new Promise((res, rej) => { window.__signal = o.signal; window.__answer = () => res(${answer});
+      if (${heeds} && o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason)); });`);
+    assert.equal(o.items, 8, `heeds the signal: ${heeds}`);
+    assert.equal(o.aborted, true);
+    assert.equal(o.closed && o.pageSame, true);
+  }
+});
+
+test('load more: a next page that never answers, or whose body never does, ends within the time cap and the button works again', { skip: skipChromium || skipBuild }, () => {
+  const hang = `new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason)); })`;
+  for (const stub of [`(u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return ${hang}; }`, `async (u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return { ok: true, text: () => ${hang} }; }`]) {
+    const o = loadOnce(`const ended = (p) => Promise.race([p.then(() => true), wait(1500).then(() => false)]); const more = () => layerOf().querySelector('.more');
+      out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent;
+      await ended(L.loadMore({ settle: 20, cap: 400 })); out.calls = window.__calls; out.items = document.querySelectorAll('li').length;`, `globalThis.fetch = ${stub};`);
+    assert.equal(o.ended, true, stub);
+    assert.equal(o.loading, false);
+    assert.equal(o.disabled, false);
+    assert.match(o.note, /time cap/);
+    assert.equal(o.calls, 2, 'a page the cap cut off is asked for again by the next press');
+    assert.equal(o.items, 8);
+  }
+});
+
+// ---- a "Show more" that belongs to a post is never pressed; the list's own control after the posts is ----
+const own = '<button type="button" onclick="window.__own = (window.__own || 0) + 1">Show more</button>';
+const listMore = (tag = 'button type="button"') => `<${tag} onclick="window.__list = (window.__list || 0) + 1">Load more</${tag.split(' ')[0]}>`;
+const pressed = (body) => runInPage(doc('', body), scenario(`out.own = window.__own || 0; out.list = window.__list || 0; out.posts = globalThis.__barefeedLayer.state.posts.length;`), { base: 'https://news.test/' });
+
+test('load more: a button inside a post is not pressed, on the last post or any other', { skip: skipChromium || skipBuild }, () => {
+  for (const body of [`<main><ul>${paged(0, 8, (i) => (i === 7 ? own : ''))}</ul></main>`, `<main><ul>${paged(0, 8, () => `<div><div>${own}</div></div>`)}</ul></main>`,
+    `<main>${Array.from({ length: 8 }, (_, i) => `<div class="wrap"><div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i}.</p></div>${own}</div>`).join('')}</main>`]) {
+    const o = pressed(body);
+    assert.equal(o.posts, 8);
+    assert.equal(o.own, 0);
+  }
+});
+
+test("load more: the list's own control is still pressed: after the list, inside it, or in the last row of it", { skip: skipChromium || skipBuild }, () => {
+  for (const body of [`<main><ul>${paged(0, 8, () => own)}</ul>${listMore()}</main>`, `<main><ul>${paged(0, 8, () => own)}<li>${listMore()}</li></ul></main>`,
+    `<main><div>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i}.</p></div>`).join('')}<div class="foot"><span role="button" onclick="window.__list = (window.__list || 0) + 1">More</span></div></div></main>`]) {
+    const o = pressed(body);
+    assert.equal(o.own, 0, body.slice(0, 60));
+    assert.ok(o.list >= 1, body.slice(-200));
+  }
+});
+
+test('a headline or a sentence ending in "boosted" or "follows" is read; a header over a post still drops it', { skip: skipChromium || skipBuild }, () => {
+  const item = (head, i) => `<div class="card">${head}<h3><a href="/n/${i}">${['UK economy boosted', 'Village follows'][i] || `Headline number ${i} about a story that matters`}</a></h3><p>A summary sentence for story ${i} of the day.</p>${i === 2 ? '<p>The schedule is as follows</p>' : ''}</div>`;
+  const o = runInPage(doc('', `<main>${Array.from({ length: 8 }, (_, i) => item(i === 3 ? '<a href="/who">Invented Person reposted</a>' : '', i)).join('')}</main>`), scenario(`${caps} out.texts = globalThis.__barefeedLayer.state.posts.map((p) => p.text);`), { base: 'https://news.test/' });
+  const all = o.texts.join('\n');
+  for (const t of ['UK economy boosted', 'Village follows', 'The schedule is as follows']) assert.ok(all.includes(t), t);
+  assert.equal(o.cards, 7);
+  assert.doesNotMatch(all, /Headline number 3 /);
+});
+
+test('quality floor: a feed with no posts in it never replaces the page reading', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml">'), scenario(`${caps} out.note = (layerOf().querySelector('.note') || {}).textContent;`, { pre: stubFeed(rss(0)) }), { base: 'https://news.test/' });
+  assert.match(o.caption, /^Read from the page .* Warning: this reading may be unreliable/);
+  assert.ok(o.cards >= 6, `cards ${o.cards}`);
+  assert.match(o.note, /holds no posts/);
 });

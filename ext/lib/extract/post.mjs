@@ -16,15 +16,21 @@ const isChrome = (t, author) => /^Item \d+ of \d+$/.test(t) || t.length <= 1 || 
   || /^(r\/|u\/)\S+$/.test(t) || AD_RE.test(t) || isEngagement(t);
 
 // Text of a post: StaticText leaves outside buttons, without the author echo, counters, relative times, markers,
-// engagement lines, and the activity header (skipNode).
-export function postText(block, author, skipNode = null) {
+// engagement lines, and the activity header (skipNode). A named heading with no text leaves below it (its name is made from its
+// content) is read from the page's text pieces (segs): the linked ones, a title, and not the screen-reader-only ones. Unlinked
+// headings stay out: a hidden card label is not always recognisable as hidden.
+export function postText(block, author, skipNode = null, segs = null) {
   const parts = [];
+  const add = (raw, inBtn) => {
+    let t = squash(raw);
+    if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
+    if (!inBtn && !isChrome(t, author)) parts.push(t);
+  };
   const rec = (n, inBtn) => {
     if (n === skipNode) return;
-    if (n.role === 'StaticText') {
-      let t = squash(n.name);
-      if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
-      if (!inBtn && !isChrome(t, author)) parts.push(t);
+    if (n.role === 'StaticText') { add(n.name, inBtn); return; }
+    if (n.role === 'heading' && n.name && !textOf(n)) {
+      for (const s of segs || []) if (s.head === n.ref && !s.sr && s.path.some((x) => x.k === 'a')) add(s.t, inBtn);
       return;
     }
     n.children.forEach((c) => rec(c, inBtn || n.role === 'button'
@@ -59,7 +65,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     ad: adMarker(block), heading: firstHeading(block), context: ctx ? ctx.line : null, notFollowed: notFollowed(block),
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
-    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null), m.segs, author, m.link ? [m.link] : []),
+    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs), m.segs, author, m.link ? [m.link] : []),
     images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
     time: m.time || null,

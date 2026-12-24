@@ -83,10 +83,24 @@ async function settlePage(ms, sig) {
 
 // ---- the page's own "more" control at the end of a list (generic: a label and a place, never a site) ----
 // "Show more", "Load more", "More", "Next", "Older posts", or a rel=next link: the last one after the last post read, visible, not a
-// menu or the site's navigation. A button (or a link that is no address) is pressed; a link to a page of the same site is fetched
+// menu or the site's navigation, and never one inside a post that was read. A button (or a link that is no address) is pressed; a link to a page of the same site is fetched
 // and its items are put at the end of the list (never opened, never a link off the site).
 const MORE_LABEL = /^(?:(?:show|load|see|view|read|get)\s+)?(?:more|next|older)(?:\s+(?:posts|stories|results|updates|comments|items|articles|news|jobs|page|activity))?\s*(?:[»›>→…]|\.\.\.)?$/i;
-function moreControl(after) {
+// Inside a post: the nearest element above the control that holds any read post (its link or tree mark) holds just that one; above
+// the list's own control that element is the list, which holds several.
+const inPost = (e, posts) => {
+  const links = new Map(), refs = new Map();
+  for (const p of posts) { if (p.link) links.set(p.link, p); if (p.ref != null) refs.set(String(p.ref), p); }
+  for (let box = e.parentElement; box; box = box.parentElement) {
+    const held = new Set();
+    for (const x of box.querySelectorAll('a[href],[data-bb-ref]')) { const p = links.get(x.href) || refs.get(x.getAttribute('data-bb-ref')); if (p) held.add(p); }
+    const own = refs.get(box.getAttribute('data-bb-ref'));
+    if (own) held.add(own);
+    if (held.size) return held.size === 1;
+  }
+  return false;
+};
+function moreControl(after, posts) {
   let best = null;
   for (const e of document.querySelectorAll('a[href],button,[role="button"]')) {
     const rel = /\bnext\b/i.test(e.getAttribute('rel') || '');
@@ -97,6 +111,7 @@ function moreControl(after) {
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (after && !(after.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    if (inPost(e, posts)) continue;   // a post's own "Show more", not the list's
     best = e;
   }
   return best;
@@ -118,10 +133,12 @@ const nodeAt = (doc, ids) => { let n = doc.documentElement; for (const i of ids 
 // What the fetched page carries goes through the browser's HTML Sanitizer, never into the host page as it came: nothing in it runs
 // (scripts, event attributes, frames, plugins, javascript: addresses), and these elements, which act on the whole page, go too.
 const NOT_IN_HOST = ['meta', 'base', 'link', 'style', 'noscript'];
-async function followPage(href, ids) {
-  const res = await fetch(href, { credentials: 'same-origin' });
+async function followPage(href, ids, signal) {
+  const res = await fetch(href, { credentials: 'same-origin', signal });
   if (!res.ok) return null;
-  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const html = await res.text();
+  if (signal.aborted) return null;   // closed or out of time while the answer came in: nothing goes into the page
+  const doc = new DOMParser().parseFromString(html, 'text/html');
   const from = nodeAt(doc, ids), to = nodeAt(document, ids);   // the address counts children: found before anything is taken out
   if (!from || !to) return null;
   const box = doc.createElement(from.localName);   // the same tag, so table rows parse as rows
@@ -240,6 +257,12 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     try {
       const posts = (await fetchFeed(s.detected.feedUrl, site)).map((p) => normPost(p, 1));
       timings.fetch = ms(t);
+      if (!posts.length) {   // nothing to show: the page reading stays
+        s.notes = ["the site's feed holds no posts. Still showing the page reading."];
+        refresh();
+        layer.busy(false);
+        return false;
+      }
       s.mode = 'feed'; s.notes = []; s.loadNote = null;
       show(posts, buildStats({ route: { id: 1, reason: `the site's own feed, ${s.detected.feedUrl}` }, found: posts.length, posts }));
       layer.busy(false);
@@ -320,8 +343,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
 
   // The page's "more" control after the last post: pressed, or its same-site next page fetched into the list. True when it did something.
   const followed = new Set();
-  async function useMore(anchor, route) {
-    const c = moreControl(anchor);
+  async function useMore(anchor, route, timeLeft) {
+    const c = moreControl(anchor, s.posts);
     if (!c) return false;
     const href = c.tagName === 'A' ? c.getAttribute('href') : null;
     if (!href || /^(#|javascript:)/i.test(href)) { c.click(); return true; }
@@ -334,7 +357,9 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     if (ids == null) return false;
     followed.add(u.href);
     let added = null;
-    try { added = await followPage(u.href, ids); } catch (e) { s.moreError = String(e && e.message || e); }   // blocked or offline: scrolling is all there is, the loop goes on
+    const late = AbortSignal.timeout(Math.max(0, Math.round(timeLeft)));   // what is left of the time cap
+    try { added = await followPage(u.href, ids, AbortSignal.any([sig, late])); } catch (e) { s.moreError = String(e && e.message || e); }   // blocked or offline: scrolling is all there is, the loop goes on
+    if (late.aborted && !added) { followed.delete(u.href); return 'late'; }   // cut off by the cap: the run ends, the next press asks again
     if (added) s.injected.push(...added);
     return !!added && added.length > 0;
   }
@@ -365,7 +390,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         if (s.closed) break;
         let fresh = await readNew(route, shown);
         if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
-          const added = await useMore(anchor, route);
+          const added = await useMore(anchor, route, cap - (performance.now() - t));
+          if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; break; }
           if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await readNew(route, shown); }
         }
         if (s.closed) break;

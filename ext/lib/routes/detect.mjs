@@ -19,8 +19,12 @@ export function pageSignals(document, opts = {}) {
   };
 }
 
-const FEED_TYPES = [[/application\/rss\+xml/, 'rss'], [/application\/atom\+xml/, 'atom'], [/application\/(?:feed\+json|json)/, 'json'], [/^text\/xml$|^application\/xml$/, 'rss']];
-const formatOf = (type) => { for (const [re, f] of FEED_TYPES) if (re.test(type)) return f; return null; };
+// Matched against the whole media type, parameters aside: "application/json+oembed" is no feed.
+const FEED_TYPES = [[/^application\/rss\+xml$/, 'rss'], [/^application\/atom\+xml$/, 'atom'], [/^application\/(?:feed\+)?json$/, 'json'], [/^(?:text|application)\/xml$/, 'rss']];
+const essence = (type) => type.split(';')[0].trim();
+const formatOf = (type) => { for (const [re, f] of FEED_TYPES) if (re.test(essence(type))) return f; return null; };
+// Plain JSON is how JSON Feed 1.0 was advertised, and also how a site points at its API: taken only when nothing else is a feed.
+const vague = (l) => Number(essence(l.type) === 'application/json');
 const COMMENTS = /comment|reactie|repl/i;
 
 function detectBluesky(s) {
@@ -45,7 +49,7 @@ function detectMastodon(s) {
 }
 
 function detectFeed(s) {
-  const feeds = s.links.map((l) => ({ ...l, format: formatOf(l.type) })).filter((l) => l.format && /^https?:/.test(l.href));
+  const feeds = s.links.map((l) => ({ ...l, format: formatOf(l.type) })).filter((l) => l.format && /^https?:/.test(l.href)).sort((a, b) => vague(a) - vague(b));
   if (!feeds.length) return null;
   const f = feeds.find((l) => !COMMENTS.test(l.title)) || feeds[0];
   return { route: 1, feedUrl: f.href, format: f.format, title: f.title, others: feeds.filter((x) => x !== f).map((x) => x.href) };

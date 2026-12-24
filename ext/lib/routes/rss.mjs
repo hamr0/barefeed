@@ -50,8 +50,9 @@ function parseXml(xml, source) {
 
 function parseJsonFeed(text, source) {
   const j = JSON.parse(text);
+  if (!Array.isArray(j.items)) throw new Error('not a feed');   // some other JSON: an API answer
   const feedTitle = j.title || source;
-  return (j.items || []).map((i) => post(source, {
+  return j.items.map((i) => post(source, {
     title: i.title || '', body: i.summary || htmlToText(i.content_html || '') || i.content_text || '', link: i.url || i.external_url,
     author: (i.authors && i.authors[0] && i.authors[0].name) || (i.author && i.author.name) || feedTitle, time: isoOf(i.date_published || i.date_modified),
     images: [i.image, i.banner_image].filter((u) => http(u)),
@@ -66,9 +67,21 @@ export function parseFeed(text, source = 'feed') {
   throw new Error('not a feed');
 }
 
+// The bytes of a feed -> text, decoded as it says it is written: its byte-order mark, else the answer's charset, else the XML
+// declaration's encoding, else UTF-8. A name the decoder does not know is read as UTF-8.
+function decodeFeed(buffer, contentType) {
+  const b = new Uint8Array(buffer);
+  const mark = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 'utf-8' : b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : null;
+  const label = mark || /;\s*charset\s*=\s*"?([^"';\s]+)/i.exec(contentType || '')?.[1]
+    || /^\s*<\?xml[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(new TextDecoder().decode(b.subarray(0, 200)))?.[1] || 'utf-8';
+  let decoder;
+  try { decoder = new TextDecoder(label); } catch { decoder = new TextDecoder(); }
+  return decoder.decode(b);
+}
+
 // One request per feed. No cookies, no login. The caller decides the fetch (the extension's, a test's).
 export async function fetchFeed(url, source, { fetch = globalThis.fetch, headers = {} } = {}) {
   const r = await fetch(url, { credentials: 'omit', headers: { Accept: 'application/rss+xml, application/atom+xml, application/feed+json, */*', ...headers } });
   if (!r.ok) throw new Error(`feed ${source}: ${r.status}`);
-  return parseFeed(await r.text(), source);
+  return parseFeed(decodeFeed(await r.arrayBuffer(), r.headers.get('content-type')), source);
 }

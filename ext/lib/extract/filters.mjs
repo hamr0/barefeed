@@ -18,10 +18,17 @@ export function adMarker(block) {
 }
 
 // ---------- activity / repost header ("X reposted this", "X likes this", "Followed by X") ----------
-export const CONTEXT_RE = /^(?:(?:.{1,60}? )?(?:reposted(?: this)?|retweeted|reshared(?: this)?|boosted|shared this|heeft gerepost|heeft gedeeld|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door|(?:re)?posted by|reshared by|boosted by|shared by|gerepost door|gedeeld door) .{1,60})$/i;
+export const CONTEXT_RE = /^(?:(.{1,60}? )?(?:reposted(?: this)?|retweeted|reshared(?: this)?|boosted|shared this|heeft gerepost|heeft gedeeld|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door|(?:re)?posted by|reshared by|boosted by|shared by|gerepost door|gedeeld door) .{1,60})$/i;
 // The kind of header: a share of someone else's post, or other activity (likes, comments, follows).
 export const REPOST_RE = /\b(?:re-?posted|retweeted|reshared|boosted|shared|gerepost|gedeeld|reposte)\b/i;
 export const contextKind = (line) => (REPOST_RE.test(line) ? 'repost' : 'social');
+// Is this line a header? A heading never is (it is the post's title). A line that names the account before the verb ("<name>
+// reposted") heads the post: nothing comes before it there but that name said again. The same words further down are the post's own.
+// before = the post's texts and headings ahead of the line.
+export const headerLine = (line, inHeading, before) => {
+  const m = !inHeading && CONTEXT_RE.exec(line);
+  return !!m && (!m[1] || before.every((t) => line.includes(t)));
+};
 const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 
 // -> { line, hdr, only } or null.  hdr = the highest node inside the block whose whole text is the header;
@@ -30,9 +37,11 @@ const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 export function socialContext(block) {
   const leaves = [];
   // a header may be a bare link with only a name (no text child), e.g. a link "<Name> reposted"
-  walk(block, (n) => { if (n.name && (n.role === 'StaticText' || (n.role === 'link' && !textOf(n)))) leaves.push(n); });
+  walk(block, (n) => { if (n.name && (n.role === 'StaticText' || n.role === 'heading' || (n.role === 'link' && !textOf(n)))) leaves.push(n); });
+  const headed = (n) => { for (let p = n.parent; p && p !== block; p = p.parent) if (p.role === 'heading') return true; return false; };
   let found = null;
-  for (const n of leaves) {
+  for (const [i, n] of leaves.entries()) {
+    if (n.role === 'heading') continue;   // never a header itself; it counts as what comes before one
     const t = squash(n.name);
     if (t.length > 80) return null;
     // split form: a leaf that is only the prefix ("Followed by"), then a sibling link/text carrying the name
@@ -46,7 +55,7 @@ export function socialContext(block) {
         return { line: t.replace(/\s*:$/, '') + ' ' + name, hdr, only: hdr === block };
       }
     }
-    if (CONTEXT_RE.test(t)) { found = n; break; }
+    if (headerLine(t, headed(n), leaves.slice(0, i).map((x) => squash(x.name)))) { found = n; break; }
   }
   if (!found) return null;
   let hdr = found;

@@ -41,3 +41,12 @@ test('pageSignals reads a real page: feed links resolved, Mastodon markers, gene
   assert.equal(s.mastodonRoot, true);
   assert.equal(detectRoute(s).network, 'bluesky');
 });
+
+test('feed links: only feed types count; plain application/json is taken only when no other feed is advertised', () => {
+  for (const type of ['application/json+oembed', 'application/activity+json', 'application/ld+json', 'application/rss+xml-not'])
+    assert.deepEqual(detectRoute(sig({ links: [L(type, 'https://site.test/x')] })), { route: 'page' }, type);
+  const wp = L('application/json', 'https://site.test/wp-json/wp/v2/posts/1', 'JSON'), rssLink = L('application/rss+xml; charset=UTF-8', 'https://site.test/feed', 'Posts');
+  assert.equal(detectRoute(sig({ links: [wp, rssLink] })).feedUrl, 'https://site.test/feed');
+  assert.equal(detectRoute(sig({ links: [wp, L('application/rss+xml', 'https://site.test/c', 'Comments')] })).feedUrl, wp.href, 'still ahead of a comments feed');
+  assert.equal(detectRoute(sig({ links: [L('application/json', 'https://site.test/feed.json')] })).format, 'json');   // JSON Feed 1.0 was advertised this way
+});

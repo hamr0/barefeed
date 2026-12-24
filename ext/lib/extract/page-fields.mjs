@@ -34,9 +34,11 @@ export function readFields(reqs, opts = {}) {
   const abs = (u) => { try { return new URL(u, base).href; } catch { return null; } };
 
   // ---- pictures ----
+  // As the HTML standard splits a srcset: an address runs to white space and may hold commas (image CDNs); a candidate ends at the
+  // address's trailing commas, else at the first comma after its descriptors that is outside parentheses.
   const bestSrcset = (s) => {
     let best = null, bw = -1;
-    for (const part of s.split(',')) { const [u, d] = part.trim().split(/\s+/); const w = parseFloat(d) || 1; if (u && w >= bw) { best = u; bw = w; } }
+    for (const [, u, d] of s.matchAll(/[\s,]*(\S*[^\s,])(?:,+|((?:\([^)]*\)|[^,])*))/g)) { const w = parseFloat(d) || 1; if (w >= bw) { best = u; bw = w; } }
     return best;
   };
   const imgUrl = (i) => {
@@ -212,18 +214,20 @@ export function readFields(reqs, opts = {}) {
 
   // ---- raw facts of a block: every link, text piece (with the elements it sits in) and date-ish attribute ----
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  // Text pieces in reading order: { t, sp (white space before it), br (a line break before it), path, btn, sr, lines?, raw? }.
+  // Text pieces in reading order: { t, sp (white space before it), br (a line break before it), path, btn, sr, head?, lines?, raw? }.
+  // head = data-bb-ref of the heading the piece sits in: the tree keeps a heading's name only, so post.mjs takes its words from here.
   // path = the elements from the block down that shape the text: { id, k (p h li ul ol quote pre strong em a), href, block }.
   // deep: walk as the tree reader does (shadow roots, slots). skip(el, style) prunes a subtree, shows(el) judges a text piece.
   const KIND = { P: 'p', LI: 'li', UL: 'ul', OL: 'ol', BLOCKQUOTE: 'quote', PRE: 'pre', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', A: 'a' };
   const textPieces = (els, { deep, skip, shows }) => {
     const out = [];
     let gap = false, br = false, ids = 0;
-    const rec = (n, path, btn, sr, keep) => {
+    const rec = (n, path, btn, sr, keep, head) => {
       if (n.nodeType === 3) {
         const raw = n.nodeValue, t = squash(raw), pre = path.some((x) => x.k === 'pre');
         if (!t || !shows(n)) { if (!t) gap = true; return; }
         const seg = { t, sp: gap || /^\s/.test(raw), br: br || (keep && /^\s*\n/.test(raw)), path, btn, sr };
+        if (head) seg.head = head;
         if (pre) seg.raw = raw;
         else if (keep && raw.trim().includes('\n')) seg.lines = raw.split('\n').map(squash).filter(Boolean);
         out.push(seg);
@@ -239,11 +243,13 @@ export function readFields(reqs, opts = {}) {
       btn = btn || n.tagName === 'BUTTON' || n.getAttribute('role') === 'button';
       // the screen-reader copy: taken out of sight, not out of the page
       sr = sr || (cs.position === 'absolute' && (/^rect\(0px,? 0px/.test(cs.clip) || cs.clipPath === 'inset(50%)' || (cs.overflow === 'hidden' && n.offsetWidth <= 1)));
+      if (/^H[1-6]$/.test(n.tagName) || n.getAttribute('role') === 'heading') head = n.getAttribute('data-bb-ref');
+      else if (n.tagName === 'svg') head = null;   // a drawing's label, not the heading's words
       const assigned = deep && n.tagName === 'SLOT' ? n.assignedNodes({ flatten: true }) : [];
       const kids = assigned.length ? assigned : deep && n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes;
-      for (const c of kids) rec(c, path, btn, sr, /^(pre|break-spaces)/.test(cs.whiteSpace));
+      for (const c of kids) rec(c, path, btn, sr, /^(pre|break-spaces)/.test(cs.whiteSpace), head);
     };
-    for (const el of els) rec(el, [], false, false, false);
+    for (const el of els) rec(el, [], false, false, false, null);
     return out;
   };
   const unseen = (e, cs) => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(e.tagName) || cs.display === 'none' || cs.visibility === 'hidden' || e.hasAttribute('hidden') || e.getAttribute('aria-hidden') === 'true';   // the tree reader's own rule

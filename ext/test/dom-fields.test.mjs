@@ -51,3 +51,19 @@ test('the old tree-ref call (no opts) still works: the base defaults to the page
   const r = runInPage('<!doctype html><body><article data-bb-ref="9"><a href="/status/5">x</a></article></body>', `(${readFields})([{ ref: '9' }])[0]`, { base: 'https://site.test/' });
   assert.equal(new URL(r.link).pathname, '/status/5');   // (the harness page sits at file://: only the path is compared)
 });
+
+// srcset is read as the HTML standard reads it: an address runs to white space and may hold commas (image CDNs put their
+// settings there), and a candidate ends at trailing commas or at a comma after its descriptors, outside parentheses
+test('pictures: srcset addresses that hold commas stay whole; candidates without a space after the comma are told apart', { skip: skipChromium }, () => {
+  const cdn = 'https://cdn.test/image/fetch/w_424,c_limit,f_auto/https%3A%2F%2Fimg.test%2Fa.jpg';
+  for (const [srcset, want] of [
+    [`${cdn.replace('w_424', 'w_212')} 212w, ${cdn} 424w`, cdn],
+    [`${cdn} 424w,${cdn.replace('w_424', 'w_212')} 212w`, cdn],
+    ['a.jpg, b.jpg 2x', 'https://site.test/section/b.jpg'],
+    ['a.jpg 3x,b.jpg 2x', 'https://site.test/section/a.jpg'],
+    ['a.jpg,, b.jpg 100w, c.jpg 50w,', 'https://site.test/section/b.jpg'],
+    ['  \n a,1.jpg 1x ,\n b,2.jpg 2x ', 'https://site.test/section/b,2.jpg'],
+    ['a.jpg 2x future(1x, 3x), b.jpg', 'https://site.test/section/a.jpg'],
+    ['one.jpg', 'https://site.test/section/one.jpg'],
+  ]) assert.deepEqual(run(`<div id="it"><img data-srcset="${srcset.replace(/"/g, '&quot;')}" width="400" height="300"></div>`).images, [want], srcset);
+});
