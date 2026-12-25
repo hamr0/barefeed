@@ -22,17 +22,14 @@ th,td{border:1px solid #8886;padding:3px 6px;text-align:left;vertical-align:top}
 <p>Opens each site three ways (A: tab in front, B: background tab, C: a window of its own), reads it, and closes it; then opens a few articles the C way. Read-only; nothing is stored or sent. <b>While it runs, leave the tabs and windows alone</b>: looking at one, or covering a C window, changes what is measured. New windows take the keyboard focus, so do not type elsewhere. Closing this page stops the run.</p>
 <div id="access" hidden><p>This add-on has no access to websites yet, so it cannot read the tabs it opens.</p><button id="give">Give access</button><span id="denied"></span></div>
 <label for="urls">Addresses, one per line</label>
-<textarea id="urls" rows="8">https://www.reddit.com/
+<textarea id="urls" rows="3">https://www.reddit.com/
 https://x.com/home
-https://www.youtube.com/feed/subscriptions
-https://www.npr.org/
-https://www.theverge.com/
-https://www.bbc.com/news
-https://hackaday.com/blog/
-https://dev.to/</textarea>
+https://www.youtube.com/feed/subscriptions</textarea>
 <div><button id="start">Start</button><button id="stop" disabled>Stop</button><button id="copy">Copy results</button><span id="copied"></span></div>
 <p id="total" role="status"></p>
 <div class="tw"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<h2>Ladder</h2>
+<div class="tw"><table><thead id="lhead"></thead><tbody id="lbody"></tbody></table></div>
 <textarea id="out" rows="10" hidden aria-label="Results as text"></textarea>
 <script src="test.js"></script>
 </body>
