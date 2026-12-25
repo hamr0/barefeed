@@ -7,7 +7,7 @@ import { readPage, treeDrops } from '../lib/extract/pipeline.mjs';
 import { readFields } from '../lib/extract/page-fields.mjs';
 import { findShape, readShape } from '../lib/extract/shape.mjs';
 import { createShapeSession } from '../lib/extract/shape-session.mjs';
-import { normPost, splitNonPosts } from '../lib/extract/normalize.mjs';
+import { normPost, splitNonPosts, headlineLinked } from '../lib/extract/normalize.mjs';
 import { buildStats } from '../lib/extract/stats.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { readArticle, articleBeats } from '../lib/extract/article.mjs';
@@ -330,7 +330,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // One read of what the page shows now: only posts not shown yet.
   async function readNew(route, shown) {
     let raw;
-    if (route === 3) raw = (await apart(async () => s.page.tree.session.read(snapshot(), s.screen++))).posts.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3));
+    if (route === 3) raw = (await apart(async () => s.page.tree.session.read(snapshot(), s.screen++))).posts.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3)));
     else raw = (await apart(() => s.shapeSession.read())).posts;
     return splitNonPosts(raw).posts.filter((p) => { const k = postKeyOf(p); if (shown.has(k)) return false; shown.add(k); return true; });
   }

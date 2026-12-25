@@ -1173,3 +1173,11 @@ test('quality floor: a feed with no posts in it never replaces the page reading'
   assert.ok(o.cards >= 6, `cards ${o.cards}`);
   assert.match(o.note, /holds no posts/);
 });
+
+test('a labelled feed that marks no permalinks: each post shown, Load more too, takes its headline link', { skip: skipChromium || skipBuild }, () => {
+  const card = (i) => `<article aria-label="post ${i}"><a href="/topics/tech">Tech</a><h3><a href="/2026/07/01/story-${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day, long enough to read as text.</p><p>By <a rel="author" href="/by/w${i}">Ada Writer</a></p></article>`;
+  const more = `<button type="button" onclick='document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify(card(8))}); this.remove();'>Load more</button>`;
+  const o = runInPage(doc('', `<main role="feed">${Array.from({ length: 8 }, (_, i) => card(i)).join('')}</main>${more}`), scenario(`${caps} const s = globalThis.__barefeedLayer.state; out.route = s.stats.route.id; out.links = s.posts.map((p) => p.link_kind + ' ' + p.link);`), { base: 'https://news.test/' });
+  assert.equal(o.route, 3, 'the labelled route reads this page');
+  assert.deepEqual(o.links, Array.from({ length: 9 }, (_, i) => `post https://news.test/2026/07/01/story-${i}`));
+});

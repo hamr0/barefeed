@@ -7,7 +7,8 @@
 //     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
-//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, x, y, w, h, dbg, facts? | segs? }]
+//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, headLink, x, y, w, h, dbg, facts? | segs? }]
+//     headLink: only when link is null (normalize.mjs headlineLinked takes it up once the route is chosen).
 //     segs (tree-finder blocks) / facts.segs: the block's text pieces with their structure, for rich.mjs.
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
@@ -130,6 +131,7 @@ export function readFields(reqs, opts = {}) {
 
   // ---- link ----
   const POSTISH = /\/(status|comments|posts?|update|activity|article|story|p)\//i;
+  const PROFILE = /\/(in|company|school|user|u|channel)\/[^/]+/i;
   const anchorsOf = (el, hdr) => [...el.querySelectorAll('a[href]')].filter((a) => !a.getAttribute('href').startsWith('#') && !a.getAttribute('href').startsWith('javascript') && !(hdr && hdr.contains(a)));
   const readLink = (el, timeEl, anchors, idScope) => {
     // anchor wrapping <time>, else 'permalink' attribute, else post-ish href
@@ -139,6 +141,12 @@ export function readFields(reqs, opts = {}) {
     // no anchor: the post id may sit in an attribute value (data-urn, data-id, JSON-ish blobs) on the block, its descendants or 4 ancestors
     for (const e of idScope) for (const at of e.getAttributeNames()) for (const u of urnsIn(e.getAttribute(at))) { const l = urnToLink(u, origin); if (l) return l; }
     return null;
+  };
+  // Nothing above marks the post's own address (a dated or plain slug): the link its headline is. Only the block's first headline
+  // (a later one may be a related story), never a profile, never from the activity header.
+  const headlineLink = (el, anchors) => {
+    const h = headsOf(el)[0], to = h && linkOf(h);
+    return to && !PROFILE.test(to) && anchors.some((a) => (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') === to) ? to : null;
   };
 
   // ---- author ----
@@ -156,20 +164,24 @@ export function readFields(reqs, opts = {}) {
         author = u ? nameOf(u) : null;
       }
     }
-    const aa = anchors.find((a) => /\/(in|company|school|user|u|channel)\/[^/]+/i.test(a.getAttribute('href')) || (author && (a.textContent || '').replace(/\s+/g, ' ').trim().startsWith(author)));
+    const aa = anchors.find((a) => PROFILE.test(a.getAttribute('href')) || (author && (a.textContent || '').replace(/\s+/g, ' ').trim().startsWith(author)));
     return { author, authorHref: aa ? abs(aa.getAttribute('href')) : null };
   };
 
-  // ---- headlines: how many separate stories the block holds. Another one is a heading that is a link of its own, or a heading
-  // at the level of the block's linked title. A heading inside a text body is neither: where the page declares the title's block
-  // one composition (<article>), an unlinked heading in it heads a section of that text. A short heading is a label over a
-  // story ("Asia", "Inland"), not a headline (the same 20 characters the finder asks of a sub-item's text).
+  // ---- headlines: the block's story headings. A short heading is a label over a story ("Asia", "Inland"), not a headline (the
+  // same 20 characters the finder asks of a sub-item's text).
   const HEADLINE_MIN = 20;
+  const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
+  const headsOf = (el) => [...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
+  // the address of a heading that is a link of its own (inside one, or holding one over all its words)
+  const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
+
+  // How many separate stories the block holds. Another one is a heading that is a link of its own, or a heading
+  // at the level of the block's linked title. A heading inside a text body is neither: where the page declares the title's block
+  // one composition (<article>), an unlinked heading in it heads a section of that text.
   const countHeadlines = (el) => {
-    const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
-    const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
     const level = (h) => (/^H[1-6]$/.test(h.tagName) ? +h.tagName[1] : +h.getAttribute('aria-level') || 2);
-    const heads = [...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
+    const heads = headsOf(el);
     if (!heads.length) return 0;
     const titled = !!linkOf(heads[0]), links = new Set(), peers = new Set();
     const ART = 'article,[role="article"]';
@@ -292,7 +304,7 @@ export function readFields(reqs, opts = {}) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
-    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, headLink: link ? null : headlineLink(el, anchors), y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (req.facts) res.facts = readFacts(req.els || [el]);
     else if (ref != null) res.segs = textPieces([el], { deep: true, skip: unseen, shows: () => true });
     out.push(res);

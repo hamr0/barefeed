@@ -67,3 +67,19 @@ test('pictures: srcset addresses that hold commas stay whole; candidates without
     ['one.jpg', 'https://site.test/section/one.jpg'],
   ]) assert.deepEqual(run(`<div id="it"><img data-srcset="${srcset.replace(/"/g, '&quot;')}" width="400" height="300"></div>`).images, [want], srcset);
 });
+
+test('a post with no permalink mark takes its headline link; not a profile, a label or a later heading', { skip: skipChromium }, () => {
+  const read = (inner) => runInPage(`<!doctype html><html><head></head><body><article data-bb-ref="1">${inner}</article></body></html>`,
+    `(${readFields})([{ ref: 1 }], ${JSON.stringify({ base: BASE })})[0]`, { base: BASE });
+  const head = 'A headline long enough to count as one';
+  const cat = '<a href="/topics/tech/">Tech</a>';
+  const want = 'https://site.test/2026/07/01/a-slug';
+  assert.equal(read(`${cat}<h2><a href="/2026/07/01/a-slug">${head}</a></h2>`).headLink, want);
+  assert.equal(read(`${cat}<h3>Label</h3><a href="/2026/07/01/a-slug"><h2>${head}</h2></a>`).headLink, want);
+  // a permalink the page marks (the age) still wins
+  assert.equal(read(`<h2><a href="/2026/07/01/a-slug">${head}</a></h2><a href="/n/5"><time datetime="2026-07-01T00:00:00Z">1h</time></a>`).link, 'https://site.test/n/5');
+  assert.equal(read(`<h2><a href="/2026/07/01/a-slug">${head}</a></h2><a href="/n/5"><time datetime="2026-07-01T00:00:00Z">1h</time></a>`).headLink, null);
+  assert.equal(read(`${cat}<h2><a href="/user/somebody">Somebody With A Very Long Display Name</a></h2>`).headLink, null);
+  assert.equal(read(`${cat}<h2>${head}</h2><h3><a href="/2026/06/01/related">Another related story with a long headline</a></h3>`).headLink, null);
+  assert.equal(read(`${cat}<h2>${head} <a href="/2026/07/01/a-slug">#</a></h2>`).headLink, null);
+});

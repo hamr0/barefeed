@@ -9,7 +9,7 @@
 import { createFeedSession } from './index.mjs';
 import { AD_RE, headerLine, contextKind } from './filters.mjs';
 import { buildDomPost } from './dom-post.mjs';
-import { normPost, splitNonPosts } from './normalize.mjs';
+import { normPost, splitNonPosts, headlineLinked } from './normalize.mjs';
 import { chooseRoute } from './route.mjs';
 import { buildStats } from './stats.mjs';
 
@@ -54,7 +54,7 @@ export async function readPage({ site, base, trees, fetchFields, readShape, shap
   const top = shape.candidates[0] || { items: 0, path: '' };
   const choice = chooseRoute({ tree, dom, domTop: top.items, domPath: top.path });
   const chosen = choice.route === 3 ? tree : dom;
-  const { posts } = splitNonPosts(chosen.posts);
+  const { posts } = splitNonPosts(choice.route === 3 ? chosen.posts.map(headlineLinked) : chosen.posts);
   const found = chosen.posts.length + Object.values(chosen.drops).reduce((a, b) => a + b, 0);
   const stats = buildStats({ route: { id: choice.route, reason: choice.reason }, found, posts, dropped: { ...chosen.drops, nonpost: chosen.posts.length - posts.length } });
   return { posts, stats, route: choice, tree, dom, shape };
