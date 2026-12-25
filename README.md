@@ -16,29 +16,26 @@
 
 Reading what you follow means visiting each site and taking its algorithm, its ads and its noise. RSS fixed that for sites that still publish feeds. Reddit, X and LinkedIn don't.
 
-barefeed uses RSS wherever it exists. Where it doesn't, it reads the page you are logged in to the way [barebrowse](https://github.com/hamr0/barebrowse) does: mechanically, through the page's accessibility tree, keeping the posts and dropping everything marked Promoted, Sponsored or Ad. No AI, no server, no account, nothing to pay for.
+barefeed reads the page you are logged in to the way [barebrowse](https://github.com/hamr0/barebrowse) does: mechanically, through the page's accessibility tree, keeping the posts and dropping everything marked Promoted, Sponsored or Ad. The site's feed is the backup when a page cannot be read. No AI, no server, no account, nothing to pay for.
 
 ## Status
 
 **Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). It stores nothing.
 
-Module 0, the extractor test, passed on all three sites, logged in, on their chronological views:
+Module 0, the extractor test, passed on Reddit, X and LinkedIn, logged in, on their chronological views. LinkedIn items link to the author, not the post.
 
-- **Reddit** (Following, New): every post captured in exact time order, with author, text, link and time. No ads.
-- **X** (Following, Recent): posts in time order with links; ads and reposts dropped. X shows only relative times ("16m", "Dec 6").
-- **LinkedIn** (Most recent first): posts in time order, no ads. Items link to the author, not the post: LinkedIn keeps no post link on the post.
-
-Only original posts by people you follow are kept: no "likes this", no reposts, no counts or buttons. The same code, with no site-specific changes, also read about half of nine public sites cleanly (news, Stack Overflow, GitHub, Bluesky, Mastodon). Details in [findings](docs/wiki/findings.md).
+Only original posts by people you follow are kept: no "likes this", no reposts, no counts or buttons. Results are in [findings](docs/wiki/findings.md).
 
 ## How it works
 
-This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed); following sources, the merged chronological scroll and storage come later.
+This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed); marking websites, the newspaper and storage come later.
 
-- **RSS first, always.** News, blogs and YouTube subscriptions come in through their feeds (RSS, Atom, JSON Feed).
-- **Extractor as the fallback.** For sites with no feed, barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
-- **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Everything is sorted by post time.
-- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
-- **Stays in your browser.** Posts are stored locally and deleted after 30 days, unless starred.
+- **Two products.** A switch view: one click cleans up the page or article you are on. A newspaper: built on demand or by a daily job from the websites you mark.
+- **The page first.** barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
+- **The feed as backup.** A site's feed (RSS, Atom, JSON Feed) is used when its page cannot be read.
+- **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Posts are sorted by post time; the newspaper takes stories from your websites in turn.
+- **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. The newspaper prints articles in full. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
+- **Stays in your browser.** What barefeed remembers is one small local file (JSON). Newspaper editions are kept for up to 7 days.
 
 ## What it will not do
 

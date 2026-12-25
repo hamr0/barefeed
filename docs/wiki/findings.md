@@ -12,6 +12,7 @@ Source: live curl from the laptop, main session.
 - barebrowse `src/ax-snapshot.js` already builds the accessibility tree inside the page (Firefox code, no CDP), so it can run in an extension. It needs a rendered page (it checks computed style), so a page parsed from fetched HTML is not enough.
 - barebrowse `src/data.js` collapses repeated same-shape siblings (rules R1–R3), which is feed-item detection, but it drops images (`SKIP` includes `img`, `image`).
 - FreshRSS was tried on localhost and removed. Ideas worth keeping from it: feed autodiscovery, OPML, XPath-style scraping as a fallback when there is no feed, per-feed cookies.
+- AT Protocol standardisation (noted in the PRD's open questions, not part of the curl run): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses.
 
 ## 2026-12-08: M0 run 1 and run 2 (barebrowse, copied cookies)
 
@@ -39,6 +40,8 @@ Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-2
   - X (Following, Recent): 8/8 in order (reposts carry the original's time), 1 "Ad" dropped, 0 leaked, author/text/link 8/8, time relative only. Pass with that caveat.
   - LinkedIn (Most recent first): 7/7 in order, 0 ads, author/text/time 7/7, post links 0/7 (author profile links only). Fails on links.
 - Verdict: go. Open: LinkedIn post links, X repost time and header, larger samples (more screens), in-feed "Search jobs" promo on LinkedIn's algorithmic view.
+- Figures recorded in the PRD at M0 close: X (Following, Recent) 13 posts in order, ads and reposts dropped, links 13/13 (the run above had 8).
+- Reddit home: the Following tab shows joined communities only (no Join buttons on 28 posts).
 
 ## 2026-12-08: Reddit private RSS, render comparison, "only posts" filter
 
@@ -77,6 +80,8 @@ Source: m0 extension runs 08:46–08:51 on nine public pages (Downloads/barefeed
 - Two layouts need a new generic rule: items split across table rows, and picture grids with little text.
 - Busy news homepages with many sections are better served by their RSS.
 - These runs plus the three social sites become the M1 test set (PRD, M1).
+- Generic fixes listed for M1 step 2 from this run: "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks).
+- Site gaps listed at the same time: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
 
 ## 2026-12-08 — M1 POCs: DOM-shape finder, open protocols, combined four routes
 
@@ -169,6 +174,17 @@ Hard-coded in the POC (to become detection in M1):
 - Which sites use route 1 and route 2 (a per-site table).
 - Each site's origin, used to resolve relative links.
 
+### Known gaps of the card output (2026-12-08 run)
+
+Gaps not already given in the tables above (moved from `docs/wiki/layout.md`).
+
+- YouTube: time is relative ("4d ago"). The author is now the channel name from the page (a profile page's `og:title`). Collaboration credits ("and NASA Johnson") stay as a text line.
+- GitHub Trending: the page shows no author and no time; the repo name is the title.
+- Hacker News, Lobsters: fixed in M1 step 2, `link` is the article and `discussion` the item page.
+- LinkedIn: items link to the author's profile (M0 deviation), and most items in the saved page have no link at all.
+- X, LinkedIn (saved pages): the feeds remove earlier posts from the page as you scroll, so the saved HTML no longer holds their links. Settled only by live-page runs.
+- X: time is relative ("1h", "Dec 6").
+
 ## 2026-12-08 — Breakage survey, comparison reader, automatic flow
 
 Source: ext/test/survey scripts (85ffe66), page harness fix (1b401e4), poc/compare (dad5017), poc/flow (5389dec). Outputs are gitignored: `ext/test/out-survey/catalogue.md`, `poc/compare/out/summary.md`, `poc/flow/out/calibration.md` and `simulation.md`. Field priority for all scoring (decided by the user): text + pictures/video + link first, author only if the page shows it, time not a focus.
@@ -234,6 +250,8 @@ Failure kinds, posts hit over the 21 sites:
 **Golden regressions** (the accepted private reference, first posts of each page): Reddit author became the subreddit; Stack Overflow and Lobsters kept chrome with varying numbers ("1 answer", "3 comments" are not identical, so the repeat test misses them); X and LinkedIn link became the profile link. In the flow scoring Reddit, X and LinkedIn drop from 1.00 to 0.70, 0.40 and 0.20.
 
 **Honest note on the 7 rules:** the comparison rules were adjusted after looking at the DEV failures, so DEV numbers are partly fitted. 32 thresholds are listed in `poc/compare/out/summary.md` (chrome share 0.6, floor 0.9 and 0.05, and so on). Only the SEALED run can say what is real.
+
+Later (round 7): ABC Australia (`abcau`) and Medium (`medium`), both on the sealed list, no longer count as unseen. The first was used in development by mistake; Medium's saved page was read during development.
 
 ### Automatic flow (5389dec)
 
@@ -316,7 +334,7 @@ Round 1 problems: YouTube thumbnails missing; Lobsters video stills missing; "Lo
 
 ### Not yet verified live
 
-LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1.
+LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1. Later: see "2026-12-23: M1 live checks in real Firefox".
 
 ### What this means for the new priority (Reddit, Instagram, Facebook, Threads)
 
@@ -343,6 +361,21 @@ LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it
 - Measured on the 104 saved pages (not the sealed set): the article pages above plus one Blogger post became articles; no other page changed caption or card count. Not run: apnews and a few others (the headless harness times out on them with the old build too).
 - Readability drops pictures that sit above the chosen text (Reddit post media), so pictures standing before the first paragraph are read by the usual picture rules when Readability found none of its own. The line beside the title (byline, place, team) and the page's own button (Apply) come from the block that holds the title.
 
+## 2026-12-23: M1 live checks in real Firefox
+
+Source: the user's live runs of the preview (recorded in the PRD status, round 9).
+
+- **Reading:** Reddit and X (reading, Load more, pictures once, Reddit video plays). X posts link to the post itself, which closed that open M1 item.
+- **Also confirmed:** YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page (separate stories, partial accepted), Bluesky (page reading), HN, Lobsters, YC jobs.
+- **Since round 7b:** articles read as one card (Wikipedia, Medium, Substack, BBC, Lever-style pages), an Amazon page, Close and Esc in all the cases (page dialog over the layer, layer left after an add-on reload, mid-load), and an Arabic article laid out right to left.
+- Lemmy, Bluesky and Mastodon read as pages (Page · DOM) in the preview, as designed.
+- **Since the first round 7c write-up:** the caption pill (the tag that starts the caption); a BBC article whose body is split by ad slots reads in full (Readability re-reads the article's gathered blocks); the Load more button no longer shows under article cards.
+- Posts keeping their structure (lists, bold, links, quotes, code) is confirmed on Reddit and X. Reddit home is confirmed as a page reading (the merged-post check passes it). NSFW posts showed no warning on Reddit, and that is fine (covers are a non-goal).
+- All live checks for M1 are done. Gates (/self-review, /branch-review) done the same day; M1 merged to m0 after.
+- Lesson: text shape alone cannot tell a long post from merged posts; structure can.
+- Reddit video plays from the progressive mp4 the page lists (`packaged-media-json`), so no library is needed; its HLS/DASH streams stay still plus link.
+- Gaps left and accepted (round 7c): Al Jazeera's Arabic date repeats in the article subtitle line (no Arabic date reader); a picture wrapped in a link is still dropped from article cards.
+
 ## 2026-12-23: branch review before the M1 merge
 
 Found by reproduction on synthetic pages and saved public pages; none blocks M1, all are open.
@@ -353,6 +386,8 @@ Found by reproduction on synthetic pages and saved public pages; none blocks M1,
 - **A JSON link is not a feed.** An oEmbed link counts as one, and an empty feed replaces the page reading.
 - **Load more can press a button inside the last post** ("Show more" on the post itself).
 - **Feeds are decoded as UTF-8 only.**
+
+Later: all six are fixed in commit 133c93a (next entry but one).
 
 ## 2026-12-24: feed first by link match, no-go
 
@@ -371,3 +406,194 @@ Found by reproduction on synthetic pages and saved public pages; none blocks M1,
 - The detector takes the first advertised feed, while the section's own feed is sometimes listed second.
 
 **Verdict: no-go as the first step.** The page is read first; the feed stays the backup.
+
+## 2026-12-24: review bugs fixed, and what was still wrong
+
+Source: commit 133c93a, its test run, the user's live Firefox check, session notes.
+
+- Fixed: missing titles on the labelled route (dropped without a warning, seen on dev.to's front page) and the six bugs from the branch review above.
+- Tests: 216, 215 pass, 0 fail, 1 skipped. Regression run: no differences.
+- Live check passed, except hackaday.com, which was already wrong before.
+- Still wrong afterwards:
+  - rich.mjs `tidyUp` crashes on the saved lemonde page.
+  - "reactions" / "comments" lines keep live dev.to at 11% chrome against the 10% floor, so it opens on its feed.
+  - A card without an author link takes the title as author.
+  - The hackaday.com front page slider is taken as the list.
+  - The next page is decoded as UTF-8 only (unverified).
+
+## 2026-12-25: tab test (go/no-go for the newspaper), first runs
+
+Source: poc/tabs (commit 72c87b9), scripts and results in the private stash (.claude/stash/tabtest-files/).
+
+**Question.** Can sites, Reddit and X with the user's login included, be loaded and read in tabs the user is not looking at, then closed?
+
+**Ways.** A: a front tab. B: a background tab. C: at first a minimised window of its own (old), then a visible window of its own per site, at most 3 at once (new). Each read takes a first reading, then asks for about 5 more posts by scrolling.
+
+**Pass marks, set before the run:**
+
+- Reddit and X: at least one non-front way gives at least 80% of the posts the front tab gives.
+- The other six sites (npr, theverge, bbc, hackaday, dev.to, YouTube): at least five reach 80%.
+- Articles: at least two of three opened come through as full text.
+- All tabs it opened are closed, none of the user's touched.
+- If Reddit or X fails, stop and talk before building the newspaper.
+
+### Run 1: virtual screen, old minimised way
+
+Public, no login, Firefox 162.0 in a virtual KWin, 302 s, 21 tabs opened and 21 closed.
+
+| Site | A front | B background | C minimised |
+|---|---|---|---|
+| npr | 21 | 0, not done at 60 s | 0, not done at 60 s |
+| theverge | 26 | 26, not done at 60 s | 26 in 80 s |
+| bbc | 7 | 7 | 7 |
+| hackaday/blog | 7 | 7 | 7 |
+| dev.to (feed, check failed) | 12 | 12 | 12 |
+
+- Articles from background tabs: bbc 3 of 3, dev.to 3 of 3. npr, theverge and hackaday gave no article links; the link filter was changed after this run.
+- **Cause found:** Firefox slows timers in hidden tabs. A 25 ms wait took up to 15 s on heavy pages, and the reader has many short waits.
+- A minimised window did not always stay minimised on the virtual KWin, and minimising is unreliable on KDE Wayland (the user's desktop). Way C was changed to a visible own window.
+- Shows: hidden tabs can be too slow on heavy public pages. Does not show: anything about logged-in sites, or about the new way C.
+
+### Run 2: virtual screen, own windows
+
+Public, no login, Firefox 162.0.2, 434 s, 30 tabs opened and 30 closed. "Own link" is the share of posts whose link is the story's own.
+
+| Site | A front | B background | C own window |
+|---|---|---|---|
+| npr | 38, check failed, load timed out | tab could not be read | 37, check failed, load timed out |
+| theverge | 26 (own link 19%) | 0, not done at 60 s | 6 (own link 6 of 6), load timed out |
+| bbc | 7 | 7, load timed out | 7 |
+| hackaday/blog | 7 (own link 0%) | 7 (0%) | 7 (0%) |
+| dev.to (feed, check failed) | 12 | 12 | 12 |
+
+- Articles in own windows: 12 of 15 full text. npr 3/3, bbc 3/3, dev.to 3/3, theverge 3/3 (1676 to 2116 characters; two of the three loads timed out), hackaday 0/3 (each link opened a 7-post listing).
+- The Verge went wrong in its own window: 6 of the front tab's 26. Only 19% of those 26 had their own story link, against all 6 in the window. Cause found later: window width (see "Follow-up: causes found, fixes and a rerun (2026-12-25)" below).
+- Shows: on public pages an own window is visible and keeps full-speed timers. Does not show: that it gives the same posts as a front tab (npr failed the check both ways, theverge differed).
+
+### Covered window, with its minimised control
+
+Local test page whose list grows on scroll, virtual KWin. A maximised window was put over the add-on's own window; the compositor's stacking order showed it on top. The control minimised that window instead.
+
+| Case | Way | Visibility | 25 ms timer | Added by scroll | Total |
+|---|---|---|---|---|---|
+| covered | A front | visible | 29 ms | 8 | 26.2 s |
+| covered | B background | hidden | 1000 ms | 4 | 37.5 s |
+| covered | C own window | visible | 26 ms | 8 | 25.9 s |
+| minimised | A front | visible | 26 ms | 8 | 26 s |
+| minimised | B background | hidden | 1013 ms | 4 | 37.7 s |
+| minimised | C own window | hidden | 1000 ms | 4 | 34 s |
+
+- A covered window stays visible and at full speed. A minimised one drops to background speed.
+- Proven on a virtual KWin only, not on the user's desktop.
+- The add-on's own proof on local pages also passed, headless and on the virtual screen: lazy list added A 8, B 0, C 8; a hanging page cut off; login page flagged; no press reached the server; 24 tabs opened and 24 closed, at most 3 at once; afterwards only the tabs from before.
+
+### Run 3: live, the user's own Firefox, logged in
+
+Firefox 162.0.2, add-on 72c87b9, 535 s, at most 3 tabs open, 39 opened and 39 closed, finished. Counts and timings only. "n.f." means not finished after 60 s.
+
+| Site | A front | B background | C own window |
+|---|---|---|---|
+| Reddit | 0, hidden, n.f. | 27, n.f. (scrolling) | 8 (5 added by scroll) |
+| X | 12 (7 added) | 4 (0 added), n.f. | 12, text 92%, check failed (8 added) |
+| YouTube | could not read the tab | 0, check failed, n.f. | could not read the tab |
+| npr | 24, hidden | 24 | 24 |
+| theverge | 41 | 41, turned visible mid-read | 1, read as a single article |
+| bbc | 7 | 7, turned visible mid-read | 7 |
+| hackaday | 7 | 7 | 7 |
+| dev.to | 19 | 19 | 19 |
+
+- npr and hackaday posts had no own story link (0%) in any way. Fixed later (see the follow-up below).
+- The front tab read of X went by the tree finder (route 3), the own-window read by the DOM finder (route 4).
+- **X:** 12 of 12 posts in its own window, but the reader's own quality check failed on that read. Cause unknown.
+- **Reddit:** no valid front number, because its front tab was hidden. The own window gave 8; the background tab gave 27 but had not finished. The test asked for only about 5 more posts by scrolling, so 8 is not a limit.
+- **YouTube:** not read in front or in its own window, failing step unknown; background gave 0. The test now names the failed step (see the follow-up below).
+- **The Verge:** wrong in its own window again (1 of 41). Cause found later: window width (see the follow-up below).
+- **npr:** its front tab was hidden too, so its 24 is not a front number.
+- **theverge and bbc background:** the tabs turned visible during the read, so these are not purely hidden reads.
+
+Articles, all in own windows (characters):
+
+| Site | Full text | Note |
+|---|---|---|
+| theverge | 3/3 (7024, 12735, 1297) | links taken from the background reading |
+| bbc | 3/3 (6767, 16729, 5410) | |
+| dev.to | 3/3 (3803, 6708, 4620) | |
+| hackaday | 0/3 | opened 7-post listings: link choice |
+| npr | 0/3 | opened listings of 10, 22 and 21: link choice |
+
+- 9 of 15, under the two-in-three mark. npr and hackaday failed on link choice (links the reader did not file as the post's own), not on the way of opening. The link rule was fixed later (see the follow-up below).
+
+**Verdict after this run: neither pass nor no-go.** Fixes and a short rerun followed (final verdict under "Run 4" below). Some causes were found since: see the follow-up below. Others stay unknown.
+
+### Follow-up: causes found, fixes and a rerun (2026-12-25)
+
+Source: scripts and results in the private stash (.claude/stash/tabtest-files/fourth/), the uncommitted changes in ext and poc/tabs.
+
+**Causes found.**
+
+- **The Verge: window width.** One load per width in an own window, each read twice 25 s apart. At 1600 px: 27 posts. At 1100 px: 1 post, read as a single article (the two finders had 3 and 5 items). Waiting did not change it. Way C now copies the front window's size.
+- **Still open:** the reader itself misreads this front page at about 1100 px, so a half-screen window would hit it. Why the finder ranks 6-item blocks above a 42-item one there is unknown.
+- **NPR and Hackaday story links.** The labelled route had no rule for a headline's link, so dated addresses fell back to a category link.
+- **First script call.** The test's 5 s cap failed on a page that was busy for 12 s. It is 20 s now. This is not shown to be YouTube's cause.
+
+**Reader fix.**
+
+- When the page marks no permalink, the reader now takes the link of the post's first headline.
+- It does so after the route is chosen. Doing it before flipped routes and failed 2 tests.
+- Post links went from 0% to 100% on npr and hackaday.
+- Regression, golden, held-out and survey console output is unchanged. On tildes, links matching its own feed went from 18 to 33 of 33.
+- Not yet checked live.
+- Watch for: a post without a permalink taking the link of a link card's heading, and a heading that links to a site's front page.
+
+**Test changes.**
+
+- It names the failed step and the failed quality check.
+- It marks hidden front reads and repeats them.
+- It asks every way for 25 posts.
+- It works out a ladder pick: B, then A, then C. A rung passes if it finished, the check is ok, it has at least 5 posts and it is not a single article.
+
+**Final public run.** Virtual screen, no login, Firefox 162.0.2, 302 s, 30 tabs opened and 30 closed. Posts per way:
+
+| Site | A front | B background | C own window | Ladder picks |
+|---|---|---|---|---|
+| npr | 24 | 24 (time cap) | 24 | B |
+| theverge | 27 | 27 | 27 | B |
+| bbc | 7 | 7 | 7 | B |
+| hackaday/blog | 7 | 7 | 7 | B |
+| dev.to (feed, check failed) | 12 | 12 | 12 | none |
+
+- Articles: 13 of 15. Two NPR articles did not load within 20 s. Cause unknown.
+- The machine was under heavy load, so the timings of this run are unreliable.
+- **dev.to:** the page check fails on 42% repeated chrome, although its feed gave 12 posts each way. The ladder picks none. It needs a rule for this.
+- NPR in the background ended on the time cap but had all 24 posts.
+
+**Tests.** 218 tests: 217 pass, 0 fail, 1 skipped. Add-on proof: 35 pass headless, 26 pass on the virtual screen.
+
+**Next:** the user's live rerun on Reddit, X and YouTube (Run 4 below).
+
+### Run 4: live rerun, Reddit, X and YouTube
+
+The user's own Firefox 162.0.2, logged in, with the follow-up fixes, 106 s, at most 3 tabs open, 9 opened and 9 closed, finished. Each way asked for 25 posts. Counts and timings only. Source: live2-user-firefox.md in the private stash.
+
+Each cell: posts (percent of the front count), pictures, total seconds.
+
+| Site | A front | B background | C own window | Ladder picks |
+|---|---|---|---|---|
+| Reddit | 28, 54%, 14.3 s | 28 (100%), 46%, 20 s | 28 (100%), 50%, 15 s | B |
+| X | 13, 92%, 11.9 s | 13 (100%), 38%, 49.8 s | 13 (100%), 85%, 16.9 s | B |
+| YouTube | 100, 100%, 10.7 s | 0, check failed (no posts found), 19.4 s | 100 (100%), 100%, 19.7 s | A |
+
+**Verdict: go**, with the caveats below. Against the pass marks:
+
+- **Reddit and X: pass.** Background and own window each gave 100% of the front count (28 of 28, 13 of 13).
+- **Other six sites: pass.** All six reach 100% of the front count in their own window. Only YouTube was measured live with the fixed test. The five public sites were on the virtual screen. dev.to's posts came from its feed, after its page check failed.
+- **Articles: pass, on the virtual screen.** 13 of 15 after the fix. Live it was 9 of 15 before the fix, and articles were not rerun live.
+- **Tabs: pass.** 9 opened, 9 closed.
+
+What the counts hide:
+
+- **X pictures in a hidden tab.** It gave all 13 posts, but only 38% had pictures, against 92% in front and 85% in its own window. Reddit differed little (46%, 54%, 50%). Likely pictures load late in hidden tabs; not checked. The ladder's rule does not look at pictures, so it picked the hidden tab for X.
+- **YouTube in a hidden tab** gave no posts, against 100 in front and in its own window. Cause unknown.
+- **X stopped at 13** of the 25 asked for in every way ("nothing more"). Whether X had no more to show or the reader stopped early is unknown.
+- **Live run 1's failures** (YouTube unreadable in front and in its own window, X's quality check failing in its own window) did not come back. The cause of X's failure was never seen, so it is not proven fixed.
+- **The Verge** in the last public run had no pictures in any way, and 63% of its posts had their own story link. That run read it by route 3 (27 posts). In live run 1, the front and background reads (route 4, 41 posts) had 100% own story links and 37% with pictures. Cause unknown.

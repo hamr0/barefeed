@@ -78,7 +78,6 @@ The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have t
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge.
 - Automated tests run on saved pages in headless Chromium only; behaviour in Firefox is checked by hand (all M1 live checks passed, 2026-12-23).
-- On some pages (dev.to's front page) the titles are missing from the cards read as a labelled feed; fixing this is the first task of M2.
 
 ## Pages to try
 

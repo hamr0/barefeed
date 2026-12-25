@@ -134,14 +134,6 @@ De politie doet opnieuw onderzoek in de woning van Jan G. ...
 
 Reddit, X and LinkedIn examples are not shown: those feeds are the user's own. See the golden folder.
 
-## Known gaps (2026-12-08 run)
+## Known gaps
 
-| Site | Gap |
-|---|---|
-| YouTube | Time is relative ("4d ago"). The author is now the channel name from the page (a profile page's `og:title`). Collaboration credits ("and NASA Johnson") stay as a text line. |
-| GitHub Trending | No author and no time: the page shows neither. The repo name is the title. |
-| Hacker News, Lobsters | Fixed in M1 step 2: `link` is the article, `discussion` the item page. |
-| LinkedIn | Items link to the author's profile, not the post (M0 deviation). Most items in the saved page have no link at all. |
-| X, LinkedIn (saved pages) | Links are missing on most posts in the saved pages: those feeds remove earlier posts from the page as you scroll, so the saved HTML no longer holds them. Settled only by live-page runs (PRD, M1 step 2). |
-| X | Time is relative ("1h", "Dec 6"): the page has no exact time. |
-| Mastodon page (route 3) | Only 1 of 21 items passes as a post. Route 2 (public API) replaces it. |
+See `docs/wiki/findings.md`, "Known gaps of the card output (2026-12-08 run)".
