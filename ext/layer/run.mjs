@@ -61,11 +61,17 @@ const anchorOf = (post) => {
   if (post.ref != null) { const e = document.querySelector(`[data-bb-ref="${post.ref}"]`); if (e) return e; }
   return post.link ? [...document.links].find((a) => a.href === post.link) || null : null;
 };
-// One step forward: the last read item to the bottom of its box (what an endless list watches), then the boxes and the window a
-// little further. Small steps, read after each: a list that unloads old items never gets to skip one.
+// One step forward: the last kept item to the bottom of its box (what an endless list watches), then the boxes and the window a
+// little further. Small steps, read after each: a list that unloads old items never gets to skip one. Never backwards: the items
+// after the last kept one may all have been dropped, and the page is then already past it.
 function scrollStep(state, anchor) {
   let boxes = anchor ? scrollersAbove(anchor) : state.scrollers.filter((e) => e.isConnected);
-  if (anchor) { anchor.scrollIntoView({ block: 'end' }); state.scrollers = boxes; }
+  if (anchor) {
+    const y = window.scrollY, tops = boxes.map((e) => e.scrollTop);
+    anchor.scrollIntoView({ block: 'end' }); state.scrollers = boxes;
+    boxes.forEach((e, i) => { if (e.scrollTop < tops[i]) e.scrollTop = tops[i]; });
+    if (window.scrollY < y) window.scrollTo(window.scrollX, y);
+  }
   else if (!boxes.length) { const b = biggestScroller(); boxes = b ? [b] : []; state.scrollers = boxes; }
   for (const e of boxes) { if (!state.scrolled.has(e)) state.scrolled.set(e, e.scrollTop); e.scrollTop += Math.max(200, e.clientHeight * 0.6); }
   window.scrollBy(0, Math.max(200, window.innerHeight * 0.6));
@@ -327,11 +333,12 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     layer.host.style.display = 'none';
     try { return await fn(); } finally { layer.host.style.removeProperty('display'); }
   }
-  // One read of what the page shows now: only posts not shown yet.
+  // One read of what the page shows now: only posts not shown yet. itemsRead counts every item not read before, dropped ones too.
+  let itemsRead = 0;
   async function readNew(route, shown) {
-    let raw;
-    if (route === 3) raw = (await apart(async () => s.page.tree.session.read(snapshot(), s.screen++))).posts.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3)));
-    else raw = (await apart(() => s.shapeSession.read())).posts;
+    const res = await apart(async () => (route === 3 ? s.page.tree.session.read(snapshot(), s.screen++) : s.shapeSession.read()));
+    itemsRead += res.fresh;
+    const raw = route === 3 ? res.posts.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3))) : res.posts;
     return splitNonPosts(raw).posts.filter((p) => { const k = postKeyOf(p); if (shown.has(k)) return false; shown.add(k); return true; });
   }
   function updateStats(route, all) {
@@ -383,7 +390,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         if (s.posts.length >= goal) { why = `reached ${want} more`; break; }
         if (idle >= IDLE_ROUNDS) { why = `nothing new in ${IDLE_ROUNDS} tries in a row (the page may have no more, or loads slowly)`; break; }
         if (performance.now() - t >= cap) { why = `time cap ${Math.round(cap / 1000)} s`; break; }
-        const anchor = anchorOf(s.posts[s.posts.length - 1]);
+        const anchor = anchorOf(s.posts[s.posts.length - 1]), before = itemsRead;
         scrollStep(s, anchor);
         await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
         await primeLazy(sig);
@@ -395,7 +402,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
           if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await readNew(route, shown); }
         }
         if (s.closed) break;
-        idle = fresh.length ? 0 : idle + 1;
+        idle = fresh.length || itemsRead > before ? 0 : idle + 1;
         if (fresh.length) { updateStats(route, s.posts.concat(fresh)); layer.addPosts(fresh); }
         s.loadNote = `loading… ${s.posts.length}/${goal}`;
         refresh();

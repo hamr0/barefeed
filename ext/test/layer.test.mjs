@@ -784,19 +784,27 @@ for (const sections of [false, true]) {
 // A virtualised window-scrolled timeline (labelled feed: <article> rows, each in an absolutely positioned <li> moved by translateY inside one
 // tall <ul>; only the rows near the window are in the page; the next batch of rows is added when the window nears the bottom). Row 0 is a
 // long notice that is no post (a service announcement), so the first read finds few posts while the page holds a lot of text.
-const virtualTimeline = () => doc('<style>body{margin:0}main{width:600px;margin:0 auto}ul{margin:0;padding:0;position:relative}li{list-style:none}article{height:500px;box-sizing:border-box;padding:8px}</style>', `<main><h1>Home</h1><section aria-labelledby="tl"><h2 id="tl">Your Home Timeline</h2><div><ul id="ul" style="height:10400px"></ul></div></section></main><script>
-const H = 520, OVER = 3000, BATCH = 20; let total = 20, busy = false; const ul = document.getElementById('ul'), live = new Map();
-const row = (i) => i === 0 ? '<div><div role="heading" aria-level="1">Update on the service</div><div dir="auto"><span>' + 'This notice explains a policy in many words. '.repeat(60) + '</span></div></div>'
-  : '<div role="link" data-href="/u' + (i % 7) + '/status/' + (9000 + i) + '"><article><div><a href="/u' + (i % 7) + '"><span>User ' + (i % 7) + '</span></a> <a href="/u' + (i % 7) + '/status/' + (9000 + i) + '">' + (1 + i % 23) + 'h</a></div><div dir="auto"><span>Post number ' + i + ' says something distinct about topic ' + (i * 37 % 101) + ' for the reader.</span></div></article></div>';
+// Options: rows `from` to `from + run - 1` are reposts (read, then dropped); `over` px of rows kept in the page beyond the view;
+// `boxed`: the list scrolls in its own box, not the window; `plain`: headline cards in bare divs, no list or article marks (read by DOM shape); `held`: no
+// batch beyond that many rows until window.__go is set; `notice: false`: row 0 is a post like the others. window.__back is the furthest the page was seen to move backwards.
+const virtualTimeline = ({ from = 15, run = 0, over = 3000, boxed = false, plain = false, held = 0, notice = true } = {}) => doc('<style>body{margin:0}#box{height:700px;overflow:auto}main{width:600px;margin:0 auto}ul{margin:0;padding:0;position:relative}li{list-style:none}article{height:500px;box-sizing:border-box;padding:8px}</style>', `${boxed ? '<div id="box">' : ''}<main><h1>Home</h1><section aria-labelledby="tl"><h2 id="tl">Your Home Timeline</h2><div><${plain ? 'div' : 'ul'} id="ul" style="display:block;position:relative;height:10400px"></${plain ? 'div' : 'ul'}></div></section></main>${boxed ? '</div>' : ''}<script>
+const H = 520, OVER = ${over}, BATCH = 20, box = document.getElementById('box'); window.__back = 0; let far = 0; let total = 20, busy = false; const ul = document.getElementById('ul'), live = new Map();
+const repost = (i) => i >= ${from} && i < ${from + run} ? '<div><a href="/u' + (i % 7) + '"><span>User ' + (i % 7) + ' reposted</span></a></div>' : '';
+const card = (i) => '<div class="post"><div><span>User ' + (i % 7) + (repost(i) ? ' reposted' : ' wrote') + '</span></div><h3><a href="/p/' + i + '">Story number ' + i + ' about topic ' + (i * 37 % 101) + ' for the reader</a></h3><p>A summary sentence for story ' + i + ' of the day.</p></div>';
+const row = (i) => ${plain} ? card(i) : ${notice} && i === 0 ? '<div><div role="heading" aria-level="1">Update on the service</div><div dir="auto"><span>' + 'This notice explains a policy in many words. '.repeat(60) + '</span></div></div>'
+  : '<div role="link" data-href="/u' + (i % 7) + '/status/' + (9000 + i) + '"><article>' + repost(i) + '<div><a href="/u' + (i % 7) + '"><span>User ' + (i % 7) + '</span></a> <a href="/u' + (i % 7) + '/status/' + (9000 + i) + '">' + (1 + i % 23) + 'h</a></div><div dir="auto"><span>Post number ' + i + ' says something distinct about topic ' + (i * 37 % 101) + ' for the reader.</span></div></article></div>';
 const render = () => {
-  const top = ul.getBoundingClientRect().top + scrollY, a = scrollY - top - OVER, b = scrollY + innerHeight - top + OVER;
+  const y = box ? box.scrollTop : scrollY, h = box ? box.clientHeight : innerHeight;
+  const top = ul.getBoundingClientRect().top - (box ? box.getBoundingClientRect().top : 0) + y, a = y - top - OVER, b = y + h - top + OVER;
   for (const [i, li] of [...live]) if (i * H + H <= a || i * H >= b) { live.delete(i); li.remove(); }
   for (let i = 0; i < total; i++) if (i * H + H > a && i * H < b && !live.has(i)) {
-    const li = document.createElement('li'); li.dataset.index = i; li.style.cssText = 'left:0;position:absolute;top:0;width:100%;transform:translateY(' + i * H + 'px)'; li.innerHTML = row(i); ul.appendChild(li); live.set(i, li);
+    const li = document.createElement(${plain} ? 'div' : 'li'); li.className = 'row'; li.dataset.index = i; li.style.cssText = 'left:0;position:absolute;top:0;width:100%;transform:translateY(' + i * H + 'px)'; li.innerHTML = row(i); ul.appendChild(li); live.set(i, li);
   }
-  if (!busy && scrollY + innerHeight > top + total * H - 1500) { busy = true; setTimeout(() => { total += BATCH; ul.style.height = total * H + 'px'; busy = false; render(); }, 60); }
+  if (!busy && (!${held} || total < ${held} || window.__go) && y + h > top + total * H - 1500) { busy = true; setTimeout(() => { total += BATCH; ul.style.height = total * H + 'px'; busy = false; render(); }, 60); }
 };
-let queued = false; addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }); render();
+let queued = false; addEventListener('scroll', () => {
+  const y = box ? box.scrollTop : scrollY; window.__back = Math.max(window.__back, far - y); far = Math.max(far, y);
+  if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }, true); render();
 </script>`);
 test('load more: a labelled timeline whose rows are <article>s is a list even when the first read finds few posts next to a long notice (not one article)', { skip: skipChromium || skipBuild }, async () => {
   const o = await runInLivePage(virtualTimeline(), scenario(`${press} out.n0 = L.state.posts.length; out.single = L.state.single; out.n1 = await press(); out.n2 = await press(); out.note = (layerOf().querySelector('.note') || {}).textContent; out.cards = layerOf().querySelectorAll('article').length;`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/home' });
@@ -806,6 +814,29 @@ test('load more: a labelled timeline whose rows are <article>s is a list even wh
   assert.ok(o.n2 >= o.n1 + 50, `2nd press ${o.n1} -> ${o.n2} ${o.note}`);
   assert.equal(o.cards, o.n2);
 });
+
+const runFacts = `out.route = L.state.stats.route.id; out.reposts = L.state.stats.dropped.repost; out.note = (layerOf().querySelector('.note') || {}).textContent; out.cards = layerOf().querySelectorAll('article').length;`;
+for (const [name, opts, route] of [['the window (labelled feed)', {}, 3], ['an inner scroll box (labelled feed)', { boxed: true }, 3], ['the window (repeated blocks)', { plain: true, over: 1500 }, 4]]) {
+  test(`load more: a long run of dropped reposts is passed, never moving back, in ${name}`, { skip: skipChromium || skipBuild }, async () => {
+    const o = await runInLivePage(virtualTimeline({ run: 12, over: 600, notice: false, ...opts }), scenario(`const L = globalThis.__barefeedLayer; out.n = L.state.posts.length; out.back = window.__back; ${runFacts}`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/home' });
+    assert.equal(o.route, route);
+    assert.ok(o.n >= 50, `auto ${o.n} ${o.note}`);
+    assert.equal(o.reposts, 12);
+    assert.equal(o.back, 0, 'the page moved backwards');
+    assert.equal(o.cards, o.n);
+  });
+}
+for (const [name, boxed] of [['the window', false], ['an inner scroll box', true]]) {
+  test(`load more pressed again after a load that ended among dropped reposts carries on from there, never moving back, in ${name}`, { skip: skipChromium || skipBuild }, async () => {
+    // the list stops at row 20, inside the reposts (rows 15 to 39), with the next batch late; it arrives before the second press
+    const o = await runInLivePage(virtualTimeline({ run: 25, over: 2000, held: 20, notice: false, boxed }), scenario(`${press} out.n0 = L.state.posts.length; const box = document.getElementById('box'); const at = () => (box ? box.scrollTop : window.scrollY);
+      const at0 = at(); window.__go = true; (box || window).dispatchEvent(new Event('scroll')); await new Promise((r) => setTimeout(r, 200)); window.__back = 0; out.n1 = await press(); out.on = at() - at0; out.back = window.__back; ${runFacts}`, { runOpts: ', settleMs: 150' }), { base: 'https://feed.test/home' });
+    assert.ok(o.n0 < 20, `the first load ran past the reposts: ${o.n0}`);
+    assert.ok(o.n1 >= o.n0 + 50, `press ${o.n0} -> ${o.n1} ${o.note}`);
+    assert.ok(o.on > 0 && o.back === 0, `moved back ${o.back} px`);
+    assert.equal(o.cards, o.n1);
+  });
+}
 
 // a real Esc press with the keyboard focus inside an iframe of the page: the key goes to the iframe's window, so the layer must hold focus itself
 test('Esc closes the layer when the page had its keyboard focus moved into an iframe of the page after it opened (real key press)', { skip: skipChromium || skipBuild }, async () => {
