@@ -353,3 +353,21 @@ Found by reproduction on synthetic pages and saved public pages; none blocks M1,
 - **A JSON link is not a feed.** An oEmbed link counts as one, and an empty feed replaces the page reading.
 - **Load more can press a button inside the last post** ("Show more" on the post itself).
 - **Feeds are decoded as UTF-8 only.**
+
+## 2026-12-24: feed first by link match, no-go
+
+**Question and rule.** Can the links on a page tell whether an advertised feed is that page's own feed? Rule, written before any score was seen: count the feed items whose own address is among all links on the page (open shadow roots included, addresses normalised), not among the posts our reader found.
+
+| Pairs | Right feeds rejected | Wrong feeds accepted |
+|---|---|---|
+| Saved pages, share ≥ 7% and count ≥ 2 (threshold set from these) | 0 of 14 | 0 of 755 unrelated |
+| Live, same threshold | 5 of 13 | 11 of 24 |
+
+- **Wrong feeds pass** because pages link the site's own wider feed items in sidebars and lists: section, tag, author and archive pages accepted the site-wide feed, and single articles accepted it too.
+- **Right feeds fail** because BBC and NOS feeds use other addresses than their pages (0 matches), and dev.to's pages are ranked while its feed is newest first.
+- A stricter 80% share let through no wrong feed among those the page advertises first. It would also reject two of the eight right advertised feeds (dev.to front, a YouTube channel), was chosen after looking, and is untested on fresh pages.
+- **What the right feed costs and gains.** NPR: 24 posts to 10, and no pictures. The Verge front: 21 to 10. Hackaday front: 5 slider items to the 7 latest stories.
+- **Reddit home is not settled:** its advertised feed matched 0 of 21 on saved pages, but the feed was fetched later than the pages were saved, and live Reddit showed a bot check. X advertises no feed.
+- The detector takes the first advertised feed, while the section's own feed is sometimes listed second.
+
+**Verdict: no-go as the first step.** The page is read first; the feed stays the backup.

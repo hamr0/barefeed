@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 8, 2026-12-24 (two products, feed first then page, newspaper by number of pages; see M2). Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the flow design, quality floor, lookup table and two views came in round 6 (table and views replaced in round 8). Round 7 set the priority: the hard social sources and ad-free news first, video in scope, LinkedIn as it is, Instagram, Facebook and Threads next. Round 7b: the full judge leaves M1 (the preview's quality check is the gate), request blocking moves to M2, protocol reading to M3, articles move to Readability, and M2 gets a build-edition button with real tabs. Round 7c: articles read like Firefox Reader View, and the sensitive cover is dropped as a non-goal. Confirmed live in Firefox by the user: Reddit and X (reading, Load more, pictures once, Reddit video plays; X posts link to the post itself, which closes that open M1 item), YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page, Bluesky (page reading), HN, Lobsters, YC jobs. Since 7b also confirmed: articles read as one card (Wikipedia, Medium, Substack, BBC, Lever-style pages), an Amazon page, Close and Esc in all the cases (page dialog over the layer, layer left after an add-on reload, mid-load), and an Arabic article laid out right to left. Lemmy, Bluesky and Mastodon read as pages (Page · DOM) in the preview, as designed. Also confirmed since the first 7c write-up: the caption pill (the tag that starts the caption); a BBC article whose body is split by ad slots reads in full (Readability re-reads the article's gathered blocks); the Load more button no longer shows under article cards. All live checks for M1 are done. Module 1: live checks and gates (/self-review, /branch-review) done 2026-12-23; merged to m0 since; M2 is under way.
+Status: round 9, 2026-12-25 (two products, both read the page itself and the site's feed is the backup; tab test next; see M2). Module 0 closed: go on all three sites (one accepted deviation, see M0 result). M1 POCs done; the flow design, quality floor, lookup table and two views came in round 6 (table and views replaced in round 8). Round 7 set the priority: the hard social sources and ad-free news first, video in scope, LinkedIn as it is, Instagram, Facebook and Threads next. Round 7b: the full judge leaves M1 (the preview's quality check is the gate), request blocking moves to M2, protocol reading to M3, articles move to Readability, and M2 gets a build-edition button with real tabs. Round 7c: articles read like Firefox Reader View, and the sensitive cover is dropped as a non-goal. Confirmed live in Firefox by the user: Reddit and X (reading, Load more, pictures once, Reddit video plays; X posts link to the post itself, which closes that open M1 item), YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page, Bluesky (page reading), HN, Lobsters, YC jobs. Since 7b also confirmed: articles read as one card (Wikipedia, Medium, Substack, BBC, Lever-style pages), an Amazon page, Close and Esc in all the cases (page dialog over the layer, layer left after an add-on reload, mid-load), and an Arabic article laid out right to left. Lemmy, Bluesky and Mastodon read as pages (Page · DOM) in the preview, as designed. Also confirmed since the first 7c write-up: the caption pill (the tag that starts the caption); a BBC article whose body is split by ad slots reads in full (Readability re-reads the article's gathered blocks); the Load more button no longer shows under article cards. All live checks for M1 are done. Module 1: live checks and gates (/self-review, /branch-review) done 2026-12-23; merged to m0 since; M2 is under way.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Learnings go to `docs/wiki/findings.md`.
 
@@ -10,23 +10,23 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 
 **Goal.** A Firefox extension you open to read everything you follow in one place: text, video and pictures, easy and lightweight, no ads, no recommendation algorithm, your own choice of sources. It uses your own logins in your own browser. No server, no account, no paid service.
 
-**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: pulled on demand or by a daily job, dated by day, kept up to 7 days, built from the sources the user marks while visiting pages.
+**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: pulled on demand or by a daily job, dated by day, kept up to 7 days, built from the websites the user chooses by marking them while visiting; no guessing. The switch view cleans up the page or article the user is on. Both read the page itself (round 9).
 
 **Priority (decided 2026-12-12).** Effort goes where no easy route exists.
 
 | Order | What | Effort |
 |---|---|---|
 | Now | Reddit, X, YouTube, news outlets | Tuned, tested live |
-| Now (easy) | Bluesky, Mastodon, Lemmy, any RSS site | Tried first because cheap; no tuning. The preview reads Bluesky, Mastodon and Lemmy as pages; protocol reading is M3 |
+| Now (easy) | Bluesky, Mastodon, Lemmy, any RSS site | Cheap; no tuning. The preview reads Bluesky, Mastodon and Lemmy as pages; protocol reading is M3 |
 | Next | Instagram, Facebook, Threads (after Reddit) | Capture and measure first, like M0 |
 | Kept | LinkedIn | Stays as it is, no regressions, no tuning |
 
 ## How it works in plain words
 
-- **Feed first, then the page (round 8).** The order for both products: the site's feed (RSS now, ATP later), then the page (labelled, then DOM). The first that passes wins. A feed is taken with a grain of salt: empty, broken or not matching the page, it is skipped. If a site has a feed (RSS, Atom, JSON Feed), barefeed uses it. That covers news (nos.nl), blogs and YouTube subscriptions (per-channel RSS). News: the feed when there is one; the page when there is none or it is skipped (round 8), and partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
-- **Open protocols** (round 8: ATP belongs to the feed step, later): Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort. The preview reads them as pages (M3 reads the protocol).
+- **The page first, the feed as backup (round 9).** Both products read the page itself. The site's feed (RSS, Atom, JSON Feed) is used when a page cannot be read, as M1 does now. News: partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
+- **Open protocols** (protocol reading, ATP included, is M3): Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort. The preview reads them as pages (M3 reads the protocol).
 - **Extractor for the hard sources**, with no feed and no protocol: Reddit and X first, then Instagram, Facebook, Threads; LinkedIn as it is. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
-- **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time.
+- **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time (the newspaper picks stories by website in turn, round 9).
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post. (The newspaper prints articles in full, round 8.)
 - **Posts keep their structure (2026-12-23, confirmed live on Reddit and X).** Bullets, lists, bold, links, quotes and code show in post cards, built from the same block model as articles (see Article view). Links to the post itself are drawn as plain text.
 - **Firefox 148 or newer (2026-12-23).** The first version with the browser's HTML sanitizer (`Element.setHTML`), which every fetched next page goes through.
@@ -38,25 +38,25 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 
 ## Architecture: four routes, one post shape
 
-For each source barefeed tries the routes in this order and uses the first that passes (round 8):
+The numbers name the routes; since round 9 they are not an order. The page (routes 3 and 4) is read first; route 1 is the backup when the page cannot be read; route 2 is not used until M3.
 
 1. **RSS.** Detected from the page's feed links (RSS, Atom, JSON Feed). Covers news, blogs, YouTube channels.
 2. **Open protocol.** Detected from the page: a Bluesky handle or a Mastodon instance. Public API, no login. The user gives only their public handle. The follow list is read publicly, then one feed per followed account is read and merged by time. Lemmy joins here (M3, not built): its public API or per-community RSS is the way in.
 3. **Labelled page.** The accessibility-tree finder (site labels, growing container, same column). For pages that label their posts: Reddit, X.
 4. **Unlabelled page.** The DOM-shape finder (the repeated-shape container). For pages with no labels: Hacker News, Lobsters, YouTube, Stack Overflow, GitHub.
 
-- **Route rule between 3 and 4 (replaced in round 8: labelled first, then DOM, first that passes wins; the code still uses this rule until M2's first piece):** the tree finder wins when it keeps at least half as many items as the DOM finder's best container and its posts fill more fields (author, time, text, own link); a tie goes to the DOM finder. The two numbers (0.5 share, fill-in weights) are fitted to 12 pages and must be re-checked (see M1 test bar).
+- **Route rule between 3 and 4 (stays until something shows it should change; round 8's "labelled, then DOM, first that passes wins" went with that round's order and was not built):** the tree finder wins when it keeps at least half as many items as the DOM finder's best container and its posts fill more fields (author, time, text, own link); a tie goes to the DOM finder. The two numbers (0.5 share, fill-in weights) are fitted to 12 pages and must be re-checked (see M1 test bar).
 - Routes 3 and 4 always end in our own field reader and the same filters (ads, social activity, not followed, reposts, non-posts, off-column). No page-to-Markdown converter touches a whole item.
 - **One post shape and one Markdown writer** for all four routes. The model is `docs/wiki/layout.md`; the golden output is the private reference folder `ext/test/fixtures/reference/2026-12-08/`.
 - **Turndown only for formatting text inside a post** (it fails on whole items: UI text, shadow DOM, relative links). **Readability for article pages** (barebrowse's `readable.js`): switched in (round 7b), then the card rebuilt in the Reader View style (round 7c, see Article view). Job postings and similar single pages count as articles.
 
 ### Automatic, self-checking flow (round 6; candidates, pick and lookup table replaced in round 8)
 
-**Replaced in round 8 (2026-12-24).** The round 6 design built several readings of a page (finders x readers), scored each with no answer key, picked field by field and kept a per-site lookup table. It was never in M1 (round 7b). Now: feed first, then the page, the first that passes wins, no scoring contest, and one small JSON of memory (see M2). The judge stays in the poc, uncalibrated; its measurements are in findings. The one hard-coded reader still does not hold (breakage survey on 21 sites, findings). Field priority, the checks, Loading more and the quality floor below still apply.
+**Replaced in round 8 (2026-12-24).** The round 6 design built several readings of a page (finders x readers), scored each with no answer key, picked field by field and kept a per-site lookup table. It was never in M1 (round 7b). Now (round 9): the page is read, the feed is the backup, no scoring contest, and one small JSON of memory (see M2). The judge stays in the poc, uncalibrated; its measurements are in findings. The one hard-coded reader still does not hold (breakage survey on 21 sites, findings). Field priority, the checks, Loading more and the quality floor below still apply.
 
 **Field priority:** text + pictures/video + link first. Author only when the page shows it. Time is not a focus now (shown content is assumed recent).
 
-**Preview checks and single posts (the M1 gate).** The preview runs the quality check itself (`ext/lib/extract/quality.mjs`): in M1 a page reading that fails it opens on the site's feed when one exists, else stays with a warning (order replaced in round 8: the feed is tried first). It checks posts without text or link, chrome repeated across posts, and merged posts. Merged (2026-12-22) means the post's own element holds two or more separate headlines, not that its text is long; Reddit home is confirmed live as a page reading. A page that is one post or article is read as one card (`ext/lib/extract/article.mjs`).
+**Preview checks and single posts (the M1 gate).** The preview runs the quality check itself (`ext/lib/extract/quality.mjs`): in M1 a page reading that fails it opens on the site's feed when one exists, else stays with a warning. It checks posts without text or link, chrome repeated across posts, and merged posts. Merged (2026-12-22) means the post's own element holds two or more separate headlines, not that its text is long; Reddit home is confirmed live as a page reading. A page that is one post or article is read as one card (`ext/lib/extract/article.mjs`).
 
 **Loading more (preview).** The layer reads about 50 posts, then "Load 50 more":
 - It scrolls the feed's own scroll box (and the window) in small steps, reading after each.
@@ -86,7 +86,7 @@ For each source barefeed tries the routes in this order and uses the first that 
 - Reader UI: plain HTML and CSS, no UI library.
 - Storage: one small JSON in the extension's local storage (round 8, replaces IndexedDB). No SQLite (it would need a ~1 MB WebAssembly dependency).
 - Editions are stored finished, kept up to 7 days and pruned automatically (round 8, replaces the 30-day auto-prune and the star that kept a post past it).
-- YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS.
+- YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS (M3; not revisited since round 9 made the page come first and the newspaper's websites the user's own choice).
 - New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M2 starts.
 - Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads untouched; the M1 layer blocks no requests (blocking moves to M2, see M1 step 3).
 
@@ -171,7 +171,7 @@ Round 7 (2026-12-12) regroups the bar by priority. The 21-site breakage survey, 
 | Group | Sites | Bar |
 |---|---|---|
 | Must pass | Reddit and X (signed in, live Firefox) | M0 bar plus media: pictures once, video still or player |
-| Must work | YouTube (home, subscriptions, watch page), news outlets (feed first; front pages read as separate stories, partial OK) | Items readable, media present |
+| Must work | YouTube (home, subscriptions, watch page), news outlets (page first, feed as backup; front pages read as separate stories, partial OK) | Items readable, media present |
 | Easy routes, regression only | Bluesky, Mastodon, Lemmy, any RSS site | As now |
 | Kept, not tuned | LinkedIn, HN, Lobsters, Stack Overflow, GitHub, NOS | No regressions |
 | Next targets (capture and measure first) | Instagram, Facebook, Threads | Module-0-style test before any build |
@@ -187,50 +187,45 @@ Instagram, Facebook, Threads, in that order after Reddit. Each starts with an M0
 
 ### M2 — Extension shell
 
-Build order (decided 2026-12-24, round 8): feed-then-page with its memory, pill and stats JSON; then marking sites; then the newspaper.
+Build order (round 9, 2026-12-25): the tab test; then the pill, JSON and stats; then marking sites; then the newspaper.
 
 **Done.** Missing titles on the labelled route (dropped without a warning, seen on dev.to's front page) and the six bugs from the branch review (commit 133c93a, 2026-12-24).
 
-#### First piece: feed, then page
+**Reading order (user, round 9).** The switch view is on demand: it cleans up the page or article the user is on. It and the newspaper read the page itself; the site's feed is the backup when a page cannot be read, as M1 does now.
 
-**Goal.** One click reads any page the best way available and remembers what worked on that site.
+Round 8's "feed before page" order was tested on 2026-12-24 (matching a feed to a page by its links): no-go, see findings.
 
-**Decided (user, 2026-12-24):**
-- **Order, in both products:** the site's feed (RSS now, ATP later), then the page (labelled, then DOM). The first that passes wins; no scoring contest.
-- **A grain of salt for feeds:** an empty, broken or non-matching feed is skipped. A method that keeps failing on a site loses its place.
-- **Safe fallback everywhere:** when nothing passes, the reading with the fewest problems, marked as uncertain; when nothing is usable, say so plainly.
-- **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts, later the "marked" flag.
+#### First: tab test (go/no-go for the newspaper)
+
+A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, including Reddit and X with the user's login, can be loaded and read in tabs the user is not looking at, then closed. Pages there often do not lazy-load or load more (hidden visibility, throttled timers and IntersectionObserver). No go: stop and rethink the newspaper.
+
+#### Then: pill, JSON and stats
+
+**Decided (user, round 8, unchanged):**
 - **On screen:** only a small pill at the top saying how the page was read (RSS, page, article).
+- **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts, later the "marked" flag. A method that keeps failing on a site loses its place.
+- **Safe fallback everywhere:** when nothing passes, the reading with the fewest problems, marked as uncertain; when nothing is usable, say so plainly. An empty or broken feed is skipped.
 - **Stats:** the detailed caption and stats strip leave the layer. Their numbers accumulate in the JSON and show on a "barefeed stats" page of the extension, grouped per site. What that page shows is designed later.
 
-**Proposed (to be confirmed):**
-- **Feed match:** count how many of the feed's item links appear among all links on the page, not among the posts our reader found. A wrong page reading then cannot reject a good feed (hackaday.com front page: the reader picks the slider, the latest stories are linked on the page), and a feed that is not the user's (Reddit home advertises discover.rss) should fail. The threshold is measured, not guessed.
-- A page that is one article or post stays the article; the site's feed never replaces it.
-- The pill switches to the other reading (feed or page): a feed is often only the newest items or summaries, without Load more.
-- The feed is fetched without cookies, as now. Memory needs the browser's `storage` permission, the first thing barefeed stores. Nothing is stored from private windows; the JSON never holds post text or full addresses.
-
-**Go/no-go (proposed):** first a throwaway test on saved pages, none of them sealed. Riskiest assumption: the link match tells the page's own feed from another feed. Go only if Reddit home and X are not replaced by a wrong feed, no page reads worse than today because of a wrongly accepted feed, and some pages clearly improve. Otherwise stop and rethink.
-
-**Out of scope for this piece (proposed):** marking sites, the newspaper, ad and tracker blocking, protocol routes (ATP, Mastodon), the old judge, the Hackaday list-finder fix.
+**Proposed:** memory needs the browser's `storage` permission, the first thing barefeed stores. Nothing is stored from private windows; the JSON never holds post text or full addresses.
 
 #### Then: marking sites
 
-While visiting a page the user marks it as a source for the newspaper. The mark is a flag in the same JSON.
+While visiting a page the user marks its website as a source for the newspaper. The mark is a flag in the same JSON. Marking also asks Firefox for permission on that site: `activeTab` does not cover tabs barefeed opens itself.
 
 #### Then: the newspaper (reading side in M4)
 
-**Decided (user, 2026-12-24):**
-- Built on demand or by a daily job, dated by day, kept up to 7 days, from the marked sites.
-- The daily job opens the marked sites in tabs, lets them load, reads them and closes them. It runs only while Firefox is open; no offline building.
-- Size is one setting, the number of pages: starts at 6, up to 50; the real maximum is measured (building, storing and drawing without slowness). This replaces small / medium / large.
+**Decided (user, rounds 8 and 9):**
+- Made from the websites the user chose; no guessing. Built on demand or by a daily job, dated by day, kept up to 7 days.
+- On fetch, barefeed opens the chosen websites in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled. It runs only while Firefox is open; no offline building.
+- Which stories get in: go round the chosen websites in turn, taking the next story from the top of each, until the pages are full.
+- Size is one setting, the number of pages: starts at 6, up to 50; the real maximum is measured (building, storing and drawing without slowness).
 - A simple classic newspaper layout: articles printed as full articles; short feed posts fill small spaces, classified-ad style; what does not fit continues on the next page.
 - An edition is collated once, stored finished, and only displayed after that: opening it again never reads the sites or builds the layout again. Editions are pruned automatically after 7 days.
 
-**Proposed:** finished editions are stored apart from the small per-site JSON, so that JSON stays small; a changed number of pages applies from the next edition.
+**Proposed:** tabs are opened a few at a time. Finished editions are stored apart from the small per-site JSON, so that JSON stays small; a changed number of pages applies from the next edition.
 
-Carried from round 6, not revisited in round 8: an edition is dated by capture (not the posts' own times), holds only posts new since the last one, and shows a source that failed (with its stats) instead of skipping it.
-
-Known risk of background tabs: pages often do not lazy-load or load more there (hidden visibility, throttled timers and IntersectionObserver); measure before relying on it.
+Carried from round 6, not revisited since: an edition is dated by capture (not the posts' own times), holds only posts new since the last one, and shows a source that failed (with its stats) instead of skipping it.
 
 #### Also noted for M2, not in the build order
 
@@ -265,9 +260,9 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - Post cards' font (sans as now, or serif like the article card for a newspaper look): decided with the newspaper layout.
 - Known gaps (round 7c, accepted): Al Jazeera's Arabic date repeats in the article subtitle line (no Arabic date reader); a picture wrapped in a link is still dropped from article cards.
 - ~~Recalibrating the full judge~~ Replaced in round 8: no scoring contest.
-- How well login sites read in background (hidden or minimised) tabs, measured on signed-in Reddit, X and YouTube (M2).
-- What goes into the paper when there is more than fits: equal share per site, newest first, some sites first.
+- How well login sites read in tabs the user is not looking at (M2's tab test, Reddit and X included).
+- ~~What goes into the paper when there is more than fits~~ Answered round 9: the chosen websites in turn, the next story from the top of each, until the pages are full.
 - What the stats page shows.
 - The real maximum number of pages, where editions are stored, whether pictures are stored with the edition (links may expire within the 7 days, see the image link expiry entry above) and what that costs in space (measure).
-- How the newspaper gets an article's full text when the feed or listing holds only a summary.
+- ~~How the newspaper gets an article's full text when the listing holds only a summary~~ Answered round 9: it opens each article it needs in a tab.
 - AT Protocol standardisation (informational, not blocking): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses. Watch for changes.
