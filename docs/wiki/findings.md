@@ -542,7 +542,7 @@ Source: scripts and results in the private stash (.claude/stash/tabtest-files/fo
 - It does so after the route is chosen. Doing it before flipped routes and failed 2 tests.
 - Post links went from 0% to 100% on npr and hackaday.
 - Regression, golden, held-out and survey console output is unchanged. On tildes, links matching its own feed went from 18 to 33 of 33.
-- Not yet checked live.
+- Confirmed live by the user on 2026-12-26.
 - Watch for: a post without a permalink taking the link of a link card's heading, and a heading that links to a site's front page.
 
 **Test changes.**
@@ -594,6 +594,37 @@ What the counts hide:
 
 - **X pictures in a hidden tab.** It gave all 13 posts, but only 38% had pictures, against 92% in front and 85% in its own window. Reddit differed little (46%, 54%, 50%). Likely pictures load late in hidden tabs; not checked. The ladder's rule does not look at pictures, so it picked the hidden tab for X.
 - **YouTube in a hidden tab** gave no posts, against 100 in front and in its own window. Cause unknown.
-- **X stopped at 13** of the 25 asked for in every way ("nothing more"). Whether X had no more to show or the reader stopped early is unknown.
+- **X stopped at 13** of the 25 asked for in every way ("nothing more"). Whether X had no more to show or the reader stopped early is unknown. Added 2026-12-26: Load more had a fault at the time that stopped it on dropped posts (see "2026-12-26: Load more stuck on dropped posts"). It is the likely reason, not proven: the tab test was not rerun.
 - **Live run 1's failures** (YouTube unreadable in front and in its own window, X's quality check failing in its own window) did not come back. The cause of X's failure was never seen, so it is not proven fixed.
-- **The Verge** in the last public run had no pictures in any way, and 63% of its posts had their own story link. That run read it by route 3 (27 posts). In live run 1, the front and background reads (route 4, 41 posts) had 100% own story links and 37% with pictures. Cause unknown.
+- **The Verge** in the last public run had no pictures in any way, and 63% of its posts had their own story link. That run read it by route 3 (27 posts). In live run 1, the front and background reads (route 4, 41 posts) had 100% own story links and 37% with pictures. Cause unknown. On 2026-12-26 the user, asked whether The Verge shows pictures, said "all worked" (the user's word, not measured). Why the virtual screen had none is still unknown.
+
+## 2026-12-26: Load more stuck on dropped posts
+
+**Symptom, live on X (Following).** It opened with 7 posts, filled itself to 15, then said "+0 posts, nothing new in 3 tries". The tab test's X runs stopped at 13 in the same way (likely the same fault, not proven).
+
+**Cause.**
+
+- Every round went back to the last kept post and moved 0.6 of a screen on.
+- A round whose new items were all dropped (reposts, ads) counted as idle.
+- So a long enough dropped run was never passed.
+
+**Evidence, on a local X-like page.**
+
+- No dropped run: it loaded 51, then 102.
+- 6 dropped in a row, with 600 px kept rendered beyond the screen: it stayed at 15. After the fix: 52, then 103.
+- A run of 30 also passes.
+- With 1500 px rendered beyond the screen, a run of 3 did not stick, even before the fix.
+
+**Fix** (commit ec57494), on both the labelled and the DOM route:
+
+- A step never moves the page back.
+- A round that read any new item counts as progress.
+
+**Tests.** 5 new ones, failing before and passing after. Full suite: 223 tests, 222 pass, 0 fail, 1 skipped. Confirmed live by the user on 2026-12-26, asked about X and Reddit.
+
+**Known limits, not fixed.**
+
+- (a) A page may keep already read dropped items on the page well past the point where it asks for more. Then the load can still end early. A second press carries on.
+- (b) On the DOM route, dropped cards with other markup than kept ones can take over the learned shape. Kept cards beside them are then read late or missed (seen in a probe).
+- (c) Closing may not put an inner scroll box back exactly, because its position is noted after the first move (from reading the code, not tested).
+- (d) The dropped counts in the strip update only when a kept post arrives.
