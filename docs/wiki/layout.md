@@ -48,6 +48,7 @@ pictures
 Each post is drawn from its Markdown inside a white card on a light grey page:
 
 - Header line: author and time, small, grey, bold. It is the `##` line, not a page heading.
+- The product's card leaves the author out when the page gives none (and draws no header line without a time either); the Markdown prints `Unknown`.
 - Text below it in normal size, long words wrapped.
 - Pictures under the text, one per line, at most 320 px wide, rounded corners, height follows the picture.
 - Link last, in link blue.

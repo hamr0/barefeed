@@ -123,7 +123,8 @@ export function card(p) {
     for (const n of media()) a.appendChild(n);
     for (const b of rest) { const n = blockNode(b, p); if (n) a.appendChild(n); }
   } else {
-    a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
+    const head = [p.author, whenOf(p)].filter(Boolean).join(' · ');
+    if (head) a.appendChild(el('div', 'head', head));   // nothing to say: no line, so no empty gap
     if (p.blocks) for (const b of p.blocks) { const n = blockNode(b, p); if (n) a.appendChild(n); }   // the post's own structure
     else for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
     for (const n of media()) a.appendChild(n);

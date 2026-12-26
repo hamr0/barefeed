@@ -146,6 +146,20 @@ test('layer on a page with no posts: honest "cannot read" panel with the stats, 
   assert.equal(o.closed && o.pageSame, true);
 });
 
+test('post card head: author and time, time alone, and no head line at all without both (never "Unknown")', { skip: skipChromium || skipBuild }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-card-'));
+  try {
+    const entry = path.join(dir, 'entry.mjs');
+    fs.writeFileSync(entry, `import { card } from '${path.relative(dir, path.join(EXT, 'layer', 'draw.mjs'))}';\nglobalThis.__card = card;\n`);
+    const time = '2026-03-05T10:00:00Z';
+    const posts = [{ author: 'Invented Writer', time, text: 'One' }, { time, text: 'Two' }, { text: 'Three' }];
+    const o = runInPage('<!doctype html><body></body>', `((0, eval)(${lit(bundle(entry))}), ${lit(posts)}.map((p) => { const a = globalThis.__card(p); return { head: a.querySelector('.head')?.textContent ?? null, first: a.firstChild.textContent, all: a.textContent }; }))`);
+    assert.deepEqual(o.map((c) => c.head), ['Invented Writer · 2026-03-05 10:00 UTC', '2026-03-05 10:00 UTC', null]);
+    assert.equal(o[2].first, 'Three', 'the card starts with the text: no empty head line');
+    assert.doesNotMatch(o.map((c) => c.all).join(' '), /Unknown/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ---- synthetic pages for the preview fixes (no private fixture needed) ----
 const doc = (head, body) => `<!doctype html><html><head><title>t</title>${head}</head><body>${body}</body></html>`;
 const rss = (n) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Site</title>${Array.from({ length: n }, (_, i) => `<item><title>Feed item ${i}</title><link>https://feeds.test/i/${i}</link><description>Feed body ${i}</description></item>`).join('')}</channel></rss>`;
@@ -938,7 +952,7 @@ test('a right-to-left page keeps the layer frame as it is: column centred in the
   const o = runInPage(page, scenario(`const r = layerOf(); const c = r.querySelector('.col').getBoundingClientRect(); const L = r.querySelector('.layer');
   out.vw = L.clientWidth; out.left = c.left; out.right = c.right; out.vwFull = innerWidth;
   out.dirs = [...r.querySelectorAll('article p')].map((p) => p.getAttribute('dir'));
-  out.frameDir = [getComputedStyle(r.querySelector('.strip')).direction, getComputedStyle(r.querySelector('.col')).direction, getComputedStyle(r.querySelector('.head')).direction];
+  out.frameDir = [getComputedStyle(r.querySelector('.strip')).direction, getComputedStyle(r.querySelector('.col')).direction, getComputedStyle(r.querySelector('.links')).direction];
   out.barFirst = r.querySelector('.bar').firstElementChild.getBoundingClientRect().left;
   out.arabicAligned = [...r.querySelectorAll('article p')].filter((p) => /[\\u0600-\\u06ff]/.test(p.textContent)).map((p) => getComputedStyle(p).direction);
   out.cards = r.querySelectorAll('article').length;`), { base: 'https://news.test/' });
