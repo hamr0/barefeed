@@ -81,8 +81,11 @@ export function notFollowed(block) {
 
 // ---------- engagement lines ----------
 const CNT = '\\d[\\d.,]*\\s*[kKMm]?';
+const COUNTER_RE = new RegExp(`^${CNT}\\s+(?:reactions?|likes?|comments?|reposts?|shares?|views?|bookmarks?|upvotes?|downvotes?|points?|replies|reply|quotes?|retweets?|impressions?|reacties?|opmerkingen|weergaven|keer bekeken|vind-ik-leuks?|keer gedeeld)$`, 'i');
+// a number and a counter word, nothing else: asked of a whole line too, as pages set the two in elements of their own
+export const isCounter = (t) => COUNTER_RE.test(t);
 export const ENGAGEMENT_RE = [
-  new RegExp(`^${CNT}\\s+(?:reactions?|likes?|comments?|reposts?|shares?|views?|bookmarks?|upvotes?|downvotes?|points?|replies|reply|quotes?|retweets?|impressions?|reacties?|opmerkingen|weergaven|keer bekeken|vind-ik-leuks?|keer gedeeld)$`, 'i'),
+  COUNTER_RE,
   /^and \d[\d.,]* (?:others?|more)(?: connections?)?(?: like this| liked this)?$/i,
   /^.{1,60} (?:and|en) \d[\d.,]* (?:others?|anderen|andere)$/i,
   /^(?:upvote|downvote|reply|share|save|bookmark|like|comment|repost|send|follow|join|more|…\s*more|\.{3}\s*more|see more|show more|see less|show less|see translation|show translation|translate|nsfw|promoted|verified account|reageer|reageren|delen|opslaan|versturen|verstuur|volgen|lid worden|meer|meer weergeven|toon meer|vertaling bekijken|vertaling weergeven|vertalen|geverifieerd account)$/i,

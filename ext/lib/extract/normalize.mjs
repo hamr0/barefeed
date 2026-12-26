@@ -4,6 +4,7 @@
 // src (optional, set by the field reader only): a plain video file Firefox plays itself (mp4/webm/ogg), never HLS or DASH.
 // headlines (page routes only, set by the field reader): how many separate stories the post's element holds; read by quality.mjs.
 // (docs/wiki/layout.md)
+import { dateOf } from './page-fields.mjs';
 
 // Text goes to the Markdown writer one line per paragraph: padding and blank lines are removed here.
 export const normText = (t) => String(t || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
@@ -42,8 +43,9 @@ const labelShaped = (lines) => {
   return lines.length === 2 && /^\p{Lu}\p{L}+$/u.test(lines[0]) && /^\p{Lu}\p{L}+(?: \p{L}+){1,2}$/u.test(lines[1]);   // kicker over a section name
 };
 const labelBase = (p) => {
-  if (hasPic(p) || hasTime(p)) return false;
+  if (hasPic(p) || hasTime(p) || p.dated) return false;
   const lines = String(p.text || '').split('\n').filter(Boolean), t = lines.join(' ');
+  if (lines.some(dateOf)) return false;   // a date of its own that was not read as the post's time (a forum row)
   if (!lines.length || t.length > LABEL_MAX) return false;
   const a = squash(p.author), x = squash(t);
   return !a || a.includes(x);   // the "author" is the label read again, never a name the text merely contains
@@ -56,6 +58,7 @@ export function splitNonPosts(posts) {
   const seen = new Map();
   for (const p of posts) { const k = squash(p.text); if (k && labelBase(p)) seen.set(k, (seen.get(k) || 0) + 1); }
   const label = (p) => labelBase(p) && (labelShaped(String(p.text).split('\n').filter(Boolean)) || (seen.get(squash(p.text)) >= Math.max(LABEL_REPEAT, LABEL_SHARE * posts.length) && seen.get(squash(p.text)) < posts.length / 2));
-  const keep = (p) => !isNonPost(p) && !(odd && !marked(p)) && !label(p);
+  const bare = (p) => !p.text && !hasPic(p) && !marked(p);   // a link and nothing else: a list's own "More" row
+  const keep = (p) => !isNonPost(p) && !bare(p) && !(odd && !marked(p)) && !label(p);
   return { posts: posts.filter(keep), dropped: posts.filter((p) => !keep(p)) };
 }

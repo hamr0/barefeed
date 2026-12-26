@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toMarkdown, postToMarkdown } from '../lib/extract/markdown.mjs';
+import { compose, linesOf } from '../lib/extract/rich.mjs';
 
 const post = { author: 'Jane *Doe*', time: '2026-12-08T07:56:31.771Z', text: 'First line\n# not a heading\n- not a list', images: ['https://a.b/i.jpg'], videos: [{ poster: 'https://a.b/v.jpg', link: 'https://a.b/p/1' }], link: 'https://a.b/p/1', link_kind: 'post' };
 
@@ -19,4 +20,27 @@ test('markdown: only http(s) URLs are emitted; parentheses and spaces cannot bre
 test('markdown: posts are separated by a rule; no posts -> empty string', () => {
   assert.equal(toMarkdown([]), '');
   assert.equal(toMarkdown([{ author: 'A', text: 'one' }, { author: 'B', text: 'two' }]), '## A\n\none\n\n---\n\n## B\n\ntwo\n');
+});
+
+// pages put text, quotes and lists straight into a <ul>: a list still holds items only
+test('card blocks: what a page puts straight into a list becomes an item of its own', () => {
+  const ul = { id: 1, k: 'ul', block: true };
+  const seg = (t, ...path) => ({ t, path: [ul, ...path] });
+  const segs = [
+    seg('loose line'),
+    seg('nested list', { id: 2, k: 'ul', block: true }, { id: 3, k: 'li', block: true }),
+    seg('quoted', { id: 4, k: 'quote', block: true }),
+    seg('an item', { id: 5, k: 'li', block: true }),
+  ];
+  const blocks = compose(segs, new Set(segs), () => false);
+  assert.equal(linesOf(blocks), 'loose line\nnested list\nquoted\nan item');
+  assert.ok(blocks[0].items.every(Array.isArray));
+});
+
+test('card blocks: a counter set in two elements goes as a whole; a sentence that starts with one stays', () => {
+  const p = (id, t, sp = false) => ({ t, sp, path: [{ id, block: true, k: 'p' }] });
+  const inner = (t, id) => ({ t, sp: true, path: [{ id, block: true }] });
+  const segs = [p(1, 'A post about something'), inner('88', 2), inner('reactions', 2), p(3, '5'), p(3, 'comments were enough to decide it.', true)];
+  const kept = new Set(segs.filter((s) => !/^\d+$/.test(s.t) || s.path[0].id === 3));
+  assert.equal(linesOf(compose(segs, kept, (t) => /^\d+$/.test(t))), 'A post about something\n5 comments were enough to decide it.');
 });

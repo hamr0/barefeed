@@ -706,3 +706,51 @@ So following a page takes + and then Allow.
 - Al Jazeera gave only 7.
 - It measures front pages only. Opening articles for the newspaper comes on top.
 - One run, one time of day. The three-at-a-time pass was the only one run live.
+
+## 2026-12-26: author guessing removed
+
+Source: saved pages only, headless Chromium with the network off. Not checked live in Firefox. Not committed when written.
+
+**Fault.** With no author mark, the reader took the first short link in a card as the author. On the saved pages, 95 of 673 authors were the text of a link in the post's own heading, on 7 pages. Headlines, section labels and categories showed as authors, and a headline that became the author was gone from the text.
+
+**New rule.** An author comes from an explicit mark (author attribute, rel=author, itemprop=author), from a link to a person's own page (`/u/`, `/user/`, `/@name` and the like), or from a bare `/name` link with proof: the card shows `@name`, or the link reads exactly like its address and the card links to pages under it. A `/c/` page counts only when its picture links there too and no person link exists. No author is fine; a wrong one is not.
+
+Also changed: a lone short headline gives the post its link; counter lines ("88 reactions") are dropped even when the page sets the number and the word apart; a short "Word: Title" row that shows a date is a topic, not a label; a row with a link and nothing to show is no post; time lines are dropped on the DOM route too; a crash on lists with loose content is fixed.
+
+**Result.** Headline authors 95 to 0. Authors on the six social sites unchanged. Posts 1425 to 1438, posts with an own link 1294 to 1356.
+
+| Page | Posts / authors / own links, before | After |
+|---|---|---|
+| Ars Technica | 36 / 7 / 36 | 36 / 0 / 36 |
+| NPR | 26 / 25 / 24 | 26 / 0 / 24 |
+| Tildes | 50 / 50 / 46 | 50 / 18 / 50 |
+| Slashdot | 13 / 13 / 13 | 13 / 13 / 13 (domains replaced by the submitter) |
+| PeerTube | 25 / 25 / 25 | 25 / 24 / 25 |
+| Rclone forum | 30 / 30 / 30 | 30 / 0 / 30 |
+| Python forum | 30 / 30 / 30 | 30 / 0 / 30 |
+| Discourse | 30 / 30 / 30 | 30 / 0 / 30 |
+| jvns | 38 / 38 / 0 | 42 / 0 / 42 |
+| TED | 22 / 22 / 22 | 24 / 0 / 24 |
+| Verge (sectioned) | 27 / 19 / 7 | 27 / 0 / 7 |
+| AP (sectioned) | 9 / 6 / 4 | 8 / 0 / 8 |
+| WordPress | 4 / 4 / 2 | 4 / 0 / 4 |
+| Le Monde | crash | 8 / 0 / 8 |
+
+Counts are from the page reading alone, without the article view.
+
+**Why some pages changed route.** The tree reader used to score points for false authors and their links. Without them the DOM reader wins more often (jvns, TED, WordPress, AP).
+
+**Known limits.**
+
+- AP: with the page reading alone, merged sections became single headlines and fewer posts have a time. In the add-on the page went from nothing read to 8 posts with a "merged" warning.
+- WordPress: the DOM reader picks a side list, one line per post. Neither version reads the main list.
+- Le Monde: no crash, but the page reading is 8 section links, and the add-on reads it as one article.
+- PeerTube: one card showed a placeholder letter as author; now none, although the channel name is there.
+- A bare `/name` author with no `@name` shown is missed.
+- On a card with no byline, a profile link in the body text could be taken as the author.
+- A lone short section heading could become the post link.
+- A Hacker News story whose title is shorter than its domain link is read with empty text (older fault).
+
+**Lemmy.** The community in the mark test shows a robot check page first. The reader sees no posts there. The page clears after some waiting, confirmed by the user in their own Firefox. Not handled yet.
+
+**DW.** The address in the mark test, `/en/top-stories`, is a 404 page. The right one is `/en/top-stories/s-9097`. There part of the posts look merged. Not looked at.

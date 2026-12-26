@@ -3,14 +3,15 @@
 // (and the discussion link), the author, the time, and the text.
 //
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
-import { splitPictures, videosOf, UNIT } from './fields.mjs';
+import { splitPictures, videosOf, UNIT, TIME_LINE } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
+import { inProfile, authorPages } from './page-fields.mjs';
 import { compose, linesOf } from './rich.mjs';
 
 // ---------- links ----------
-const USER_PATH = /\/(?:users?|u|profile|member|channel|c)\/[^/?#]+|\/@[^/?#]+|\/~[^/?#]+|\/user\?id=|\/(?:in|company)\/[^/?#]+/i;
-// a user link points at the site's own profile page (path + query on the same host, never the query of an outside link)
-export const isUserLink = (href, origin) => { try { const u = new URL(href); return u.origin === origin && USER_PATH.test(u.pathname + u.search); } catch { return false; } };
+// a user or channel link points at or under the site's own profile page (path + query on the same host, never the query of an
+// outside link), or a /c/ page: never the post's own link.
+export const isUserLink = (href, origin) => { try { const u = new URL(href); return u.origin === origin && (inProfile(u.pathname + u.search) || /\/c\/[^/?#]+/i.test(u.pathname)); } catch { return false; } };
 const sameOrigin = (href, origin) => { try { return new URL(href).origin === origin; } catch { return false; } };
 // counters, vote arrows, menu words: never the title
 const NOT_MAIN = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|points?|views?|votes?|answers?)|discuss|comments?|hide|flag|past|favorite|reply|share|save|vote|upvote|downvote|login|more|web|context|parent|prev|next|from|.{0,3})$/i;
@@ -43,11 +44,14 @@ export function pickDiscussion(anchors, origin, main) {
 }
 
 export function pickAuthor(anchors, origin) {
-  const u = anchors.find((a) => isUserLink(a.href, origin) && a.text && a.text.length < 60 && !/^\d/.test(a.text));
+  const profile = authorPages(anchors);
+  const u = anchors.find((a) => sameOrigin(a.href, origin) && profile(a.href) && a.text && a.text.length < 60 && !/^\d/.test(a.text));
   return u ? u.text.replace(/^@/, '') : null;
 }
 
 // ---------- time ----------
+// a calendar date with its year somewhere in a tooltip ("Created: Dec 4, 2026 6:16 pm ...")
+const HAS_DATE = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?)\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/i;
 const ISO = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?/;
 export const iso = (s) => {
   const m = String(s || '').match(ISO);
@@ -56,7 +60,8 @@ export const iso = (s) => {
   return Number.isNaN(+d) ? null : d.toISOString();
 };
 // Relative time in words ("2 hours ago", "3 days ago", "Streamed 5 minutes ago"). A bare "1M" / "87K" / "12m" is a count, never a time.
-const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/i;
+// "ago" ends the phrase (or a "by ..." or punctuation follows): "3 hrs ago I went to the harbour" is a sentence, not a time.
+const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b(?!\s+(?!by\b)\p{L})|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/iu;
 export function relativeTime(t, now = Date.now()) {
   t = String(t);
   const m = t.match(REL_WORDS);
@@ -81,7 +86,7 @@ export function pickTime(fieldsTime, dates, segs) {
 const UI = /^(?:hide|flag|past|web|favorite|discuss|vote|upvote|downvote|reply|share|save|more|by|via|on|from|to|ago|new|live|now playing|watch later|add to queue|no comments?|built by|score of -?\d+|reputation score [\d.,]+[kKmM]?|asked|answers?|views?|votes?|-\d+|\d[\d.,]*\s+stars?(?:\s+today)?|feed post|\d+\.|[|•·\-–—.:,()/]+|\d[\d.,]*\s*[kKMm]?|\d[\d.,]*\s*(?:votes?|answers?|answer|vote|views?|comments?|replies|reply|stars?|forks?|points?)|(?:authored|submitted|posted|asked|answered|modified) (?:by|\d.*)|\(?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?\)?|\d{1,2}:\d{2}(?::\d{2})?|please reload this page\.?|sponsor(?: @\S+)?|view profile|sign in|log in)$/i;
 
 function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
-  const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || !!relativeTime(t);
+  const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || TIME_LINE.test(t) || !!relativeTime(t);
   const kept = new Set(segs.filter(({ t }) => !chrome(t) && !side.has(t)));
   const chars = [...kept].reduce((n, s) => n + s.t.length, 0);
   return { chars, blocks: compose(segs, kept, chrome, { once: true, own }) };
@@ -100,5 +105,6 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null, headlines: f.headlines };
   if (blocks.length) Object.assign(post, { blocks, chars });
   if (discussion) post.discussion = discussion;
+  if (facts.dates.some((d) => HAS_DATE.test(d.title))) post.dated = true;   // the row says when, in words no time is read from
   return post;
 }

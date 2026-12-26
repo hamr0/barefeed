@@ -24,7 +24,26 @@ export function readFields(reqs, opts = {}) {
   const MONTH = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{1,4}[-\/.]\d{1,2}[-\/.]\d{1,4}/i;
   const DATE_WORD = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|at|am|pm|of|the|utc|gmt|z|t)$/i;
   const dateOf = (v) => (v && v.length < 80 && /\d{4}/.test(v) && MONTH.test(v) && v.split(/[^a-z]+/i).every((w) => !w || DATE_WORD.test(w) || /^[A-Z]{2,5}$/.test(w)) && !isNaN(Date.parse(v.replace(/ at /, ' '))) ? new Date(Date.parse(v.replace(/ at /, ' '))).toISOString() : null);
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf };   // pure helpers for tests (no DOM)
+  // ---- profile addresses: the one definition of what a person's own page looks like (dom-post.mjs takes it from here) ----
+  const WHO = '(?:users?|u|profile|member|channel|in|company|school)\\/(?:\\d+\\/)?[^/?#]+|[@~][^/?#]+';
+  const IN_PROFILE = new RegExp('\\/(?:' + WHO + ')|\\/user\\?id=', 'i');                          // at or under one
+  const AT_PROFILE = new RegExp('\\/(?:' + WHO + ')\\/?(?:\\?|$)|\\/user\\?id=[^&]+$', 'i');     // the page itself
+  const parts = (u) => { try { const x = new URL(u); return { origin: x.origin, path: x.pathname, query: x.search }; } catch { return null; } };
+  const inProfile = (path) => IN_PROFILE.test(path);
+  // another address in the block lies under this one: it holds those pages
+  const holds = (href, hrefs) => { const under = href.replace(/[?#].*$/, '').replace(/\/?$/, '/'); return hrefs.some((h) => h && h !== href && h.startsWith(under) && h.length > under.length); };
+  // A ~name is also how a site files posts in groups: one the block's other links live under is that place, not a person.
+  const isProfilePage = (href, hrefs = []) => { const u = parts(href); return !!u && AT_PROFILE.test(u.path + u.query) && !(/\/~/.test(u.path) && holds(href, hrefs)); };
+  // The address of a person's or channel's page among a block's links [{ href, picture }] (picture: the link wraps one), else null.
+  // A /c/ page is a channel on some sites and a category on others: it counts only when its picture links there too, and only
+  // when no person's page does.
+  const authorPages = (links) => {
+    const hrefs = links.map((l) => l.href), pictured = new Set(links.filter((l) => l.picture).map((l) => l.href));
+    const person = (h) => isProfilePage(h, hrefs);
+    if (hrefs.some((h) => h && person(h))) return person;
+    return (h) => pictured.has(h) && /\/c\/[^/]+\/?$/i.test((parts(h) || { path: '' }).path);
+  };
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, inProfile, isProfilePage, authorPages };   // pure helpers (no DOM)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -131,7 +150,6 @@ export function readFields(reqs, opts = {}) {
 
   // ---- link ----
   const POSTISH = /\/(status|comments|posts?|update|activity|article|story|p)\//i;
-  const PROFILE = /\/(in|company|school|user|u|channel)\/[^/]+/i;
   const anchorsOf = (el, hdr) => [...el.querySelectorAll('a[href]')].filter((a) => !a.getAttribute('href').startsWith('#') && !a.getAttribute('href').startsWith('javascript') && !(hdr && hdr.contains(a)));
   const readLink = (el, timeEl, anchors, idScope) => {
     // anchor wrapping <time>, else 'permalink' attribute, else post-ish href
@@ -143,28 +161,42 @@ export function readFields(reqs, opts = {}) {
     return null;
   };
   // Nothing above marks the post's own address (a dated or plain slug): the link its headline is. Only the block's first headline
-  // (a later one may be a related story), never a profile, never from the activity header.
+  // (a later one may be a related story), never a profile, never from the activity header. A shorter heading counts only when it is
+  // the block's one heading and no other address carries a title's worth of words (else it is a label over that other link).
   const headlineLink = (el, anchors) => {
-    const h = headsOf(el)[0], to = h && linkOf(h);
-    return to && !PROFILE.test(to) && anchors.some((a) => (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') === to) ? to : null;
+    const long = headsOf(el)[0], all = long ? [] : [...el.querySelectorAll(HEADINGS)].filter((h) => flat(h) && h.checkVisibility());
+    const h = long || (all.length === 1 ? all[0] : null), to = h && linkOf(h);
+    if (!to) return null;
+    const own = anchors.map((a) => ({ to: (abs(a.getAttribute('href')) || '').replace(/#.*$/, ''), words: a.checkVisibility() ? flat(a).length : 0 }));
+    if (isProfilePage(to, own.map((o) => o.to)) || !own.some((o) => o.to === to)) return null;
+    // (a link to a place the heading's address lies under, its group or section, is no rival)
+    return long || !own.some((o) => o.to !== to && o.words >= HEADLINE_MIN && !holds(o.to, [to])) ? to : null;
   };
 
   // ---- author ----
+  // Only what the page shows as the author: an explicit mark, else a link to a person's own page. Never the first link there is.
+  const JUNK = /^(?:Please reload|Sponsor\b|View profile\b|Follow\b|Sign in|Log in)/i;   // a button or label on a profile link
+  const nameOf = (x) => { const l = (x.getAttribute('aria-label') || '').trim(), t = (x.textContent || '').trim().replace(/\s+/g, ' '); return l && !JUNK.test(l) ? l.replace(/\s+/g, ' ') : t; };
   const readAuthor = (el, anchors, link) => {
     let author = el.getAttribute('author') || (el.querySelector('[author]') || { getAttribute() { return null; } }).getAttribute('author') || null;
     if (!author) { const a = el.querySelector('[rel~=author],[itemprop=author]'); if (a) author = (a.textContent || '').trim(); }
+    const hrefs = anchors.map((a) => abs(a.getAttribute('href')));
+    // A bare /name is a person's page only with proof: the block shows @name, or the link reads exactly as its address and the
+    // block links to pages under it (an owner beside what they own).
+    // shown on its own: a mention inside a sentence proves nothing
+    const shown = new Set([...el.querySelectorAll('*')].map((e) => (e.textContent || '').trim().toLowerCase()).filter((t) => t[0] === '@'));
+    const isHandle = (a, href) => {
+      const u = parts(href), name = u && u.origin === origin && !u.query && (u.path.match(/^\/([A-Za-z0-9_][\w.-]*)\/?$/) || [])[1];
+      if (!name) return false;
+      return shown.has('@' + name.toLowerCase()) || ((a.textContent || '').trim() === name && holds(href, hrefs));
+    };
+    const profile = authorPages(anchors.map((a, i) => ({ href: hrefs[i], picture: !!a.querySelector('img,picture') })));
+    const person = (a) => { const href = abs(a.getAttribute('href')); return !!href && (profile(href) || isHandle(a, href)); };
     if (!author) {
-      const a = anchors.find((a) => { const t = (a.textContent || '').trim(); return t && t.length < 60 && abs(a.getAttribute("href")) !== link && !/^#/.test(t) && !/^(\d|View |Open |Hide |Skip )/.test(t); });
-      const JUNK = /^(?:Please reload|Sponsor\b|View profile\b|Follow\b|Sign in|Log in)/i;   // a button or label took the first link
-      const nameOf = (x) => { const l = (x.getAttribute('aria-label') || '').trim(), t = (x.textContent || '').trim().replace(/\s+/g, ' '); return l && !JUNK.test(l) ? l.replace(/\s+/g, ' ') : t; };
+      const a = anchors.find((a) => { const t = (a.textContent || '').trim(); return t && t.length < 60 && abs(a.getAttribute('href')) !== link && !/^(#|\d|View |Open |Hide |Skip )/.test(t) && !JUNK.test(nameOf(a)) && person(a); });
       if (a) author = nameOf(a);
-      // still a label: the profile link after it carries the name (never a repo / item title: only profile-shaped paths)
-      if (author && JUNK.test(author)) {
-        const u = anchors.find((x) => /\/(?:profile|in|company|school|user|users|u|channel)\/[^/]+|\/@[^/]+/i.test(x.getAttribute('href')) && nameOf(x) && nameOf(x).length < 60 && !JUNK.test(nameOf(x)));
-        author = u ? nameOf(u) : null;
-      }
     }
-    const aa = anchors.find((a) => PROFILE.test(a.getAttribute('href')) || (author && (a.textContent || '').replace(/\s+/g, ' ').trim().startsWith(author)));
+    const aa = anchors.find((a) => isProfilePage(abs(a.getAttribute('href')), hrefs) || (author && (a.textContent || '').replace(/\s+/g, ' ').trim().startsWith(author)));
     return { author, authorHref: aa ? abs(aa.getAttribute('href')) : null };
   };
 
@@ -172,7 +204,8 @@ export function readFields(reqs, opts = {}) {
   // same 20 characters the finder asks of a sub-item's text).
   const HEADLINE_MIN = 20;
   const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
-  const headsOf = (el) => [...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
+  const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+  const headsOf = (el) => [...el.querySelectorAll(HEADINGS)].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
   // the address of a heading that is a link of its own (inside one, or holding one over all its words)
   const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
 
@@ -273,7 +306,7 @@ export function readFields(reqs, opts = {}) {
       for (const a of [...(el.matches('a[href]') ? [el] : []), ...el.querySelectorAll('a[href]')]) {
         const href = abs(a.getAttribute('href'));
         if (!href || /^(javascript:|#)/i.test(a.getAttribute('href')) || /^https?:\/\/[^/]+\/?#/.test(href)) continue;
-        anchors.push({ href, text: squash(a.textContent), heading: !!a.closest('h1,h2,h3,h4,[role=heading]'), title: a.getAttribute('title') || '', cls: String(a.className || '') });
+        anchors.push({ href, picture: !!a.querySelector('img,picture'), text: squash(a.textContent), heading: !!a.closest('h1,h2,h3,h4,[role=heading]'), title: a.getAttribute('title') || '', cls: String(a.className || '') });
       }
       for (const e of [...(el.matches('time,[title],[datetime]') ? [el] : []), ...el.querySelectorAll('time,[title],[datetime]')]) {
         const d = { datetime: e.getAttribute('datetime') || '', title: e.getAttribute('title') || '', text: squash(e.textContent).slice(0, 40) };
@@ -315,5 +348,7 @@ export function readFields(reqs, opts = {}) {
 export const urnToLink = (urn, origin) => readFields('helpers').urnToLink(urn, origin);
 export const dateOf = (v) => readFields('helpers').dateOf(v);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
+export const inProfile = (path) => readFields('helpers').inProfile(path);
+export const authorPages = (links) => readFields('helpers').authorPages(links);
 // Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ',' + JSON.stringify({ base }) + ')'
 export const IN_PAGE = `(${readFields.toString()})`;

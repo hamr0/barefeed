@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInPage, skipChromium } from './page.mjs';
+import { splitNonPosts } from '../lib/extract/normalize.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BG = fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8');
@@ -192,4 +193,19 @@ test('stats page: at 320 px nothing scrolls sideways, long site names included',
   const data = { v: 1, months: { '2026-12': { ...MONTHS['2026-12'], [`${'averylongsubdomainname'.repeat(4)}.example`]: s({ readings: 1000, posts: 123456, ads: 7890 }) }, '2026-11': MONTHS['2026-11'] } };
   const o = page(data, facts, { width: 320 });
   assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
+});
+
+test('a row with a link and nothing to show (a list\'s own "More") is no post', () => {
+  const more = { text: '', images: [], videos: [], link: 'https://a.test/news?p=1' };
+  const story = { text: 'A story title', images: [], videos: [], link: 'https://a.test/p/1' };
+  const pictured = { text: '', images: ['https://a.test/i.jpg'], videos: [], link: 'https://a.test/p/2' };
+  const signed = { ...more, author: 'Ann' };   // read badly, but someone's post: not this rule's to drop
+  assert.deepEqual(splitNonPosts([more, story, pictured, signed]).posts, [story, pictured, signed]);
+});
+
+test('a short "Word: Title" row that shows a date is a topic, not a label card', () => {
+  const row = (text, extra = {}) => ({ text, images: [], videos: [], link: 'https://a.test/t/1', ...extra });
+  const label = row('Topic: War'), byline = row('Analysis by Ann Sampleson');
+  const dated = row('Wikis: Relaunched\nDecember 7, 2026'), tooltip = row('Sample: Many Things, One App', { dated: true });
+  assert.deepEqual(splitNonPosts([label, byline, dated, tooltip]).posts, [dated, tooltip]);
 });
