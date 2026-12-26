@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 12, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"). The mark test is a go (findings, "2026-12-26: mark test (permission for +, time for 20 pages)").
+Status: round 12, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"). The mark test is a go (findings, "2026-12-26: mark test (permission for +, time for 20 pages)"). Following pages is done; the newspaper is next, interview first.
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -228,6 +228,8 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 - **Left out:** tips on who to unfollow, because they would mean storing people's names.
 
 #### Then: marking sites
+
+**Done.** Confirmed live by the user on 2026-12-26 (commits 12a1672, d437576, fffc9c6).
 
 **Decided (user, round 12, 2026-12-26):**
 - **What is marked is a page, by its address** (a landing page, a section, one subreddit), not the whole site.

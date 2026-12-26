@@ -801,5 +801,6 @@ A local page that shows a side list first and the real list 8 s later: Added in 
 - A feed where more than half the posts are picture-only is still refused.
 - A page that is really bad now takes the full wait before Not added: about a minute.
 - A single article opened by the check is also read again until the wait ends.
+- Pressing the barefeed button before a slow page has drawn its posts still says "barefeed could not read this page" (seen on Bluesky home in headless Firefox on a busy machine: posts appeared after about 13 s). Close and press again.
 
-**Not yet checked live by the user.**
+Confirmed live by the user on 2026-12-26 (commit fffc9c6), no per-page detail given.
