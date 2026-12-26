@@ -1,6 +1,6 @@
-// The layer: a full-screen overlay in a shadow root (page CSS cannot reach it), cards in the look of docs/wiki/layout.md and a
-// stats strip on top. Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs
-// reach href or src.
+// The layer: a full-screen overlay in a shadow root (page CSS cannot reach it), cards in the look of docs/wiki/layout.md and on
+// top a small bar: the pill (how the page was read; press it for the caption and the stats strip) and the controls.
+// Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs reach href or src.
 import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
 import { safeUrl } from '../lib/extract/fields.mjs';
@@ -9,7 +9,7 @@ import { safeUrl } from '../lib/extract/fields.mjs';
 const CSS = `:host{all:initial;direction:ltr}
 .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
 .strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.bar b{font:600 14px system-ui,sans-serif;margin-right:auto}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pill{border-radius:999px;border-color:#fff;background:#fff;color:#1f2933;font-weight:700;text-align:start;overflow-wrap:anywhere}.pill.warn{border-color:#ffd166;background:#ffd166;color:#3d2600}.progress{margin-right:auto}.details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
 .strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
@@ -135,7 +135,7 @@ export function card(p) {
   return a;
 }
 
-// handlers: { close, loadMore, useFeed, usePage }
+// handlers: { close, loadMore, useFeed, usePage, openStats }
 export function createLayer(handlers) {
   const host = document.createElement('div');
   host.id = 'barefeed-layer';
@@ -148,9 +148,15 @@ export function createLayer(handlers) {
   const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
   const closeBtn = btn('Close (Esc)', () => handlers.close());
+  closeBtn.autofocus = true;   // the dialog opens with the keyboard on Close, not on the first button in the bar
   feedBtn.hidden = pageBtn.hidden = true;
-  bar.append(el('b', '', 'barefeed preview'), feedBtn, pageBtn, closeBtn);
-  strip.append(bar, cap, lines);
+  const details = el('div', 'details'), progress = el('span', 'progress');
+  const pill = btn('', () => { details.hidden = !details.hidden; pill.setAttribute('aria-expanded', String(!details.hidden)); });
+  pill.className = 'pill'; details.id = 'bf-details'; details.hidden = true; progress.setAttribute('role', 'status');
+  pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
+  bar.append(pill, progress, feedBtn, pageBtn, btn('Stats', () => handlers.openStats()), closeBtn);
+  details.append(cap, lines);
+  strip.append(bar, details);
   const posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
   more.className = 'more'; more.hidden = true;
   col.append(msg, posts, more);
@@ -170,8 +176,11 @@ export function createLayer(handlers) {
   return {
     host, root, open, raise,
     focus: () => closeBtn.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc is heard on the top window only
-    // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
+    // info: { pill: {text, warn}, progress, stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
+      pill.textContent = info.pill.text;
+      pill.classList.toggle('warn', info.pill.warn);
+      if (progress.textContent !== info.progress) progress.textContent = info.progress;   // said by a screen reader when it changes
       lines.replaceChildren();
       cap.replaceChildren();
       const c = info.caption || { text: '', tone: 'info' };

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>barefeed stats</title>
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--text:#1f2933;--soft:#52606d;--line:#cbd2d9;--posts:#2f6fb3;--ads:#d9730d;--other:#9aa5b1}
+@media(prefers-color-scheme:dark){:root{--bg:#14181d;--card:#1f2630;--text:#e4e7eb;--soft:#9aa5b1;--line:#3e4c59;--posts:#6ca8e8;--ads:#f0a04b;--other:#66727f}}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:640px;margin:0 auto;padding:16px 12px 40px}
+h1{font-size:24px;margin:0 0 2px}h2{font-size:17px;margin:22px 0 8px}
+p{margin:0}.soft{color:var(--soft);font-size:13px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+select,button{font:13px system-ui,sans-serif;padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--posts);outline-offset:2px}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:14px 0 0;padding:0}
+.totals div{display:flex;flex-direction:column-reverse;background:var(--card);border-radius:8px;padding:10px 14px}
+.totals dt{color:var(--soft);font-size:13px}.totals dd{margin:0;font-size:26px;font-weight:700}
+ul{list-style:none;margin:0;padding:0}li,.empty{background:var(--card);border-radius:8px;padding:10px 14px;margin-bottom:8px}
+h3{font-size:15px;margin:0}
+.bar{display:flex;gap:2px;height:10px;margin:6px 0 4px;border-radius:5px;overflow:hidden;print-color-adjust:exact}
+.posts{background:var(--posts)}.ads{background:var(--ads)}.other{background:var(--other)}
+.key{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.share{display:flex;flex-wrap:wrap;column-gap:12px}
+.empty{margin-top:16px}
+footer{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="title">barefeed stats</h1><label id="pick" hidden>Month <select id="month"></select></label></header>
+<div id="content"></div>
+<footer><p class="soft">Counts only, kept in this browser.</p><button type="button" id="clear" hidden>Clear</button></footer>
+</main>
+<script src="stats.js"></script>
+</body>
+</html>

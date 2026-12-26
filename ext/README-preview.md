@@ -1,6 +1,6 @@
 # barefeed preview (Firefox)
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. Nothing is stored and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), and the pictures and video stills the cards show.
+A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only thing stored is a small set of counts in this browser (see The counts), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), and the pictures and video stills the cards show.
 
 ## Build
 
@@ -23,17 +23,30 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Use
 
 1. Open a page, click the barefeed button (or press Alt+Shift+B). Firefox may ask for no permission; it only touches the tab you clicked.
-2. The layer covers the page: a caption and a stats strip on top, one column of cards below (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
+2. The layer covers the page: a small bar on top (the pill, loading progress, Stats, Close), one column of cards below (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
 3. Esc, the Close button, or clicking the barefeed button again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
-4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip. Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
-5. If the site advertises a feed, "Use this site's feed" appears in the strip and redraws from that feed. "Read the page again" goes back.
-6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with the caption saying why and a "Show page reading anyway" button. Without a feed the page reading stays, with a warning in the caption.
-7. If nothing passes, you get a "Can't read this page cleanly" panel with the same stats instead of an empty layer.
+4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
+5. If the site advertises a feed, "Use this site's feed" appears in the bar and redraws from that feed. "Read the page again" goes back.
+6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with an amber pill; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with an amber pill.
+7. If nothing passes, you get a "Can't read this page cleanly" panel instead of an empty layer, and the pill says "Nothing could be read".
 8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: its text, headings, links, emphasis, lists, quotes, tables, code blocks (line breaks and indentation kept) and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
+
+## The pill
+
+By default only the pill says how the page was read: **Page**, **RSS** or **Article**. It turns amber, with a short reason, when the reading is in doubt ("Page · posts merged together", "RSS · page could not be read well", "Page · site feed didn't load", "Nothing could be read"). Press it to show or hide the details, the caption and stats strip below: paste those when something goes wrong. The bar shows "loading… 23/50" while posts load, and "no more posts found" after a press of "Load 50 more" that brought nothing.
+
+## The counts
+
+"Stats" in the bar (or the add-on's Options) opens a page with this month's counts: posts and articles read, ads hidden, sites; for each site with something hidden (and at least 10 posts and hidden items) the share of posts, ads, and reposts and suggestions; and how often each site was read, from what, and whether readings failed. Earlier months can be picked once there are any. "Clear" removes everything after asking.
+
+- Kept in `storage.local` under the one key `stats`: a version number and, per month and per site (host without "www."), numbers only. Never post text, titles, names, addresses or paths. Nothing from private windows. Months older than 12 are dropped. Only the background script (`bg.js`) writes it.
+- A reading is one press of the button. "Load more" adds to the same reading. Switching between page and feed view adds nothing.
+- Failed: nothing usable was read, or the self-check failed and no feed replaced the page reading. Drops of a page reading that the feed replaced are not counted.
+- The counts stay over an add-on "Reload" and over a Firefox restart (measured in a throwaway profile, Firefox 162). What "Remove" on the add-on does to them was not checked.
 
 ## The caption
 
-The first line under the title says what was drawn and from where. It starts with a small bold pill saying what was rendered, then the text:
+The first line of the details says what was drawn and from where. It starts with a small bold pill saying what was rendered, then the text:
 
 | Pill | Rendered |
 |---|---|
@@ -58,6 +71,8 @@ Sectioned pages (a news front page: several sections, each a grid of cards): sam
 The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (a post's own element holding two or more separate headlines, on more than 15% of posts).
 
 ## The stats strip
+
+Part of the details behind the pill.
 
 - route: 3 = labelled page (accessibility tree), 4 = unlabelled page (DOM shape), 1 = the site's feed. "why" is the route rule's reason.
 - found: items seen before any filter. kept: posts drawn.

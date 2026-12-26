@@ -83,7 +83,7 @@ const scenario = (steps, { pre = '', runOpts = '' } = {}) => `(async () => {
   out.pageSame = document.body.outerHTML === body0;
   return out;
 })()`;
-const describe = `const r = layerOf(); out.cards = r.querySelectorAll('article').length; out.strip = r.querySelector('.strip').textContent; out.heads = [...r.querySelectorAll('.head')].slice(0, 3).map((e) => e.textContent);
+const describe = `const r = layerOf(); out.pill = r.querySelector('.pill').textContent; out.details = r.querySelector('.details').checkVisibility(); out.cards = r.querySelectorAll('article').length; out.strip = r.querySelector('.strip').textContent; out.heads = [...r.querySelectorAll('.head')].slice(0, 3).map((e) => e.textContent);
   out.hasMore = !r.querySelector('.more').hidden; out.caption = capText(r); out.tag = capTag(r); out.badLinks = [...r.querySelectorAll('a[href],img[src]')].filter((e) => !/^https?:/.test(e.getAttribute('href') || e.getAttribute('src'))).length;`;
 // pages saved by the M0 run still carry its tree marks; a live page does not, and the page-unchanged check needs it clean
 const clean = (f) => fs.readFileSync(f, 'utf8').replace(/ data-bb-ref="\d+"/g, '');
@@ -99,6 +99,8 @@ for (const [name, file, base, route] of [['reddit', path.join(FIX, 'reddit', 'pa
   out.more = await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.cardsAfter = layerOf().querySelectorAll('article').length; out.noteAfter = layerOf().querySelector('.note').textContent;`), { base });
     assert.ok(o.cards >= 5, `cards ${o.cards}`);
     for (const re of STRIP_PARTS) assert.match(o.strip, re);
+    assert.equal(o.details, false, 'the caption and strip are hidden until the pill is pressed');
+    assert.equal(o.pill, 'Page');
     assert.match(o.strip, new RegExp(`route ${route} `));
     assert.match(o.caption, CAPTION[route]);
     assert.equal(o.tag, TAG[route]);
@@ -159,12 +161,14 @@ const mergedHtml = (head) => doc(head, `<main>${mergedCards}</main>`);
 test('quality floor: a page of merged teasers falls back to its advertised feed, with the caption saying why', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="News">'), scenario(`${caps}
   out.btn = [...layerOf().querySelectorAll('.caption button')].map((b) => b.textContent); out.strip = layerOf().querySelector('.strip').textContent;
+  out.hidden = !layerOf().querySelector('.caption button').offsetParent; layerOf().querySelector('.pill').click(); out.shown = !!layerOf().querySelector('.caption button').offsetParent;
   layerOf().querySelector('.caption button').click(); await new Promise((r) => setTimeout(r, 50));
   out.after = capText(layerOf()); out.afterTag = capTag(layerOf()); out.cardsAfter = layerOf().querySelectorAll('article').length;`, { pre: stubFeed(rss(3)) }), { base: 'https://news.test/' });
   assert.match(o.caption, /^This page is many sections \(.*merged.*\); showing its RSS feed\./);
   assert.equal(o.cards, 3, 'the feed is drawn');
   assert.match(o.strip, /route 1 rss/);
   assert.deepEqual(o.btn, ['Show page reading anyway']);
+  assert.deepEqual([o.hidden, o.shown], [true, true], 'the caption and its button are behind the pill');
   assert.match(o.after, /^Read from the page/);
   assert.equal(o.tag, 'RSS');
   assert.equal(o.afterTag, 'Page · DOM');
@@ -1211,4 +1215,119 @@ test('a labelled feed that marks no permalinks: each post shown, Load more too, 
   const o = runInPage(doc('', `<main role="feed">${Array.from({ length: 8 }, (_, i) => card(i)).join('')}</main>${more}`), scenario(`${caps} const s = globalThis.__barefeedLayer.state; out.route = s.stats.route.id; out.links = s.posts.map((p) => p.link_kind + ' ' + p.link);`), { base: 'https://news.test/' });
   assert.equal(o.route, 3, 'the labelled route reads this page');
   assert.deepEqual(o.links, Array.from({ length: 9 }, (_, i) => `post https://news.test/2026/07/01/story-${i}`));
+});
+
+// ---- the pill, and what a reading sends to be counted ----
+// A stand-in background that keeps what the layer sends. (bg.js adds it up: test/stats.test.mjs.)
+const spy = "globalThis.__msgs = []; globalThis.browser = { runtime: { sendMessage: (m) => { globalThis.__msgs.push(m); return Promise.resolve(); } } };";
+const pillFacts = `const pill = () => { const r = layerOf(), p = r.querySelector('.pill'); return [p.textContent, p.classList.contains('warn')]; };`;
+const added = (msgs) => msgs.filter((m) => m.type === 'bf-count').reduce((a, m) => { for (const k of ['posts', 'articles', 'ads', 'other']) a[k] += m[k] || 0; a.readings += m.reading ? 1 : 0; return a; }, { readings: 0, posts: 0, articles: 0, ads: 0, other: 0 });
+const first = (o) => o.msgs.find((m) => m.reading);
+const NEWS = { base: 'https://news.test/' };
+const sent = 'out.msgs = globalThis.__msgs;';
+
+test('pill: by default only it and the controls show; pressing it shows and hides the details; "Stats" asks for the stats page', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(listPage('', false), scenario(`${pillFacts} const r = layerOf(), p = r.querySelector('.pill'), d = r.querySelector('.details');
+    const state = () => [p.getAttribute('aria-expanded'), d.checkVisibility()];
+    out.opensOn = r.activeElement.textContent; out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
+    p.focus(); out.focused = r.activeElement === p;
+    out.bar = [...r.querySelectorAll('.bar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent); out.progress = r.querySelector('.progress').textContent;
+    out.a = state(); p.click(); out.b = state(); out.strip = d.textContent; p.click(); out.c = state();
+    [...r.querySelectorAll('button')].find((b) => b.textContent === 'Stats').click(); ${sent}`, { pre: spy }), NEWS);
+  assert.deepEqual(o.pill, ['Page', false]);
+  assert.equal(o.opensOn, 'Close (Esc)');
+  assert.deepEqual(o.tag, ['BUTTON', 'button', true]);
+  assert.equal(o.focused, true);
+  assert.deepEqual(o.bar, ['Page', 'Stats', 'Close (Esc)']);
+  assert.equal(o.progress, '');
+  assert.deepEqual([o.a, o.b, o.c], [['false', false], ['true', true], ['false', false]]);
+  assert.match(o.strip, /Read from the page.*route \d.*found 8/);
+  assert.deepEqual(o.msgs.at(-1), { type: 'bf-open-stats' });
+  assert.deepEqual(added(o.msgs), { readings: 1, posts: 8, articles: 0, ads: 0, other: 0 });
+  assert.deepEqual(first(o), { type: 'bf-count', reading: true, posts: 8, articles: 0, ads: 0, other: 0, how: 'dom', failed: false, rescued: false });
+  assert.doesNotMatch(JSON.stringify(o.msgs), /Headline|summary|https?:|news\.test|\/n\//, 'no text and no address is sent');
+});
+
+test('counted and shown: an article is one article, no post', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:type" content="article">', `<main><article>${storyBody}</article></main>`), scenario(`${pillFacts} out.pill = pill(); ${sent}`, { pre: spy }), { base: BASE });
+  assert.deepEqual(o.pill, ['Article', false]);
+  assert.deepEqual(added(o.msgs), { readings: 1, posts: 0, articles: 1, ads: 0, other: 0 });
+  assert.equal(first(o).how, 'article');
+  assert.equal(first(o).failed, false);
+});
+
+test('counted and shown: a feed rescue is one reading, rescued and not failed; switching views adds nothing', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml">'), scenario(`${pillFacts} const r = layerOf(); const tick = () => new Promise((z) => setTimeout(z, 100));
+    const press = async (re) => { [...r.querySelectorAll('button')].find((b) => re.test(b.textContent)).click(); await tick(); };
+    out.a = pill(); out.n = globalThis.__msgs.length;
+    await press(/^Read the page again/); out.b = pill(); await press(/^Use this site/); out.c = pill(); await press(/^Read the page again/); ${sent}`, { pre: stubFeed(rss(3)) + spy }), NEWS);
+  assert.deepEqual(o.a, ['RSS · page could not be read well', true]);
+  assert.deepEqual(o.b, ['Page · posts merged together', true]);
+  assert.deepEqual(o.c, ['RSS', false], 'the feed the user asked for');
+  assert.equal(o.msgs.length, o.n, 'switching sent nothing');
+  assert.deepEqual(added(o.msgs), { readings: 1, posts: 3, articles: 0, ads: 0, other: 0 });
+  assert.deepEqual([first(o).how, first(o).rescued, first(o).failed], ['feed', true, false]);
+});
+
+test('counted and shown: uncertain with no feed to replace it, nothing readable, and a crash of the reader are each a failed reading', { skip: skipChromium || skipBuild }, () => {
+  const read = (html, pre = '') => runInPage(html, scenario(`${pillFacts} out.pill = pill(); ${sent}`, { pre: pre + spy }), NEWS);
+  const unsure = read(mergedHtml(''));
+  assert.deepEqual(unsure.pill, ['Page · posts merged together', true]);
+  assert.deepEqual([first(unsure).failed, first(unsure).how, first(unsure).rescued], [true, 'dom', false]);
+  const none = read('<!doctype html><body><h1>About</h1><p>Just one paragraph.</p></body>');
+  assert.deepEqual(none.pill, ['Nothing could be read', true]);
+  assert.deepEqual(first(none), { type: 'bf-count', reading: true, posts: 0, articles: 0, ads: 0, other: 0, how: null, failed: true, rescued: false });
+  const crash = read(listPage('', false), "const cloneNode = document.cloneNode; document.cloneNode = () => { throw new Error('boom'); };");
+  assert.deepEqual(crash.pill, ['Nothing could be read', true]);
+  assert.deepEqual(crash.msgs, [{ type: 'bf-count', reading: true, failed: true }]);
+});
+
+test('pill: a feed the user asked for that does not load leaves the page reading, amber, saying so', { skip: skipChromium || skipBuild }, () => {
+  const html = listPage('', false).replace('<head>', '<head><link rel="alternate" type="application/rss+xml" href="/feed.xml">');
+  const o = runInPage(html, scenario(`${pillFacts} out.a = pill(); [...layerOf().querySelectorAll('button')].find((b) => /feed/.test(b.textContent)).click(); await new Promise((z) => setTimeout(z, 100)); out.b = pill();`, { pre: "globalThis.fetch = async () => { throw new TypeError('blocked'); };" }), NEWS);
+  assert.deepEqual([o.a, o.b], [['Page', false], ["Page · site feed didn't load", true]]);
+});
+
+test('counted: ads and reposts hidden from a labelled feed', { skip: skipChromium || skipBuild }, () => {
+  const html = feedOf((i) => `${i === 2 || i === 5 ? '<span>Promoted</span>' : ''}<p>Opening paragraph of post ${i}, a normal sentence.</p>`);
+  const o = runInPage(html, scenario(`out.dropped = globalThis.__barefeedLayer.state.stats.dropped; ${sent}`, { pre: spy }), { base: 'https://feed.test/' });
+  assert.equal(o.dropped.ads, 2);
+  assert.deepEqual(added(o.msgs), { readings: 1, posts: 6, articles: 0, ads: 2, other: 0 });
+});
+
+test('counted: Load more adds its new posts to the same reading, each once; the progress says loading, then nothing left; closing and pressing again is a new reading', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(nextPage, scenario(`${press} const r = layerOf(); const progress = () => r.querySelector('.progress').textContent;
+    out.n0 = L.state.posts.length;
+    r.querySelector('.more').click(); out.during = progress(); while (L.state.loading) await new Promise((z) => setTimeout(z, 30));
+    await press();
+    globalThis.fetch = async () => ({ ok: false });   // the site has no further page
+    for (let i = 0; i < 4 && progress() !== 'no more posts found'; i++) await press();
+    out.after = progress(); out.n = L.state.posts.length; out.first = globalThis.__msgs.slice();
+    L.close(); await globalThis.__barefeed.run({ settleMs: 20, autoFill: false }); ${sent}`, { pre: pagesOf('/news?p=') + spy, runOpts: ', autoFill: false' }), { base: 'https://news.test/news' });
+  assert.match(o.during, /^loading… \d+\/\d+$/);
+  assert.equal(o.after, 'no more posts found');
+  assert.ok(o.n > o.n0, `${o.n0} -> ${o.n}`);
+  assert.deepEqual(added(o.first), { readings: 1, posts: o.n, articles: 0, ads: 0, other: 0 });
+  assert.equal(added(o.msgs).readings, 2);
+  assert.ok(added(o.msgs).posts > o.n);
+});
+
+test('counted: a load that ends among dropped posts leaves the numbers up to date (strip and counts)', { skip: skipChromium || skipBuild }, async () => {
+  // rows 15 to 39 are reposts and the list stops at row 40: the last rounds read reposts only
+  const o = await runInLivePage(virtualTimeline({ run: 25, over: 600, held: 40, notice: false }), scenario(`const L = globalThis.__barefeedLayer; out.n = L.state.posts.length; out.reposts = L.state.stats.dropped.repost; out.strip = layerOf().querySelector('.strip').textContent; ${sent}`, { pre: spy, runOpts: ', settleMs: 150' }), { base: 'https://feed.test/' });
+  assert.equal(o.n, 15, 'every row after the 15th was a repost');
+  assert.equal(o.reposts, 25);
+  assert.match(o.strip, /repost 25/);
+  assert.deepEqual(added(o.msgs), { readings: 1, posts: 15, articles: 0, ads: 0, other: 25 });
+});
+
+test('a background that fails or is gone does not break the reading', { skip: skipChromium || skipBuild }, () => {
+  for (const send of ["() => { throw new Error('gone'); }", "() => Promise.reject(new Error('storage failed'))", '() => undefined']) {
+    const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.cards = layerOf().querySelectorAll('article').length; out.pill = layerOf().querySelector('.pill').textContent;
+      [...layerOf().querySelectorAll('button')].find((b) => b.textContent === 'Stats').click();`, { pre: `${pagesOf('/news?p=')} globalThis.browser = { runtime: { sendMessage: ${send} } };`, runOpts: ', autoFill: false' }), { base: 'https://news.test/news' });
+    assert.ok(o.n1 > o.n0, send);
+    assert.equal(o.cards, o.n1);
+    assert.equal(o.pill, 'Page');
+    assert.equal(o.closed && o.pageSame, true);
+  }
 });

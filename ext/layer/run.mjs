@@ -199,7 +199,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
-  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, loadNote: null, injected: [], moreError: null };
+  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null };
 
   const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
   const scroll0 = [window.scrollX, window.scrollY];
@@ -237,6 +237,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       return { tag: TAG_RSS, text: "Read from this site's RSS feed", tone: 'info' };
     }
     const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read in preview). ` : '';
+    if (s.failed) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
     if (!s.page || !s.stats) return { tag: '', text: proto + 'Reading the page...', tone: 'info' };
     if (!s.posts.length) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
     if (s.single) return { tag: TAG_ARTICLE, text: proto + 'Article (Readability)', tone: 'info' };
@@ -245,26 +246,57 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     if (s.check && !s.check.ok) return { tag, text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
     return { tag, text: proto + how, tone: 'info' };
   };
-  const info = () => ({ stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
+  // The pill, all that shows by default: how the page was read in a word or two, amber with a short reason when that is in doubt.
+  const pill = () => {
+    if (s.failed || (s.stats && !s.posts.length)) return { text: 'Nothing could be read', warn: true };
+    if (!s.stats) return { text: 'Reading…', warn: false };
+    if (s.mode === 'feed') return s.fallback ? { text: 'RSS · page could not be read well', warn: true } : { text: 'RSS', warn: false };
+    if (s.single) return { text: 'Article', warn: false };
+    const why = s.check && !s.check.ok ? s.check.reasons[0] : s.feedError ? "site feed didn't load" : '';
+    return why ? { text: `Page · ${why}`, warn: true } : { text: 'Page', warn: false };
+  };
+
+  // What this reading adds to the counts, for bg.js to add up (it alone writes them). Only what was not counted before goes out:
+  // a post once by its link or text, the drops by how far their totals have risen. No text and no address leaves this function.
+  const counted = { started: false, posts: new Set(), ads: 0, other: 0 };
+  const tell = (msg) => { try { const p = globalThis.browser.runtime.sendMessage(msg); if (p) p.catch(() => {}); } catch { /* no background to tell (the add-on was reloaded): the reading goes on */ } };
+  const hidden = () => { const d = (s.page && s.page.stats && s.page.stats.dropped) || {}; return { ads: d.ads || 0, other: (d.social || 0) + (d.repost || 0) + (d.notfollowed || 0) }; };
+  function count(posts, first) {
+    const fresh = posts.filter((p) => { const k = postKeyOf(p); if (counted.posts.has(k)) return false; counted.posts.add(k); return true; }).length;
+    const h = hidden(), ads = Math.max(0, h.ads - counted.ads), other = Math.max(0, h.other - counted.other);
+    counted.ads += ads; counted.other += other;
+    if (first) counted.started = true;
+    if (first || fresh || ads || other) tell({ type: 'bf-count', reading: !!first, posts: s.single ? 0 : fresh, articles: s.single ? fresh : 0, ads, other, ...first });
+  }
+  // the reading as it first stands (the feed fallback, when any, is settled): one per press
+  function countReading() {
+    const rescued = s.fallback && s.mode === 'feed';
+    if (rescued) Object.assign(counted, hidden());   // drops of a page reading that was set aside are not counted
+    const failed = !s.posts.length || (!rescued && !s.single && !s.check.ok);
+    const how = !s.posts.length ? null : s.mode === 'feed' ? 'feed' : s.single ? 'article' : s.stats.route.id === 3 ? 'labelled' : 'dom';
+    count(s.posts, { how, failed, rescued });
+  }
+  const info = () => ({ pill: pill(), progress: s.progress, stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
   const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (not used in the preview)` : 'no feed advertised');
   const refresh = () => layer.setStrip(info());
   const show = (list, stats) => {
     const t = performance.now();
     s.posts = list; s.stats = stats;
-    layer.setMessage(list.length ? null : "Can't read this page cleanly", list.length ? null : 'barefeed found no posts it trusts here. The numbers above say what it looked at and what it dropped. A page that is not a feed (an article, a settings page) lands here too.');
+    layer.setMessage(list.length ? null : "Can't read this page cleanly", list.length ? null : 'barefeed found no posts it trusts here. Press the label at the top to see what it looked at and what it dropped. A page that is not a feed (an article, a settings page) lands here too.');
     layer.setPosts(list);
     timings.draw = ms(t);
     refresh();
   };
   // the site's feed as the reading: true when it worked
   async function showFeed() {
+    s.feedError = false;
     layer.busy(true);
     const t = performance.now();
     try {
       const posts = (await fetchFeed(s.detected.feedUrl, site)).map((p) => normPost(p, 1));
       timings.fetch = ms(t);
       if (!posts.length) {   // nothing to show: the page reading stays
-        s.notes = ["the site's feed holds no posts. Still showing the page reading."];
+        s.notes = ["the site's feed holds no posts. Still showing the page reading."]; s.feedError = true;
         refresh();
         layer.busy(false);
         return false;
@@ -275,6 +307,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       return true;
     } catch (e) {
       timings.fetch = ms(t);
+      s.feedError = true;
       s.notes = [`could not fetch the feed (${String(e && e.message || e)}); the site may block it from this page. Still showing the page reading.`];
       refresh();
       layer.busy(false);
@@ -283,9 +316,10 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   }
   const handlers = {
     close,
-    usePage: () => { s.mode = 'page'; s.fallback = false; s.notes = []; s.loadNote = null; show(s.page.posts, s.page.stats); },
+    usePage: () => { s.mode = 'page'; s.fallback = false; s.feedError = false; s.notes = []; s.loadNote = null; s.progress = ''; show(s.page.posts, s.page.stats); },
     useFeed: async () => { s.fallback = false; await showFeed(); },
-    loadMore: () => loadMore(),
+    loadMore: () => loadMore({ pressed: true }),
+    openStats: () => tell({ type: 'bf-open-stats' }),
   };
   const layer = createLayer(handlers);
   const handle = { close, host: layer.host, state: s, loadMore: (o) => loadMore(o) };
@@ -322,7 +356,9 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     show(s.page.posts, s.page.stats);
     // below the quality floor: the site's own feed, when the page advertises one (else the page reading stays, with the warning)
     if (!s.single && !s.check.ok && s.detected.route === 1) { s.fallback = true; if (!(await showFeed())) s.fallback = false; refresh(); }
+    countReading();
   } catch (e) {
+    if (!counted.started) { s.failed = true; tell({ type: 'bf-count', reading: true, failed: true }); }
     layer.setMessage('barefeed failed on this page', String(e && e.stack || e).split('\n').slice(0, 3).join(' / '));
     refresh();
   }
@@ -346,6 +382,15 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     const raw = route === 3 ? s.page.tree.session.result().kept.length : s.shapeSession.result().posts.length;
     s.page.stats = buildStats({ route: s.page.stats.route, found: raw + sum(drops), posts: all, dropped: { ...drops, nonpost: Math.max(0, raw - all.length) } });
     s.posts = all; s.stats = s.page.stats; s.page.posts = all;
+  }
+
+  // One read, then the numbers: also when it kept nothing, so a load that ends among dropped posts is still counted.
+  async function take(route, shown) {
+    const fresh = await readNew(route, shown);
+    updateStats(route, s.posts.concat(fresh));
+    if (fresh.length) layer.addPosts(fresh);
+    count(fresh);
+    return fresh;
   }
 
   // The page's "more" control after the last post: pressed, or its same-site next page fetched into the list. True when it did something.
@@ -373,10 +418,12 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
 
   // Load more: scroll the page under the layer a step at a time, read after each step, until `want` more posts are in, or
   // IDLE_ROUNDS rounds in a row brought nothing, or the time cap. Progress shows in the strip.
-  async function loadMore({ settle = settleMs, want = target, cap = capMs } = {}) {
+  async function loadMore({ settle = settleMs, want = target, cap = capMs, pressed = false } = {}) {
     if (s.closed || s.mode !== 'page' || !s.page || s.loading || s.single) return { added: 0 };
     s.loading = true; s.moreError = null;
     layer.busy(true, 'Loading...');
+    s.progress = `loading… ${s.posts.length}/${s.posts.length + want}`;
+    refresh();
     const t = performance.now(), start = s.posts.length, goal = start + want;
     const route = s.page.route.route;
     const shown = new Set(s.posts.map(postKeyOf));
@@ -395,16 +442,15 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
         await primeLazy(sig);
         if (s.closed) break;
-        let fresh = await readNew(route, shown);
+        let fresh = await take(route, shown);
         if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
           const added = await useMore(anchor, route, cap - (performance.now() - t));
           if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; break; }
-          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await readNew(route, shown); }
+          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await take(route, shown); }
         }
         if (s.closed) break;
         idle = fresh.length || itemsRead > before ? 0 : idle + 1;
-        if (fresh.length) { updateStats(route, s.posts.concat(fresh)); layer.addPosts(fresh); }
-        s.loadNote = `loading… ${s.posts.length}/${goal}`;
+        s.loadNote = s.progress = `loading… ${s.posts.length}/${goal}`;
         refresh();
       }
     } catch (e) {
@@ -413,6 +459,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.loading = false;
     if (s.closed) return { added: 0 };
     const added = s.posts.length - start;
+    s.progress = pressed && !added ? 'no more posts found' : '';   // only a press asks for an answer
     s.loadNote = `Load more: +${added} posts in ${ms(t)} ms (${why || 'stopped'}${s.moreError ? `; the next page could not be fetched (${s.moreError})` : ''}${controls ? `; used the page's "more" control ${controls}x` : ''}); ${s.posts.length} in all`;
     layer.busy(false);
     refresh();

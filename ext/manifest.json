@@ -8,7 +8,8 @@
   },
   "action": { "default_title": "barefeed: read this page (Alt+Shift+B)" },
   "background": { "scripts": ["bg.js"] },
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "storage"],
+  "options_ui": { "page": "stats/stats.html", "open_in_tab": true },
   "commands": {
     "_execute_action": { "suggested_key": { "default": "Alt+Shift+B" }, "description": "barefeed: read this page" }
   }

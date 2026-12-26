@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 10, 2026-12-25. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
+Status: round 11, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -159,7 +159,7 @@ Click the extension on any page and it redraws the page cleanly in a full-screen
 Plan, in order (signed off 2026-12-08):
 1. **Rewrite the extractor cleanly**, not copy the M0 POC. One small module built on barebrowse's page-side tree code (`ax-snapshot`, `prune`), with the M0 rules: layered feed finder (site labels → growing container → same column), ad / activity / repost / not-followed filters, Markdown-style output. Designed to learn the feed container once and read only new posts (M2 needs this), not to re-read the whole page per screen.
 2. **Bring the four routes into `ext/lib` cleanly**, not copied from `poc/`. Round 7b: the gate is the preview's quality check (`ext/lib/extract/quality.mjs`: posts without text or link, chrome repeated across posts, merged posts) with RSS fallback. The full candidates judge (finders x readers) stays in the poc, uncalibrated (round 8: no scoring contest, see Architecture). Move the DOM-shape finder, its field reading and the route rule out of `poc/dom` and `poc/combined` into the extractor. Route detection for routes 1 and 2 (feed links in the page, Bluesky handle, Mastodon instance) replaces the hand-made per-site table. The generic fixes and site gaps to close are listed in findings, "2026-12-08: public sites without login, generic extractor (M0 code, no new rules)".
-3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles (readable.js, larger title; job postings count). No request blocking in M1: the page has loaded its ads before the click, so barebrowse's blocklist moves to M2, where it pays off when barefeed loads pages itself. In M1 the reader handles ads: promoted, sponsored and suggested posts are dropped and counted, non-posts never appear. The layer shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools. The strip also shows timings (per stage and total). Round 7b: the caption line says what was rendered (it exists), and a short tag starts it: RSS / Protocol / Page · labelled / Page · DOM / Article. Replaced in round 8: the layer keeps only a small pill; the strip and the detailed caption go to the stats page (M2).
+3. **Draw the layer**: plain HTML and CSS on top of the page, cards for feeds (the look in `docs/wiki/layout.md`), Readability for articles (readable.js, larger title; job postings count). No request blocking in M1: the page has loaded its ads before the click, so barebrowse's blocklist moves to M2, where it pays off when barefeed loads pages itself. In M1 the reader handles ads: promoted, sponsored and suggested posts are dropped and counted, non-posts never appear. The layer shows a small **stats strip** per page: the route used and why; posts found and kept; how many have author, time, text, picture and link; how many each filter dropped (ads, social/activity, not followed, reposts, non-posts, off-column). This is how the user and we judge extraction quality without dev tools. The strip also shows timings (per stage and total). Round 7b: the caption line says what was rendered (it exists), and a short tag starts it: RSS / Protocol / Page · labelled / Page · DOM / Article. Replaced in round 8: the layer keeps only a small pill; the strip and the detailed caption leave the layer (M2): their counts feed the stats page, and pressing the pill shows the details (round 11).
 
 Test bar for step 2, three parts:
 - **Golden reference.** The rewritten extractor reproduces the accepted combined output (`ext/test/fixtures/reference/2026-12-08/`, gitignored, private) from the saved trees and page HTML of every M0 run, checked against each site's RSS where it has one.
@@ -203,13 +203,27 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 
 #### Then: pill, JSON and stats
 
-**Decided (user, round 8, unchanged):**
+**Decided (user, round 8; stats and pill updated in round 11):**
 - **On screen:** only a small pill at the top saying how the page was read (RSS, page, article).
 - **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts, later the "marked" flag. A method that keeps failing on a site loses its place.
 - **Safe fallback everywhere:** when nothing passes, the reading with the fewest problems, marked as uncertain; when nothing is usable, say so plainly. An empty or broken feed is skipped.
-- **Stats:** the detailed caption and stats strip leave the layer. Their numbers accumulate in the JSON and show on a "barefeed stats" page of the extension, grouped per site. What that page shows is designed later.
+- **Stats:** the detailed caption and stats strip leave the layer. Their counts add up in the JSON and show on a "barefeed stats" page of the extension.
 
-**Proposed:** memory needs the browser's `storage` permission, the first thing barefeed stores. Nothing is stored from private windows; the JSON never holds post text or full addresses.
+**Decided (user, round 11, 2026-12-26).** The stats page is being built.
+- **Only what matters to users,** not too much noise:
+  - most used websites (by barefeed readings, not other browsing);
+  - posts read and articles read;
+  - how pages are read (page, DOM, site feed; ATP once it is built);
+  - failures;
+  - ads hidden;
+  - what each feed is made of (posts, ads, reposts and suggestions);
+  - later, the days a newspaper was made (added with the newspaper).
+- **Counts, not a fixed page:** the JSON holds the counts, so what the page shows can be changed later.
+- **Words:** ads are "hidden", not "blocked": the page has already loaded them. The share is called "posts", not "people you follow": on an algorithm view the reader cannot tell who is followed.
+- **Pill:** small. Amber with a short reason when the reading is uncertain. Pressing it shows the technical details, which are hidden otherwise (orchestrator's choice, to keep them for troubleshooting).
+- **Stored:** site names and counts per month, for 12 months. No post text, names or page addresses. Nothing from private windows. A Clear button.
+- **Permission:** memory needs the browser's `storage` permission (agreed). It is the first thing barefeed stores.
+- **Left out:** tips on who to unfollow, because they would mean storing people's names.
 
 #### Then: marking sites
 
@@ -268,7 +282,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - What the ladder does when no rung passes but the site's feed works (dev.to; findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
 - A front page can be misread in a narrow window, which limits the window size the newspaper can use (same findings section).
 - ~~What goes into the paper when there is more than fits~~ Answered round 9: the chosen websites in turn, the next story from the top of each, until the pages are full.
-- What the stats page shows.
+- ~~What the stats page shows~~ Answered round 11: see M2, pill, JSON and stats.
 - The real maximum number of pages, where editions are stored, whether pictures are stored with the edition (links may expire within the 7 days, see the image link expiry entry above) and what that costs in space (measure).
 - ~~How the newspaper gets an article's full text when the listing holds only a summary~~ Answered round 9: it opens each article it needs in a tab.
 - AT Protocol standardisation (informational, not blocking): it does not cover the app APIs route 2 uses; watch for changes (findings, "2026-12-08: facts checked before the PRD").
