@@ -334,7 +334,7 @@ export function relTime(block) {
   return hit;
 }
 
-// "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"
+// "View Testa Sampleson’s profile" (aria-label of a profile anchor) -> "Testa Sampleson"
 export const cleanAuthor = (a) => {
   if (!a) return null;
   let t = a.replace(/^(?:View company|View page|Bekijk bedrijf):\s*/i, '');

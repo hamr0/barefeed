@@ -13,7 +13,7 @@ const CSS = `:host{all:initial;direction:ltr}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
 .strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
-.sitename{margin:0 0 10px;padding:0 14px;font:700 20px/1.3 system-ui,sans-serif;overflow-wrap:anywhere}
+.sitename{margin:0 0 10px;padding:0 14px;font:700 32px/1.25 system-ui,sans-serif;overflow-wrap:anywhere}
 .col:has(.read) .sitename{max-width:684px;margin:0 auto 10px;padding:0 24px}
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
@@ -22,7 +22,7 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
 .read{max-width:38em;margin:0 auto 10px;padding:20px 24px 26px;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222}.col:has(.read){max-width:780px}
 .read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h2{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
 .read p{margin:0 0 1em}.read h3{font:700 21px/1.3 system-ui,sans-serif;margin:1.4em 0 .4em}.read a{color:#0b6bcb}.read ul,.read ol{margin:0 0 1em;padding-inline-start:1.5em}.read li>p{margin:0}.read blockquote{margin:0 0 1em;padding-inline-start:1em;border-inline-start:3px solid #cbd2d9;color:#3e4c59}.read img{max-width:100%;max-height:70vh;object-fit:contain}.read .cap{font:14px/1.4 system-ui,sans-serif;margin:-.4em 0 1em}
-@media(max-width:600px){.read{padding:16px 14px 20px}.col:has(.read) .sitename{padding:0 14px}.read h2{font-size:25px}}
+@media(max-width:600px){.sitename{font-size:27px}.read{padding:16px 14px 20px}.col:has(.read) .sitename{padding:0 14px}.read h2{font-size:25px}}
 .tw{overflow-x:auto;margin:0 0 1em}.tw table{border-collapse:collapse;font:15px/1.4 system-ui,sans-serif}.tw td,.tw th{border:1px solid #cbd2d9;padding:4px 8px;text-align:start;vertical-align:top}.tw th{background:#f3f4f6}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}

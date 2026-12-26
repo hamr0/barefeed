@@ -39,7 +39,7 @@ test('author: one repeated value on a multi-author page is a category; a single-
   assert.equal(cat.facts.authorCategory, true);
   assert.equal(cat.fields.author, 0);
   assert.equal(gate(cat).checks.author, false);
-  const single = selfCheck(many(10, () => ({ author: 'Julia Evans' })), { meta: { host: 'jvns.ca', siteName: '', title: 'Julia Evans', author: '' } });
+  const single = selfCheck(many(10, () => ({ author: 'Sample Writer' })), { meta: { host: 'samplewriter.test', siteName: '', title: 'Sample Writer', author: '' } });
   assert.equal(single.facts.authorCategory, false);
   assert.equal(single.fields.author, 1);
   const names = selfCheck(many(10, (i) => ({ author: `Person ${String.fromCharCode(64 + i)}` })));

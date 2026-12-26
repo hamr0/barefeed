@@ -26,7 +26,7 @@ test('share header found in a block', () => {
 test('author: a button or label that was the first link is not a name', () => {
   for (const t of ['Please reload this page', 'Sponsor @alice', 'Sponsor', 'View profile', 'View Ann Lee profile', 'Follow', 'Sign in']) assert.equal(cleanAuthor(t), null, t);
   assert.equal(cleanAuthor('Sponsored Content Inc'), 'Sponsored Content Inc');   // a name that merely starts alike is kept
-  assert.equal(cleanAuthor('View Avishek Ghoshal’s profile'), 'Avishek Ghoshal');
+  assert.equal(cleanAuthor('View Testa Sampleson’s profile'), 'Testa Sampleson');
   assert.equal(cleanAuthor('Alice Smith'), 'Alice Smith');
 });
 

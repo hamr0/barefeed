@@ -7,7 +7,7 @@ import { createFeedSession } from '../lib/extract/index.mjs';
 import { listItems, fieldsWith } from './helpers.mjs';
 
 test('author: "View X’s profile" labels are reduced to the bare name; plain, null and prefixed names', () => {
-  assert.equal(cleanAuthor('View Avishek Ghoshal’s profile'), 'Avishek Ghoshal');
+  assert.equal(cleanAuthor('View Testa Sampleson’s profile'), 'Testa Sampleson');
   assert.equal(cleanAuthor("View Jane O'Neil's profile"), "Jane O'Neil");
   assert.equal(cleanAuthor('Plain Name'), 'Plain Name');
   assert.equal(cleanAuthor(null), null);
@@ -25,9 +25,9 @@ test('author: a name ending in "reposted" is never an author', () => {
 });
 
 test('author: the page-side name is cleaned on its way into the post', async () => {
-  const s = createFeedSession({ site: 'x', fetchFields: fieldsWith(() => ({ author: 'View Avishek Ghoshal’s profile' })) });
+  const s = createFeedSession({ site: 'x', fetchFields: fieldsWith(() => ({ author: 'View Testa Sampleson’s profile' })) });
   const { posts } = await s.read(['- list [ref=1]', ...listItems(10, 3, 'P')].join('\n'));
-  assert.equal(posts[0].author, 'Avishek Ghoshal');
+  assert.equal(posts[0].author, 'Testa Sampleson');
 });
 
 test('relTime: short link names, month-day forms, future day -> last year', () => {

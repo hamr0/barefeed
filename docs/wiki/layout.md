@@ -67,19 +67,19 @@ Each post is drawn from its Markdown inside a white card on a light grey page:
 Hacker News (route 4, link is the article, discussion is the item page):
 
 ```
-## aquir · 2026-12-08 07:44 UTC
+## example_user · 2026-12-08 07:44 UTC
 
 UK's struggling Thames Water confident on latest emergency funding
 
 [Original](https://live.euronext.com/en/financial-news/uks-struggling-thames-water-confident-latest-emergency-funding)
 
-[Discussion](https://news.ycombinator.com/item?id=50805801)
+[Discussion](https://news.ycombinator.com/item?id=10000000)
 ```
 
 Lobsters (route 4):
 
 ```
-## rw-rw-rw- · 2026-12-08 02:17 UTC
+## ex-ex-ex- · 2026-12-08 02:17 UTC
 
 Playing Whack-a-Mole with Syslinux
 
@@ -98,28 +98,28 @@ The Europa Concept (Full Documentary)
 [Original](https://www.youtube.com/watch?v=Lbnb_HZP9io)
 ```
 
-Bluesky, public sample (route 2):
+Bluesky (route 2; name, handle, text and addresses invented):
 
 ```
-## Caroline M · 2026-12-08 07:42 UTC
+## Sample S · 2026-12-08 07:42 UTC
 
-#Telephoneboxtuesday Glastonbury. 🚶
+#Examplebenchtuesday Sampleton. 🚶
 
-![](https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:2ziwq4hykj2yksqwviayrnnn/bafkreiedrtxeiyt4v6ms5x5dji23526k3pvqzowiowvu7rp6p7hgjtbo3m)
+![](https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:exampleexampleexampleexa/bafkreiexampleexampleexampleexampleexampleexampleexampleexam)
 
-[Original](https://bsky.app/profile/carolinemockri4.bsky.social/post/3n45dybnxas2g)
+[Original](https://bsky.app/profile/samplesam.example.com/post/3nexample0000)
 ```
 
-Mastodon, public sample (route 2, a video as a still that links to the post):
+Mastodon (route 2, a video as a still that links to the post; name, handle, text and addresses invented):
 
 ```
-## Natalie Gray · 2026-12-08 11:48 UTC
+## Sample Person · 2026-12-08 11:48 UTC
 
-Ok I’ve had a go at playing it, and yep. Def sounds like an extended range (downwards) guitar pitched UP two octaves
+Ok I’ve had a go at testing it, and yep. Def looks like an invented example (sample) sentence turned UP two notches
 
-[![video](https://assets.chaos.social/media_attachments/files/117/750/530/599/268/854/small/2e64a0a269938771.png)](https://chaos.social/@NatalieGrayYes/117750531342842524)
+[![video](https://files.example.social/media_attachments/files/100/000/000/000/000/000/small/0000000000000000.png)](https://example.social/@SamplePerson/100000000000000000)
 
-[Original](https://chaos.social/@NatalieGrayYes/117750531342842524)
+[Original](https://example.social/@SamplePerson/100000000000000000)
 ```
 
 NOS, RSS (route 1, text shortened here):

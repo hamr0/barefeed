@@ -83,7 +83,7 @@ export function relTime(block) {
 }
 
 // ---------- author ----------
-// "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"; a context header is never an author.
+// "View Testa Sampleson’s profile" (aria-label of a profile anchor) -> "Testa Sampleson"; a context header is never an author.
 const NOT_AN_AUTHOR_RE = /^(?:please reload|sponsor\b|view profile|view .{1,40} profile$|follow\b|sign in|log in|skip to|share$|more$)/i;
 export function cleanAuthor(a) {
   if (!a) return null;

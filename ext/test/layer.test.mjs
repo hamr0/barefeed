@@ -1032,11 +1032,11 @@ test('article title: the <h1> the page title agrees with, not a section heading 
 // saved real pages (gitignored): ext/test/fixtures/articles/ and ext/test/fixtures/wikipedia/
 const savedPage = (rel) => path.join(FIX, rel);
 const haveSaved = (rel) => (fs.existsSync(savedPage(rel)) ? false : `fixture missing: ext/test/fixtures/${rel} (gitignored)`);
-test('real page: Substack post is titled by its own <h1>, with its byline', { skip: skipChromium || skipBuild || haveSaved('articles/substack-imas.html') }, () => {
-  const o = runInPage(fs.readFileSync(savedPage('articles/substack-imas.html'), 'utf8'), scenario(richFacts), { base: 'https://aleximas.substack.com/p/how-will-ai-driven-automation-actually' });
+test('real page: Substack post is titled by its own <h1>, with its byline', { skip: skipChromium || skipBuild || haveSaved('articles/substack-article.html') }, () => {
+  const o = runInPage(fs.readFileSync(savedPage('articles/substack-article.html'), 'utf8'), scenario(`${richFacts} out.own = [...document.querySelectorAll('h1')].map((h) => h.textContent.trim());`), { base: 'https://samplewriter.substack.com/p/an-invented-post' });
   assert.equal(o.cards, 1);
-  assert.equal(o.title[0], 'How Will AI-driven Automation Actually Affect Jobs?');
-  assert.match(o.by, /^Alex Imas/);
+  assert.ok(o.title[0] && o.own.includes(o.title[0]), 'the title is one of the page\'s own <h1>');
+  assert.match(o.by, /^\p{Lu}[^·\d]* · /u, 'the byline comes first: a name');
   assert.match(o.by, /2026-03-23/);
 });
 for (const name of ['firefox', 'netherlands']) {
@@ -1350,12 +1350,13 @@ test("site name: og:site_name as one heading over the cards, kept single through
 });
 
 test('site name: the domain name when the page gives none or a long one; also on an article and when nothing is read', { skip: skipChromium || skipBuild }, () => {
-  const run = (head, body) => runInPage(doc(head, body), scenario(`${nameFacts} out.name = nameOf(); out.tag = capTag(layerOf());`), { base: 'https://www.gazette.test/world' });
+  const run = (head, body) => runInPage(doc(head, body), scenario(`${nameFacts} out.name = nameOf(); out.tag = capTag(layerOf()); out.sizes = [...layerOf().querySelectorAll('h1,.read h2')].slice(0, 2).map((e) => parseFloat(getComputedStyle(e).fontSize));`), { base: 'https://www.gazette.test/world' });
   assert.deepEqual(run('', nameCards).name, oneName('Gazette'));
   assert.deepEqual(run(`<meta property="og:site_name" content="${'A very long tagline '.repeat(6)}">`, nameCards).name, oneName('Gazette'));
   const article = run('<meta property="og:type" content="article"><meta property="og:site_name" content="Invented Gazette">', `<main><div class="story">${storyBody}</div></main>`);
   assert.equal(article.tag, 'Article');
   assert.deepEqual(article.name, oneName('Invented Gazette'));
+  assert.ok(article.sizes[0] > article.sizes[1], `the site's name is set larger than the article's title: ${article.sizes}`);
   assert.deepEqual(run('', '<p>Just one paragraph of text, nothing like a feed.</p>').name, oneName('Gazette'));
 });
 

@@ -16,7 +16,7 @@ const noMeta = async (reqs) => reqs.map((r) => ({ ref: r.ref, images: [], poster
 
 test('ad label: real LinkedIn "Promoted by <company>" post is marked as an ad', { skip: skipReal }, () => {
   const block = findBlocks(parseTree(tree(1))).kids.find((b) => b.ref === '1598');
-  assert.ok(block, 'fixture block 1598 (Marga Buijs, Promoted by Cellnex) not found');
+  assert.ok(block, 'fixture block 1598 (Promoted by Cellnex) not found');
   assert.match(adMarker(block) || '', /^Promoted by/);
 });
 
@@ -33,12 +33,12 @@ test('ad label: wording inside sentences is not an ad; real labels are', () => {
   for (const no of ['Our ad campaign worked', 'I was promoted to director', 'Promoted to Director today', 'Ad hoc meeting notes', 'This post is not sponsored by anyone', 'Suggested reading for the weekend']) assert.ok(!AD_RE.test(no), no);
 });
 
-test('repost: real "Nishant Jaju reposted this" keeps the reposted content and records the context', { skip: skipReal }, async () => {
+test('repost: a real "reposted this" header keeps the reposted content and records the context', { skip: skipReal }, async () => {
   const { items } = await extractScreen(tree(1), noMeta, 'linkedin', 1, new Set());
   const it = items.find((i) => i.ref === '1482');
   assert.ok(it, 'fixture block 1482 not found');
-  assert.equal(it.context, 'Nishant Jaju reposted this');
-  assert.match(it.text, /1Staff Global Private Limited/);
+  assert.match(it.context, /^\S.* reposted this$/);
+  assert.match(it.text, /\S Private Limited/);
   assert.doesNotMatch(it.text, /reposted this/);
 });
 
@@ -46,15 +46,15 @@ test('social: a header-only block and is dropped and reported; the next post is 
   const post = (r, txt) => [`  - listitem [ref=${r}]`, `    - StaticText "${txt}" [ref=${r + 1}]`, `    - link "Author ${r}" [ref=${r + 2}]`];
   const t = ['- list [ref=1]',
     ...post(10, 'First ordinary post, long enough to count as a block'), ...post(20, 'Second ordinary post, long enough to count as a block'),
-    '  - listitem [ref=40]', '    - link "Patricia Alexandra" [ref=41]', '    - StaticText "Patricia Alexandra Longname-Example likes this" [ref=42]',
-    ...post(50, 'The post Patricia likes, long enough to be a block of its own')].join('\n');
+    '  - listitem [ref=40]', '    - link "Exampla Samplina" [ref=41]', '    - StaticText "Exampla Samplina Longname-Example likes this" [ref=42]',
+    ...post(50, 'The post Exampla likes, long enough to be a block of its own')].join('\n');
   const { kept, dropped_social } = finalize((await extractScreen(t, noMeta, 'x', 0, new Set())).items);
   assert.equal(kept.length, 3);
   assert.ok(kept.every((i) => !('context' in i) && !('contextOnly' in i)));
   assert.equal(dropped_social.length, 1);
-  assert.equal(dropped_social[0].context, 'Patricia Alexandra Longname-Example likes this');
+  assert.equal(dropped_social[0].context, 'Exampla Samplina Longname-Example likes this');
   assert.ok(dropped_social[0].text.length <= 60);
-  assert.ok(kept.some((i) => /The post Patricia likes/.test(i.text)));
+  assert.ok(kept.some((i) => /The post Exampla likes/.test(i.text)));
 });
 
 // ---------- layered feed detection ----------
@@ -150,24 +150,24 @@ test('column check: an item outside the majority column is dropped and reported'
 });
 
 test('context: "Followed by <name>" is a social-context header; ordinary text is not', async () => {
-  assert.ok(CONTEXT_RE.test('Followed by Avishek Ghoshal'));
+  assert.ok(CONTEXT_RE.test('Followed by Testa Sampleson'));
   assert.ok(CONTEXT_RE.test('Gevolgd door Jan Jansen'));
   assert.ok(!CONTEXT_RE.test('Followed by'));
-  const t = ['- list [ref=1]', ...items(10, 3, 'P').map((l) => l)].join('\n').replace('StaticText "P number 0: long enough text to count as a substantial block" [ref=11]', 'StaticText "Followed by Avishek Ghoshal" [ref=11]\n        - StaticText "Body text of the post that is long enough to be substantial" [ref=15]');
+  const t = ['- list [ref=1]', ...items(10, 3, 'P').map((l) => l)].join('\n').replace('StaticText "P number 0: long enough text to count as a substantial block" [ref=11]', 'StaticText "Followed by Testa Sampleson" [ref=11]\n        - StaticText "Body text of the post that is long enough to be substantial" [ref=15]');
   const { items: its } = await extractScreen(t, metaWith(), 'x', 0, new Set());
   const it = its.find((i) => i.ref === '10');
-  assert.equal(it.context, 'Followed by Avishek Ghoshal');
+  assert.equal(it.context, 'Followed by Testa Sampleson');
   assert.doesNotMatch(it.text, /Followed by/);
 });
 
 test('author: "View X\u2019s profile" aria-labels are reduced to the bare name', async () => {
-  assert.equal(cleanAuthor('View Avishek Ghoshal\u2019s profile'), 'Avishek Ghoshal');
+  assert.equal(cleanAuthor('View Testa Sampleson\u2019s profile'), 'Testa Sampleson');
   assert.equal(cleanAuthor("View Jane O'Neil's profile"), "Jane O'Neil");
   assert.equal(cleanAuthor('Plain Name'), 'Plain Name');
   assert.equal(cleanAuthor(null), null);
   const t = ['- list [ref=1]', ...items(10, 3, 'P')].join('\n');
-  const { items: its } = await extractScreen(t, metaWith(() => ({ author: 'View Avishek Ghoshal\u2019s profile' })), 'x', 0, new Set());
-  assert.equal(its[0].author, 'Avishek Ghoshal');
+  const { items: its } = await extractScreen(t, metaWith(() => ({ author: 'View Testa Sampleson\u2019s profile' })), 'x', 0, new Set());
+  assert.equal(its[0].author, 'Testa Sampleson');
 });
 
 // ---------- round 2: odd-one-out, time, split context, author suffixes, view ----------
