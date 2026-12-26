@@ -1378,3 +1378,47 @@ test('site name: markup in the name is shown as text', { skip: skipChromium || s
   const o = runInPage(doc('<meta property="og:site_name" content="&lt;img src=x onerror=alert(1)&gt; &lt;b&gt;News">', nameCards), scenario(`${nameFacts} out.name = nameOf();`), { base: 'https://gazette.test/' });
   assert.deepEqual(o.name, oneName('<img src=x onerror=alert(1)> <b>News'));
 });
+
+// ---- + (follow this page) ----
+const followRun = (body, { answer = '{ followed: false }', runOpts = '' } = {}) => runInPage(`<!doctype html><body>${body}</body>`, scenario(`
+  const r = layerOf(), f = () => r.querySelector('.follow');
+  await new Promise((done) => setTimeout(done, 100));
+  out.hidden = f().hidden; out.disabled = f().disabled; out.text = f().textContent; out.title = f().title; out.label = f().getAttribute('aria-label');
+  const why = f().getAttribute('aria-describedby'); out.described = why ? r.getElementById(why).textContent : null; out.details = r.querySelector('.details').textContent;
+  f().click(); out.reading = globalThis.__barefeedLayer.reading();
+  answer = { followed: true }; document.dispatchEvent(new Event('visibilitychange')); await new Promise((done) => setTimeout(done, 50));
+  out.later = f().textContent; out.laterHidden = f().hidden; f().click();
+  out.msgs = msgs;`, { runOpts, pre: `const msgs = []; let answer = ${answer}; globalThis.browser = { runtime: { sendMessage: async (m) => { msgs.push(m); return m.type === 'bf-follow-state' ? answer : undefined; } } };` }), { base: 'https://www.gazette.test/news' });
+const FOLLOWABLE = Array.from({ length: 6 }, (_, i) => `<article><h2><a href="/story/${i}">Story number ${i} about the harbour plan</a></h2><p>${`The council of the old harbour says report ${i} will open next year near the market. `.repeat(2)}</p>${i < 3 ? `<img src="/p${i}.jpg" width="200" height="100">` : ''}</article>`).join('');
+
+test('+: a page read well offers it; pressing asks the background with the site name and picture share; followed says Following', { skip: skipChromium || skipBuild }, () => {
+  const o = followRun(`<main>${FOLLOWABLE}</main>`);
+  assert.deepEqual([o.hidden, o.disabled, o.text, o.title, o.label, o.described], [false, false, '+', 'Follow this page', 'Follow this page', null]);
+  assert.deepEqual(o.msgs.find((m) => m.type === 'bf-follow-open'), { type: 'bf-follow-open', name: 'Gazette', pictures: 0.5 });
+  assert.deepEqual([o.later, o.laterHidden], ['Following', false]);
+  assert.equal(o.msgs.at(-1).type, 'bf-open-following');
+  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, ok: true, why: '' });
+});
+
+test('+: off with the plain reason when the page was not read well enough', { skip: skipChromium || skipBuild }, () => {
+  const o = followRun(`<main>${Array.from({ length: 6 }, (_, i) => `<article><h2>Story number ${i} about the harbour plan</h2><p>${`The council says report ${i} will open next year near the market. `.repeat(2)}</p><time datetime="2026-07-01">Jul 1</time></article>`).join('')}</main>`);
+  assert.deepEqual([o.hidden, o.disabled, o.text], [false, true, '+']);
+  assert.match(o.title, /posts missing links|could not read/);
+  assert.equal(o.described, o.title);
+  assert.ok(o.details.includes(`following not possible here: ${o.title}`), o.details);
+  assert.ok(!o.msgs.some((m) => m.type === 'bf-follow-open'));
+});
+
+test('+: not there on a single article, in a private window, or in the check\'s own quiet reading (which tells nothing)', { skip: skipChromium || skipBuild }, () => {
+  const article = `<article><h1>One long story</h1>${'<p>The council of the old harbour says the report will open next year near the market, and the ferry will follow.</p>'.repeat(12)}</article>`;
+  const one = followRun(article, { answer: '{ followed: false }' });
+  assert.equal(one.reading.single, true);
+  assert.equal(one.hidden, true);
+  const quiet = followRun(`<main>${FOLLOWABLE}</main>`, { runOpts: ', quiet: true' });
+  assert.deepEqual([quiet.hidden, quiet.laterHidden, quiet.msgs], [true, true, []]);
+});
+
+test('+: nothing before the first reading, and nothing in a private window', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(`<!doctype html><body><main>${FOLLOWABLE}</main></body>`, scenario(`await run; out.after = layerOf().querySelector('.follow').hidden;`, { pre: `globalThis.browser = { runtime: { sendMessage: async (m) => (m.type === 'bf-follow-state' ? { hidden: true } : undefined) } };` }).replace("await globalThis.__barefeed.run({ settleMs: 20 });", "const run = globalThis.__barefeed.run({ settleMs: 20 }); out.before = document.getElementById('barefeed-layer').shadowRoot.querySelector('.follow').hidden;"), { base: 'https://www.gazette.test/news' });
+  assert.deepEqual([o.before, o.after], [true, true]);
+});

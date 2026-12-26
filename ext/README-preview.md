@@ -1,6 +1,6 @@
 # barefeed preview (Firefox)
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only thing stored is a small set of counts in this browser (see The counts), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), and the pictures and video stills the cards show.
+A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only things stored, both in this browser, are a small set of counts (see The counts) and the list of pages you follow (see Following pages), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, and, when you follow a page, one visit by barefeed to that page to check it.
 
 ## Build
 
@@ -23,13 +23,24 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Use
 
 1. Open a page, click the barefeed button (or press Alt+Shift+B). Firefox may ask for no permission; it only touches the tab you clicked.
-2. The layer covers the page: a small bar on top (the pill, loading progress, Stats, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
+2. The layer covers the page: a small bar on top (the pill, loading progress, + to follow the page, Stats, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
 3. Esc, the Close button, or clicking the barefeed button again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
 5. If the site advertises a feed, "Use this site's feed" appears in the bar and redraws from that feed. "Read the page again" goes back.
 6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with an amber pill; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with an amber pill.
 7. If nothing passes, you get a "Can't read this page cleanly" panel instead of an empty layer, and the pill says "Nothing could be read".
 8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: its text, headings, links, emphasis, lists, quotes, tables, code blocks (line breaks and indentation kept) and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
+
+## Following pages
+
+1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window.
+2. A barefeed tab opens: press **Allow** (Firefox asks for that one site; no button when you already allowed it).
+3. barefeed opens the page by itself in a hidden tab, reads it and closes it. When that does not work (no posts, a failed self-check, fewer than 4 posts, or far fewer pictures than you just saw) it tries a window of its own, which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
+4. **Added** or **Not added** with the reason. "Following" in the bar, a link on that screen, or one on the Stats page opens the list, with Unfollow on each entry.
+
+- Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added and which way worked (`tab` or `window`). Only `bg.js` writes it. Clear on the Stats page leaves it alone.
+- The permission for a site is given back when no followed page needs it, also after a check that failed or was stopped.
+- Tabs left over by an earlier run (the add-on was reloaded midway) are closed at the next start. barefeed knows them by the mute it puts on them, so a tab of yours is never closed.
 
 ## The pill
 

@@ -5,6 +5,9 @@
 // have no element and are items of their own).
 export const FLOOR = { minPosts: 4, text: 0.9, link: 0.9, chrome: 0.1, merged: 0.15, chromeLines: 0.6, repeatShare: 0.4 };
 
+// the share of posts that show a picture or a video
+export const pictureShare = (posts) => (posts.length ? posts.filter((p) => (p.images || []).length || (p.videos || []).length).length / posts.length : 0);
+
 const textLines = (p) => String(p.text || '').split('\n').filter(Boolean);
 
 export function qualityCheck(posts, floor = FLOOR) {

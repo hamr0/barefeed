@@ -709,7 +709,7 @@ So following a page takes + and then Allow.
 
 ## 2026-12-26: author guessing removed
 
-Source: saved pages only, headless Chromium with the network off. Not checked live in Firefox. Not committed when written.
+Source: saved pages only, headless Chromium with the network off. Confirmed live by the user on 2026-12-26, commit 8b6db1f.
 
 **Fault.** With no author mark, the reader took the first short link in a card as the author. On the saved pages, 95 of 673 authors were the text of a link in the post's own heading, on 7 pages. Headlines, section labels and categories showed as authors, and a headline that became the author was gone from the text.
 

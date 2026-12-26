@@ -9,7 +9,7 @@ import { findShape, readShape } from '../lib/extract/shape.mjs';
 import { createShapeSession } from '../lib/extract/shape-session.mjs';
 import { normPost, splitNonPosts, headlineLinked } from '../lib/extract/normalize.mjs';
 import { buildStats } from '../lib/extract/stats.mjs';
-import { qualityCheck } from '../lib/extract/quality.mjs';
+import { qualityCheck, pictureShare, FLOOR } from '../lib/extract/quality.mjs';
 import { readArticle, articleBeats } from '../lib/extract/article.mjs';
 import { prune } from '../vendor/prune.js';
 import { formatTree } from '../vendor/aria.js';
@@ -190,7 +190,7 @@ const TARGET = 50;          // posts to reach by default
 const IDLE_ROUNDS = 3;      // rounds with nothing new before it stops
 const TIME_CAP_MS = 20000;  // and a time cap
 
-export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, capMs = TIME_CAP_MS, autoFill = true } = {}) {
+export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, capMs = TIME_CAP_MS, autoFill = true, quiet = false } = {}) {   // quiet: barefeed's own check reading, nothing is told to the background
   const old = globalThis.__barefeedLayer;
   if (old) { old.close(); return { closed: true }; }
   // a layer left by an earlier copy of this script (the extension was reloaded: that copy is dead and its buttons do nothing): this press removes it
@@ -218,6 +218,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     document.removeEventListener('toggle', keepOnTop, true);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onShow);
     if (globalThis.__barefeedLayer === handle) delete globalThis.__barefeedLayer;
     layer.host.remove();
     for (const step of [
@@ -259,7 +260,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // What this reading adds to the counts, for bg.js to add up (it alone writes them). Only what was not counted before goes out:
   // a post once by its link or text, the drops by how far their totals have risen. No text and no address leaves this function.
   const counted = { started: false, posts: new Set(), ads: 0, other: 0 };
-  const tell = (msg) => { try { const p = globalThis.browser.runtime.sendMessage(msg); if (p) p.catch(() => {}); } catch { /* no background to tell (the add-on was reloaded): the reading goes on */ } };
+  // resolves to the background's answer, or nothing when there is none to tell (the add-on was reloaded): the reading goes on
+  const tell = async (msg) => { if (quiet) return undefined; try { return await globalThis.browser.runtime.sendMessage(msg); } catch { return undefined; } };
   const hidden = () => { const d = (s.page && s.page.stats && s.page.stats.dropped) || {}; return { ads: d.ads || 0, other: (d.social || 0) + (d.repost || 0) + (d.notfollowed || 0) }; };
   function count(posts, first) {
     const fresh = posts.filter((p) => { const k = postKeyOf(p); if (counted.posts.has(k)) return false; counted.posts.add(k); return true; }).length;
@@ -276,7 +278,24 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     const how = !s.posts.length ? null : s.mode === 'feed' ? 'feed' : s.single ? 'article' : s.stats.route.id === 3 ? 'labelled' : 'dom';
     count(s.posts, { how, failed, rescued });
   }
-  const info = () => ({ pill: pill(), progress: s.progress, stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
+  // The + button: offered only for a page that was read itself, and well. What the background says about this tab's address
+  // (followed, or nothing to offer: a private window) is in `known`; until it answers there is no button.
+  let known = null, readDone = false;
+  const askFollow = async () => { const a = await tell({ type: 'bf-follow-state' }); if (a && !s.closed) { known = a; refresh(); } };
+  const onShow = () => { if (document.visibilityState === 'visible') askFollow(); };   // back from the Allow page or the list
+  const whyNot = () => {
+    if (s.mode === 'feed') return "barefeed can follow only a page it reads itself; this is the site's feed";
+    if (!s.posts.length) return 'barefeed could not read this page';
+    if (!s.check || !s.check.ok) return `this reading may be unreliable: ${s.check ? s.check.reasons[0] : 'the reading failed'}`;
+    return s.posts.length < FLOOR.minPosts ? `too few posts on this page (at least ${FLOOR.minPosts} are needed)` : '';
+  };
+  const followButton = () => {
+    if (!known || known.hidden || !readDone || s.single) return { state: 'hidden' };
+    if (known.followed) return { state: 'following' };
+    const why = whyNot();
+    return why ? { state: 'off', why } : { state: 'on' };
+  };
+  const info = () => ({ follow: followButton(), pill: pill(), progress: s.progress, stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
   const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (not used in the preview)` : 'no feed advertised');
   const refresh = () => layer.setStrip(info());
   const show = (list, stats) => {
@@ -321,12 +340,15 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     useFeed: async () => { s.fallback = false; await showFeed(); },
     loadMore: () => loadMore({ pressed: true }),
     openStats: () => tell({ type: 'bf-open-stats' }),
+    follow: () => tell(known && known.followed ? { type: 'bf-open-following' } : { type: 'bf-follow-open', name: siteName, pictures: pictureShare(s.posts) }),
   };
   const layer = createLayer(handlers);
-  const handle = { close, host: layer.host, state: s, loadMore: (o) => loadMore(o) };
+  const reading = () => ({ posts: s.posts.length, pictures: pictureShare(s.posts), single: s.single, ok: s.mode === 'page' && !!(s.check && s.check.ok), why: (s.check && s.check.reasons[0]) || '' });   // for the check behind +
+  const handle = { close, host: layer.host, state: s, reading, loadMore: (o) => loadMore(o) };
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onShow);
   document.documentElement.appendChild(layer.host);
   layer.open();
   watch.observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
@@ -358,8 +380,11 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.check = qualityCheck(s.page.posts);
     show(s.page.posts, s.page.stats);
     // below the quality floor: the site's own feed, when the page advertises one (else the page reading stays, with the warning)
-    if (!s.single && !s.check.ok && s.detected.route === 1) { s.fallback = true; if (!(await showFeed())) s.fallback = false; refresh(); }
+    if (!quiet && !s.single && !s.check.ok && s.detected.route === 1) { s.fallback = true; if (!(await showFeed())) s.fallback = false; refresh(); }
     countReading();
+    readDone = true;
+    refresh();
+    askFollow();
   } catch (e) {
     if (!counted.started) { s.failed = true; tell({ type: 'bf-count', reading: true, failed: true }); }
     layer.setSiteName(siteName);

@@ -7,8 +7,9 @@
     "gecko": { "id": "barefeed-preview@local", "strict_min_version": "148.0", "data_collection_permissions": { "required": ["none"] } }
   },
   "action": { "default_title": "barefeed: read this page (Alt+Shift+B)" },
-  "background": { "scripts": ["bg.js"] },
+  "background": { "scripts": ["bg.js"], "type": "module" },
   "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "options_ui": { "page": "stats/stats.html", "open_in_tab": true },
   "commands": {
     "_execute_action": { "suggested_key": { "default": "Alt+Shift+B" }, "description": "barefeed: read this page" }

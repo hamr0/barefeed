@@ -9,7 +9,10 @@ import { runInPage, skipChromium } from './page.mjs';
 import { splitNonPosts } from '../lib/extract/normalize.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BG = fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8');
+// bg.js is a module: its one import is handed in by hand, so each test can run a fresh copy against its own fake browser.
+// The check behind + has its own tests (follow.test.mjs); here it does nothing.
+const BG = fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8').replace(/^import .*$/gm, '');
+const noCheck = () => ({ sweep: async () => {}, check: async () => ({ ok: false, reason: '' }) });
 
 // bg.js as Firefox runs it: a classic script with a `browser` global. Storage answers late, so writes that are not taken in turn
 // would overwrite each other.
@@ -18,7 +21,8 @@ function background({ store = {}, now, broken } = {}) {
   const late = () => new Promise((r) => setTimeout(r, 5));
   const browser = {
     action: { onClicked: { addListener() {} } }, scripting: {},
-    runtime: { onMessage: { addListener: (f) => { listener = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { opened.push(1); } },
+    permissions: { getAll: async () => ({ origins: [] }) },
+    runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { opened.push(1); } },
     storage: { local: {
       async get(k) { await late(); if (broken && broken.get) throw new Error('storage get failed'); return k in store ? { [k]: structuredClone(store[k]) } : {}; },
       async set(o) { await late(); if (broken && broken.set) throw new Error('quota'); Object.assign(store, structuredClone(o)); },
@@ -27,7 +31,7 @@ function background({ store = {}, now, broken } = {}) {
   };
   const clock = { now: now || new Date(2026, 11, 26) };
   const FakeDate = class extends Date { constructor(...a) { super(...(a.length ? a : [clock.now.getTime()])); } };
-  new Function('browser', 'Date', 'console', BG)(browser, FakeDate, { warn: (...a) => warned.push(a) });
+  new Function('browser', 'Date', 'console', 'createChecker', BG)(browser, FakeDate, { warn: (...a) => warned.push(a) }, noCheck);
   const send = (msg, sender) => Promise.resolve(listener(msg, sender));
   return { store, send, clock, opened, warned };
 }
@@ -118,7 +122,8 @@ test('manifest: storage and the stats page in a tab, nothing more', () => {
 });
 
 // ---- the stats page ----
-const HTML = fs.readFileSync(path.join(EXT, 'stats', 'stats.html'), 'utf8');
+const HTML = fs.readFileSync(path.join(EXT, 'stats', 'stats.html'), 'utf8')
+  .replace('<link rel="stylesheet" href="../ui.css">', () => `<style>${fs.readFileSync(path.join(EXT, 'ui.css'), 'utf8')}</style>`);
 const JS = fs.readFileSync(path.join(EXT, 'stats', 'stats.js'), 'utf8');
 const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
 const s = (o) => ({ readings: 1, posts: 0, articles: 0, ads: 0, other: 0, failed: 0, rescued: 0, how: {}, ...o });

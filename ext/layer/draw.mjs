@@ -10,7 +10,7 @@ const CSS = `:host{all:initial;direction:ltr}
 .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
 .strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pill{border-radius:999px;border-color:#fff;background:#fff;color:#1f2933;font-weight:700;text-align:start;overflow-wrap:anywhere}.pill.warn{border-color:#ffd166;background:#ffd166;color:#3d2600}.progress{margin-right:auto}.details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
-button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}.follow{min-width:2.4em;font-weight:700}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
 .sitename{margin:0 0 10px;padding:0 14px;font:700 32px/1.25 system-ui,sans-serif;overflow-wrap:anywhere}
@@ -138,7 +138,7 @@ export function card(p) {
   return a;
 }
 
-// handlers: { close, loadMore, useFeed, usePage, openStats }
+// handlers: { close, loadMore, useFeed, usePage, openStats, follow }
 export function createLayer(handlers) {
   const host = document.createElement('div');
   host.id = 'barefeed-layer';
@@ -157,7 +157,9 @@ export function createLayer(handlers) {
   const pill = btn('', () => { details.hidden = !details.hidden; pill.setAttribute('aria-expanded', String(!details.hidden)); });
   pill.className = 'pill'; details.id = 'bf-details'; details.hidden = true; progress.setAttribute('role', 'status');
   pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
-  bar.append(pill, progress, feedBtn, pageBtn, btn('Stats', () => handlers.openStats()), closeBtn);
+  const followBtn = btn('+', () => handlers.follow()), followWhy = el('span', 'sr');
+  followBtn.className = 'follow'; followBtn.hidden = true; followWhy.id = 'bf-follow-why';
+  bar.append(pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Stats', () => handlers.openStats()), closeBtn);
   details.append(cap, lines);
   strip.append(bar, details);
   const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
@@ -180,10 +182,18 @@ export function createLayer(handlers) {
   return {
     host, root, open, raise,
     focus: () => closeBtn.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc is heard on the top window only
-    // info: { pill: {text, warn}, progress, stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
+    // info: { follow: {state: hidden | on | off | following, why}, pill: {text, warn}, progress, stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
       pill.textContent = info.pill.text;
       pill.classList.toggle('warn', info.pill.warn);
+      const f = info.follow || { state: 'hidden' }, following = f.state === 'following', off = f.state === 'off';
+      followBtn.hidden = f.state === 'hidden';
+      followBtn.disabled = off;
+      followBtn.textContent = following ? 'Following' : '+';
+      followBtn.title = following ? 'Open the Following list' : off ? f.why : 'Follow this page';
+      if (following) followBtn.removeAttribute('aria-label'); else followBtn.setAttribute('aria-label', 'Follow this page');
+      followWhy.textContent = off ? f.why : '';
+      if (off) followBtn.setAttribute('aria-describedby', followWhy.id); else followBtn.removeAttribute('aria-describedby');
       if (progress.textContent !== info.progress) progress.textContent = info.progress;   // said by a screen reader when it changes
       lines.replaceChildren();
       cap.replaceChildren();
@@ -202,6 +212,7 @@ export function createLayer(handlers) {
       if (info.detectedNote) lines.appendChild(line([['site', info.detectedNote]]));
       const t = info.timings || {};
       lines.appendChild(line([['injection', ms(t.inject)], ['finding the feed', ms(t.feed)], ['reading posts', ms(t.read)], ['drawing', ms(t.draw)], ...(t.fetch != null ? [['feed fetch', ms(t.fetch)]] : [])]));
+      if (off) lines.appendChild(line([['following', `not possible here: ${f.why}`]]));
       for (const n of info.notes || []) lines.appendChild(line([], 'note')).append(n);
       feedBtn.hidden = !(info.feedUrl && info.mode !== 'feed');
       pageBtn.hidden = info.mode !== 'feed';

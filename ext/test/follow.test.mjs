@@ -1,0 +1,336 @@
+// Following pages: the check's ladder (lib/follow/check.mjs), the list and permissions (bg.js) against a fake browser, and
+// the two pages of following/ drawn in headless Chromium with a stubbed one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createChecker, lostPictures } from '../lib/follow/check.mjs';
+import { runInPage, skipChromium } from './page.mjs';
+
+const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (...p) => fs.readFileSync(path.join(EXT, ...p), 'utf8');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FAST = { load: 60, step: 40, read: 200, retry: 5, wait: { tab: 30, window: 60 }, blind: 20, poll: 2 };
+const good = { posts: 12, pictures: 0.5, single: false, ok: true, why: '' };
+const none = { posts: 0, pictures: 0, single: false, ok: false, why: 'no posts found' };
+
+// A browser with tabs and windows. `page(way, attempt)` says what one reading in a tab of that way gives: a reading, 'gone'
+// (the page loaded anew under the reader), 'hang' (the script never returns).
+function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], focused = true, store = {}, origins = [] } = {}) {
+  const log = { opened: [], closed: [], windows: [], focus: [], muted: [] };
+  const live = new Map(tabs.map((t) => [t.id, t]));
+  let next = 100, listener, connect;
+  const open = (url, way, windowId) => { const t = { id: ++next, url: address(url), status: 'complete', way, windowId, attempts: 0 }; live.set(t.id, t); log.opened.push(way); return t; };
+  const granted = new Set(origins);
+  const browser = {
+    log, live, store, granted,
+    tabs: {
+      create: async (o) => { if (o.active === false) return open(o.url, 'tab', o.windowId); log.made = [...(log.made || []), o]; return { id: 1 }; },
+      update: async (id, o) => { if (o.muted) { live.get(id).mutedInfo = { muted: true, extensionId: 'me@barefeed' }; log.muted.push(id); } },
+      get: async (id) => { const t = live.get(id); if (!t) throw new Error('no tab'); return { ...t }; },
+      query: async ({ muted }) => [...live.values()].filter((t) => !!t.mutedInfo?.muted === muted),
+      remove: async (id) => { live.delete(id); log.closed.push(id); },
+    },
+    windows: {
+      get: async () => ({ width: 1200, height: 800, focused }),
+      create: async (o) => { log.windows.push(o); return { id: 9, tabs: [open(o.url, 'window', 9)] }; },
+      update: async (id, o) => { log.focus.push([id, o]); },
+    },
+    scripting: {
+      async executeScript({ target, func }) {
+        const t = live.get(target.tabId);
+        if (!t) throw new Error('no tab');
+        if (func?.name === 'startReading') { t.got = page(t.way, ++t.attempts, t.url); if (t.got === 'hang') await new Promise(() => {}); }
+        if (func?.name === 'collect') return [{ result: t.got === 'gone' ? null : { done: true, got: t.got } }];
+        return [{}];
+      },
+    },
+    permissions: {
+      getAll: async () => ({ origins: [...granted] }),
+      contains: async ({ origins }) => origins.every((o) => granted.has(o)),
+      remove: async ({ origins }) => { origins.forEach((o) => granted.delete(o)); },
+    },
+    storage: { local: {
+      async get(k) { await sleep(2); return k in store ? { [k]: structuredClone(store[k]) } : {}; },
+      async set(o) { await sleep(2); Object.assign(store, structuredClone(o)); },
+      async remove(k) { delete store[k]; },
+    } },
+    runtime: {
+      id: 'me@barefeed', getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => {},
+      onStartup: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, onConnect: { addListener: (f) => { connect = f; } },
+    },
+    action: { onClicked: { addListener() {} } },
+    send: (msg, sender) => Promise.resolve(listener(msg, sender)),
+    // our own "Follow?" tab connecting: say(msg) from it, heard = what it was told, leave() = the tab is closed
+    port({ sender = { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1 } }, name = 'bf-check' } = {}) {
+      const heard = [], on = { message: [], gone: [] };
+      let dropped = false;
+      const port = { name, sender, disconnect: () => { dropped = true; }, postMessage: (m) => heard.push(m), onMessage: { addListener: (f) => on.message.push(f) }, onDisconnect: { addListener: (f) => on.gone.push(f) } };
+      connect(port);
+      const until = async (type) => { for (let i = 0; i < 400; i++) { const m = heard.find((x) => x.type === type); if (m) return m; await sleep(5); } throw new Error(`no ${type}: ${JSON.stringify(heard)}`); };
+      return { heard, until, dropped: () => dropped, say: (m) => on.message.forEach((f) => f(m)), leave: () => on.gone.forEach((f) => f()) };
+    },
+  };
+  return browser;
+}
+const checked = async (o = {}, opts = {}) => { const b = fakeBrowser(o); const r = await createChecker(b, FAST).check('https://a.example/x', { homeWindowId: 1, ...opts }); return { r, b }; };
+const WHY = { nothing: /showed no posts\. The site may be blocking/, open: /could not be opened, or took too long/, elsewhere: /sends barefeed on to another site/, article: /read as one article/ };
+
+test('check: a good hidden tab is enough; muted and closed, no window', async () => {
+  const { r, b } = await checked();
+  assert.deepEqual(r, { ok: true, way: 'tab' });
+  assert.deepEqual([b.log.opened, b.log.windows.length, b.log.closed.length, b.log.muted.length, b.live.size], [['tab'], 0, 1, 1, 0]);
+});
+
+test('check: each failing hidden reading is tried in a window the size of the front one, focus given back', async () => {
+  for (const bad of [none, { ...good, ok: false, why: 'posts missing links' }, { ...good, posts: 3 }, { ...good, single: true }]) {
+    let told = 0;
+    const { r, b } = await checked({ page: (way) => (way === 'tab' ? bad : good) }, { onWindow: () => told++ });
+    assert.deepEqual(r, { ok: true, way: 'window' }, JSON.stringify(bad));
+    assert.deepEqual([b.log.windows[0].width, b.log.windows[0].height, b.log.focus, told, b.live.size], [1200, 800, [[1, { focused: true }]], 1, 0]);
+  }
+  const { b } = await checked({ page: (way) => (way === 'tab' ? none : good), focused: false });
+  assert.deepEqual(b.log.focus, [], 'the front window had no focus: none is taken');
+});
+
+test('check: lost pictures move on to the window; fewer pictures there are accepted', async () => {
+  assert.equal(lostPictures(0.92, 0.38), true);
+  assert.equal(lostPictures(0.92, 0.5), false);
+  assert.equal(lostPictures(0.3, 0.14), true);
+  assert.equal(lostPictures(0.29, 0), false, 'few pictures in front: nothing to lose');
+  const x = (way) => ({ ...good, pictures: way === 'tab' ? 0.38 : 0.85 });
+  assert.equal((await checked({ page: x }, { pictures: 0.92 })).r.way, 'window');
+  assert.equal((await checked({ page: x })).r.way, 'tab', 'nothing known from the front');
+  assert.deepEqual((await checked({ page: () => ({ ...good, pictures: 0 }) }, { pictures: 0.92 })).r, { ok: true, way: 'window' });
+});
+
+test('check: no posts is read again until the page shows them, also after it loaded anew', async () => {
+  const late = await checked({ page: (way, n) => (n === 1 ? none : n === 2 ? 'gone' : good) });
+  assert.deepEqual([late.r, late.b.log.opened], [{ ok: true, way: 'tab' }, ['tab']], 'the same tab is kept');
+  let windowReads = 0;
+  const never = await checked({ page: (way, n) => { if (way === 'window') windowReads = n; return none; } });
+  assert.match(never.r.reason, WHY.nothing);
+  assert.ok(windowReads > 1, `read ${windowReads} times`);
+  assert.equal(never.b.live.size, 0);
+});
+
+test('check: plain reasons, and everything closed: stuck script, another site, article, quality, too few', async () => {
+  const stuck = await checked({ page: () => 'hang' });
+  assert.match(stuck.r.reason, WHY.open);
+  assert.equal(stuck.b.live.size, 0);
+  assert.match((await checked({ address: () => 'https://other.example/' })).r.reason, WHY.elsewhere);
+  assert.match((await checked({ address: () => undefined })).r.reason, WHY.elsewhere, 'no permission there: no address');
+  assert.match((await checked({ address: () => 'about:blank' })).r.reason, WHY.open);
+  assert.match((await checked({ page: () => ({ ...good, single: true }) })).r.reason, WHY.article);
+  assert.match((await checked({ page: () => ({ ...good, ok: false, why: 'posts merged together' }) })).r.reason, /not good enough: posts merged together\./);
+  assert.match((await checked({ page: () => ({ ...good, posts: 2 }) })).r.reason, /Only 2 posts were found/);
+});
+
+test('check: stopped midway closes what it opened and says so', async () => {
+  const b = fakeBrowser({ page: () => 'hang' }), stop = new AbortController();
+  const run = createChecker(b, { ...FAST, step: 5000 }).check('https://a.example/', { homeWindowId: 1, signal: stop.signal });
+  await sleep(20);
+  assert.equal(b.live.size, 1);
+  stop.abort();
+  await assert.rejects(run, { name: 'Stopped' });
+  assert.deepEqual([b.live.size, b.log.opened], [0, ['tab']]);
+});
+
+test('check: a leftover sweep closes only tabs this add-on muted', async () => {
+  const b = fakeBrowser({ tabs: [
+    { id: 1, mutedInfo: { muted: false } },
+    { id: 2, mutedInfo: { muted: true, reason: 'user' } },
+    { id: 3, mutedInfo: { muted: true, extensionId: 'other@addon' } },
+    { id: 4, mutedInfo: { muted: true, extensionId: 'me@barefeed' } },
+  ] });
+  await createChecker(b, FAST).sweep();
+  assert.deepEqual([b.log.closed, [...b.live.keys()]], [[4], [1, 2, 3]]);
+});
+
+// ---- bg.js ----
+const BG = read('bg.js').replace(/^import .*$/gm, '');
+function background(o) {
+  const b = fakeBrowser(o), warned = [];
+  new Function('browser', 'console', 'createChecker', BG)(b, { warn: (...a) => warned.push(a) }, (x) => createChecker(x, FAST));
+  return { ...b, warned };
+}
+const web = (url, extra) => ({ url, tab: { id: 3, windowId: 1, index: 2, url, ...extra } });
+const own = { url: 'moz-extension://abc/following/following.html', tab: { id: 8, url: 'moz-extension://abc/following/following.html' } };
+async function follow(b, url, name = 'A site') {
+  const p = b.port();
+  b.granted.add(`${new URL(url).protocol}//${new URL(url).hostname}/*`);
+  p.say({ type: 'check', url, name });
+  return p.until('done');
+}
+const pages = (b) => (b.store.follows ? b.store.follows.pages : []);
+
+test('follows: a good check adds the page without its #fragment, with the way that worked; the same address once', async () => {
+  const b = background();
+  const done = await follow(b, 'https://a.example/news?tab=new#top', `  A\n site\u202e ${'x'.repeat(90)}`);
+  assert.equal(done.ok, true);
+  assert.equal(done.count, 1);
+  assert.deepEqual(Object.keys(pages(b)[0]), ['url', 'name', 'added', 'way']);
+  assert.deepEqual([b.store.follows.v, pages(b)[0].url, pages(b)[0].way, pages(b)[0].name.length, done.name], [1, 'https://a.example/news?tab=new', 'tab', 60, pages(b)[0].name]);
+  assert.ok(pages(b)[0].name.startsWith('A site x'));
+  const added = pages(b)[0].added;
+  await follow(b, 'https://a.example/news?tab=new', 'A site');
+  assert.deepEqual([pages(b).length, pages(b)[0].added], [1, added]);
+  assert.deepEqual([...b.granted], ['https://a.example/*'], 'kept: a followed page needs it');
+});
+
+test('follows: two added at once both land; a page not added leaves no permission behind, unless another page needs it', async () => {
+  const b = background({ page: (way, n, url) => (url.includes('bad') ? none : good) });
+  await Promise.all([follow(b, 'https://a.example/1'), follow(b, 'https://a.example/2')]);
+  assert.equal(pages(b).length, 2);
+  const no = await follow(b, 'https://a.example/bad');
+  assert.deepEqual([no.ok, pages(b).length, [...b.granted]], [false, 2, ['https://a.example/*']]);
+  assert.match(no.reason, WHY.nothing);
+  await follow(b, 'https://b.example/bad');
+  assert.deepEqual([...b.granted], ['https://a.example/*']);
+});
+
+test('follows: the Follow tab closing midway stops, closes, adds nothing and gives the permission back', async () => {
+  const b = background({ page: () => 'hang' });
+  const p = b.port();
+  b.granted.add('https://a.example/*');
+  p.say({ type: 'check', url: 'https://a.example/', name: 'A' });
+  await sleep(20);
+  assert.equal(b.live.size, 1);
+  p.leave();
+  await sleep(60);
+  assert.deepEqual([b.live.size, pages(b), [...b.granted]], [0, [], []]);
+});
+
+test('follows: refused or closed before the check also gives the permission back; a restart takes back what no page needs', async () => {
+  const b = background();
+  await sleep(20);
+  b.granted.add('https://a.example/*');
+  const p = b.port();
+  p.leave();
+  await sleep(20);
+  assert.deepEqual([...b.granted], []);
+  const again = background({ store: { follows: { v: 1, pages: [{ url: 'https://kept.example/x', name: 'K' }] } }, origins: ['https://kept.example/*', 'https://left.example/*', '<all_urls>', '*://*/*'], tabs: [{ id: 4, mutedInfo: { muted: true, extensionId: 'me@barefeed' } }] });
+  await sleep(40);
+  assert.deepEqual([...again.granted], ['https://kept.example/*', '<all_urls>', '*://*/*'], 'only our own one-site kind is removed');
+  assert.deepEqual(again.log.closed, [4]);
+});
+
+test('follows: unfollow takes effect and gives the permission back only when no other followed page needs it', async () => {
+  const b = background();
+  await follow(b, 'https://a.example/1');
+  await follow(b, 'https://a.example/2');
+  await b.send({ type: 'bf-unfollow', url: 'https://a.example/1' }, own);
+  assert.deepEqual([pages(b).map((p) => p.url), [...b.granted]], [['https://a.example/2'], ['https://a.example/*']]);
+  await b.send({ type: 'bf-unfollow', url: 'https://a.example/2' }, own);
+  assert.deepEqual([pages(b), [...b.granted]], [[], []]);
+});
+
+test('follows: a web page or content script can neither add, remove nor list; it may only ask about its own tab', async () => {
+  const b = background();
+  await follow(b, 'https://a.example/x');
+  assert.equal(await b.send({ type: 'bf-unfollow', url: 'https://a.example/x' }, web('https://a.example/x')), undefined);
+  assert.equal(pages(b).length, 1);
+  for (const sender of [web('https://evil.example/'), { url: 'moz-extension://other/x', tab: { id: 2, windowId: 1 } }]) {
+    const p = b.port({ sender });
+    assert.equal(p.dropped(), true);
+    p.say({ type: 'check', url: 'https://evil.example/', name: 'e' });
+  }
+  await sleep(40);
+  assert.deepEqual([pages(b).length, b.log.opened.length], [1, 1]);
+  assert.deepEqual(await b.send({ type: 'bf-follow-state', url: 'https://a.example/x' }, web('https://other.example/')), { followed: false }, 'the tab\'s address counts, not one in the message');
+  assert.deepEqual(await b.send({ type: 'bf-follow-state' }, web('https://a.example/x#part')), { followed: true });
+});
+
+test('follows: nothing from private windows', async () => {
+  const b = background();
+  const priv = web('https://a.example/', { incognito: true });
+  assert.deepEqual(await b.send({ type: 'bf-follow-state' }, priv), { hidden: true });
+  await b.send({ type: 'bf-follow-open', name: 'A' }, priv);
+  await b.send({ type: 'bf-open-following' }, priv);
+  const p = b.port({ sender: { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1, incognito: true } } });
+  assert.deepEqual([p.dropped(), b.log.made, b.store], [true, undefined, {}]);
+});
+
+test('follows: + opens our Allow tab beside the page, with the address from the tab; "Following" opens the list', async () => {
+  const b = background();
+  await b.send({ type: 'bf-follow-open', name: 'A site', pictures: 0.5, url: 'https://evil.example/' }, web('https://a.example/r/x?s=new#c'));
+  const made = b.log.made[0], u = new URL(made.url);
+  assert.deepEqual([made.index, made.windowId, made.openerTabId, u.pathname], [3, 1, 3, '/following/follow.html']);
+  assert.deepEqual(Object.fromEntries(u.searchParams), { url: 'https://a.example/r/x?s=new', name: 'A site', pictures: '0.5' });
+  await b.send({ type: 'bf-open-following' }, web('https://a.example/'));
+  assert.equal(b.log.made[1].url, 'moz-extension://abc/following/following.html');
+});
+
+test('follows: Clear on the stats page leaves the list alone', async () => {
+  const b = background();
+  await follow(b, 'https://a.example/x');
+  await b.send({ type: 'bf-count', reading: true, posts: 3 }, web('https://a.example/x'));
+  await b.send({ type: 'bf-clear' }, own);
+  assert.deepEqual([Object.keys(b.store), pages(b).length], [['follows'], 1]);
+});
+
+test('manifest: a site permission is optional, asked one site at a time; our pages are not web accessible', () => {
+  const m = JSON.parse(read('manifest.json'));
+  assert.deepEqual(m.optional_host_permissions, ['http://*/*', 'https://*/*']);
+  assert.equal(m.host_permissions, undefined);
+  assert.equal(m.web_accessible_resources, undefined);
+  assert.equal(m.background.type, 'module');
+});
+
+// ---- the two pages ----
+const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
+const html = (name) => read('following', `${name}.html`).replace(/<script\b[\s\S]*?<\/script>/, '').replace('<link rel="stylesheet" href="../ui.css">', () => `<style>${read('ui.css')}</style>`);
+// a page of following/ with its script run against a stubbed browser, in a frame `width` wide
+function page(name, stub, steps, { width = 800, query = '' } = {}) {
+  const js = read('following', `${name}.js`).replace('location.search', JSON.stringify(query));
+  return runInPage('<!doctype html><body></body>', `(async () => {
+    const f = document.createElement('iframe'); f.style.cssText = 'width:${width}px;height:900px;border:0'; document.body.appendChild(f);
+    const w = f.contentWindow; w.document.open(); w.document.write(${lit(html(name))}); w.document.close();
+    const out = {}, sent = [], tick = () => new Promise((r) => setTimeout(r, 30)), d = w.document;
+    ${stub}
+    w.eval(${lit(js)});
+    await tick();
+    const text = (sel) => [...d.querySelectorAll(sel)].map((e) => e.textContent.trim()), shown = (id) => !d.getElementById(id).hidden;
+    ${steps}
+    out.wide = d.documentElement.scrollWidth; out.imgs = d.querySelectorAll('img').length;
+    return out; })()`);
+}
+const listStub = (n) => `let data = { v: 1, pages: Array.from({ length: ${n} }, (_, i) => ({ url: 'https://a.example/' + 'averylongpath'.repeat(6) + i, name: i ? 'Site ' + i : '<img src=x>' })) }, changed;
+  w.browser = { storage: { local: { get: async () => ({ follows: data }) }, onChanged: { addListener: (f) => { changed = f; } } }, runtime: { sendMessage: async (m) => { sent.push(m); data = { v: 1, pages: data.pages.filter((p) => p.url !== m.url) }; } } };`;
+
+test('following page: entries as text with link and Unfollow; the note from 20 on; empty state; fits 320 px', { skip: skipChromium }, () => {
+  const o = page('following', listStub(20), `out.n = d.querySelectorAll('li').length; out.more = shown('more'); out.h3 = text('h3')[0]; out.label = d.querySelector('li button').getAttribute('aria-label');
+    d.querySelector('li button').click(); await tick(); out.after = d.querySelectorAll('li').length; out.sent = sent.length; out.type = sent[0].type; out.moreAfter = shown('more'); out.focus = d.activeElement.textContent;`, { width: 320 });
+  assert.deepEqual([o.n, o.more, o.h3, o.imgs, o.after, o.sent, o.type, o.moreAfter, o.focus], [20, true, '<img src=x>', 0, 19, 1, 'bf-unfollow', false, 'Unfollow']);
+  assert.match(o.label, /^Unfollow <img src=x>: https:/);
+  assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
+  const empty = page('following', listStub(0), `out.body = d.getElementById('content').textContent; out.buttons = d.querySelectorAll('button').length;`);
+  assert.match(empty.body, /press the barefeed button, then press \+/);
+  assert.equal(empty.buttons, 0);
+});
+
+const followStub = ({ has = false, grant = true, followedAlready = false } = {}) => `let onMessage; const asked = [];
+  w.browser = { permissions: { contains: async () => ${has}, request: async (o) => { asked.push(o); return ${grant}; } },
+    runtime: { connect: () => ({ postMessage: (m) => { sent.push(m.type); if (m.type === 'hello') setTimeout(() => onMessage({ type: 'ready', followed: ${followedAlready} })); }, onMessage: { addListener: (f) => { onMessage = f; } }, onDisconnect: { addListener() {} } }) } };
+  const seen = () => ({ title: d.getElementById('title').textContent, address: d.getElementById('address').textContent, say: d.getElementById('say').textContent, buttons: [...d.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent), list: shown('list'), more: shown('more') });`;
+const QUERY = '?url=https%3A%2F%2Fwww.a.example%3A8080%2Fr%2Fx%3Fs%3Dnew&name=%3Cb%3EA&pictures=0.5';
+
+test('follow page: one Allow button asking for exactly this site; refused stays; allowed checks at once; Added', { skip: skipChromium }, () => {
+  const no = page('follow', followStub({ grant: false }), `out.first = seen(); d.getElementById('allow').click(); await tick(); out.after = seen(); out.asked = asked; out.sent = sent;`, { query: QUERY, width: 320 });
+  assert.deepEqual(no.first, { title: 'Follow <b>A?', address: 'https://www.a.example:8080/r/x?s=new', say: 'barefeed will open this page by itself to check that it can read it.', buttons: ['Allow'], list: false, more: false });
+  assert.deepEqual(no.asked, [{ origins: ['https://www.a.example/*'] }]);
+  assert.deepEqual([no.after.say, no.after.buttons, no.sent], ['Not added. Firefox was not allowed to open this site.', ['Allow'], ['hello', 'refused']]);
+  assert.ok(no.wide <= 320, `scroll width ${no.wide}`);
+  const yes = page('follow', followStub(), `d.getElementById('allow').click(); await tick(); out.checking = seen(); onMessage({ type: 'done', ok: true, name: 'A', count: 20 }); out.done = seen(); out.sent = sent;`, { query: QUERY });
+  assert.match(yes.checking.say, /^Checking:/);
+  assert.deepEqual(yes.checking.buttons, []);
+  assert.deepEqual([yes.done.title, yes.done.say, yes.done.list, yes.done.more, yes.sent], ['Added', 'You now follow A.', true, true, ['hello', 'check']]);
+});
+
+test('follow page: permission already there needs no button; Not added with its reason; already followed', { skip: skipChromium }, () => {
+  const has = page('follow', followStub({ has: true }), `out.first = seen(); out.sent = sent; onMessage({ type: 'done', ok: false, reason: 'The page showed no posts.' }); out.done = seen();`, { query: QUERY });
+  assert.deepEqual([has.first.buttons, has.sent, has.done.title, has.done.say, has.done.more], [[], ['hello', 'check'], 'Not added', 'The page showed no posts.', false]);
+  const old = page('follow', followStub({ followedAlready: true }), `out.first = seen(); out.sent = sent;`, { query: QUERY });
+  assert.deepEqual([old.first.say, old.first.list, old.sent], ['You already follow this page.', true, ['hello']]);
+});
