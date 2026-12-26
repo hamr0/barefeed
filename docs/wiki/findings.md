@@ -754,3 +754,19 @@ Counts are from the page reading alone, without the article view.
 **Lemmy.** The community in the mark test shows a robot check page first. The reader sees no posts there. The page clears after some waiting, confirmed by the user in their own Firefox. Not handled yet.
 
 **DW.** The address in the mark test, `/en/top-stories`, is a 404 page. The right one is `/en/top-stories/s-9097`. There part of the posts look merged. Not looked at.
+
+## 2026-12-26: following pages live, and one approval for all sites
+
+**Live.** The user confirmed that following pages works in their own Firefox (commit 12a1672). No per-site detail was given.
+
+**Change (user's decision).** Firefox's approval is asked once, for all sites, instead of once per site. The check on every follow stays.
+
+**Real headless Firefox, local made-up pages, throwaway profiles** (copies of .claude/stash/follow-files/, adapted):
+
+- The first + asks once, for all sites: "Access your data for all websites". Then Added.
+- A + on another site shows no button, asks nothing, and is Added.
+- The permission stays after unfollowing everything, after a failed check, after the barefeed tab is closed and after the add-on is reloaded midway.
+- A one-site permission from the old code still works after the update, with no question. A new site asks once.
+- The same main script fails 7 checks on the old code.
+
+**Not yet checked live by the user.**

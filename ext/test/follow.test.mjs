@@ -48,7 +48,7 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
     },
     permissions: {
       getAll: async () => ({ origins: [...granted] }),
-      contains: async ({ origins }) => origins.every((o) => granted.has(o)),
+      contains: async ({ origins }) => origins.every((o) => granted.has(o) || granted.has(o.replace(/\/\/[^/]+\//, '//*/'))),
       remove: async ({ origins }) => { origins.forEach((o) => granted.delete(o)); },
     },
     storage: { local: {
@@ -149,6 +149,7 @@ test('check: a leftover sweep closes only tabs this add-on muted', async () => {
 });
 
 // ---- bg.js ----
+const ALL = ['http://*/*', 'https://*/*'];
 const BG = read('bg.js').replace(/^import .*$/gm, '');
 function background(o) {
   const b = fakeBrowser(o), warned = [];
@@ -179,7 +180,7 @@ test('follows: a good check adds the page without its #fragment, with the way th
   assert.deepEqual([...b.granted], ['https://a.example/*'], 'kept: a followed page needs it');
 });
 
-test('follows: two added at once both land; a page not added leaves no permission behind, unless another page needs it', async () => {
+test('follows: two added at once both land; a page not added leaves no one-site permission behind, unless another page needs it', async () => {
   const b = background({ page: (way, n, url) => (url.includes('bad') ? none : good) });
   await Promise.all([follow(b, 'https://a.example/1'), follow(b, 'https://a.example/2')]);
   assert.equal(pages(b).length, 2);
@@ -190,7 +191,7 @@ test('follows: two added at once both land; a page not added leaves no permissio
   assert.deepEqual([...b.granted], ['https://a.example/*']);
 });
 
-test('follows: the Follow tab closing midway stops, closes, adds nothing and gives the permission back', async () => {
+test('follows: the Follow tab closing midway stops, closes, adds nothing and gives an old one-site permission back', async () => {
   const b = background({ page: () => 'hang' });
   const p = b.port();
   b.granted.add('https://a.example/*');
@@ -202,21 +203,35 @@ test('follows: the Follow tab closing midway stops, closes, adds nothing and giv
   assert.deepEqual([b.live.size, pages(b), [...b.granted]], [0, [], []]);
 });
 
-test('follows: refused or closed before the check also gives the permission back; a restart takes back what no page needs', async () => {
-  const b = background();
-  await sleep(20);
-  b.granted.add('https://a.example/*');
-  const p = b.port();
-  p.leave();
-  await sleep(20);
-  assert.deepEqual([...b.granted], []);
-  const again = background({ store: { follows: { v: 1, pages: [{ url: 'https://kept.example/x', name: 'K' }] } }, origins: ['https://kept.example/*', 'https://left.example/*', '<all_urls>', '*://*/*'], tabs: [{ id: 4, mutedInfo: { muted: true, extensionId: 'me@barefeed' } }] });
+test('follows: a restart takes back the one-site permissions no followed page needs, and nothing wider', async () => {
+  const again = background({ store: { follows: { v: 1, pages: [{ url: 'https://kept.example/x', name: 'K' }] } }, origins: ['https://kept.example/*', 'https://left.example/*', ...ALL, '<all_urls>', '*://*/*'], tabs: [{ id: 4, mutedInfo: { muted: true, extensionId: 'me@barefeed' } }] });
   await sleep(40);
-  assert.deepEqual([...again.granted], ['https://kept.example/*', '<all_urls>', '*://*/*'], 'only our own one-site kind is removed');
+  assert.deepEqual([...again.granted], ['https://kept.example/*', ...ALL, '<all_urls>', '*://*/*'], 'only our own one-site kind is removed');
   assert.deepEqual(again.log.closed, [4]);
 });
 
-test('follows: unfollow takes effect and gives the permission back only when no other followed page needs it', async () => {
+test('follows: the all-sites permission stays after a failed check, a closed page, unfollow and a restart', async () => {
+  const b = background({ origins: ALL, page: (way, n, url) => (url.includes('bad') ? none : url.includes('hang') ? 'hang' : good) });
+  const run = async (url) => { const p = b.port(); p.say({ type: 'check', url, name: 'A' }); return p; };
+  assert.equal((await (await run('https://a.example/bad')).until('done')).ok, false);
+  assert.deepEqual([...b.granted], ALL, 'failed check');
+  const closed = await run('https://b.example/hang');
+  await sleep(20);
+  closed.leave();
+  await sleep(60);
+  const early = b.port();
+  early.leave();   // closed or refused before any check
+  await sleep(20);
+  assert.deepEqual([b.live.size, pages(b), [...b.granted]], [0, [], ALL], 'closed page');
+  assert.equal((await (await run('https://c.example/x')).until('done')).ok, true);
+  await b.send({ type: 'bf-unfollow', url: 'https://c.example/x' }, own);
+  assert.deepEqual([pages(b), [...b.granted]], [[], ALL], 'unfollow');
+  const again = background({ origins: ALL, store: b.store });
+  await sleep(40);
+  assert.deepEqual([...again.granted], ALL, 'restart');
+});
+
+test('follows: unfollow takes effect and gives an old one-site permission back only when no other followed page needs it', async () => {
   const b = background();
   await follow(b, 'https://a.example/1');
   await follow(b, 'https://a.example/2');
@@ -270,7 +285,7 @@ test('follows: Clear on the stats page leaves the list alone', async () => {
   assert.deepEqual([Object.keys(b.store), pages(b).length], [['follows'], 1]);
 });
 
-test('manifest: a site permission is optional, asked one site at a time; our pages are not web accessible', () => {
+test('manifest: site permissions are optional, none given at install; our pages are not web accessible', () => {
   const m = JSON.parse(read('manifest.json'));
   assert.deepEqual(m.optional_host_permissions, ['http://*/*', 'https://*/*']);
   assert.equal(m.host_permissions, undefined);
@@ -310,17 +325,18 @@ test('following page: entries as text with link and Unfollow; the note from 20 o
   assert.equal(empty.buttons, 0);
 });
 
-const followStub = ({ has = false, grant = true, followedAlready = false } = {}) => `let onMessage; const asked = [];
-  w.browser = { permissions: { contains: async () => ${has}, request: async (o) => { asked.push(o); return ${grant}; } },
+// `granted` = the patterns Firefox holds; a wildcard one covers its scheme
+const followStub = ({ granted = [], grant = true, followedAlready = false } = {}) => `let onMessage; const asked = [], granted = ${lit(granted)};
+  w.browser = { permissions: { contains: async ({ origins }) => origins.every((o) => granted.includes(o) || granted.includes(o.replace(/\\/\\/[^/]+\\//, '//*/'))), request: async (o) => { asked.push(o); return ${grant}; } },
     runtime: { connect: () => ({ postMessage: (m) => { sent.push(m.type); if (m.type === 'hello') setTimeout(() => onMessage({ type: 'ready', followed: ${followedAlready} })); }, onMessage: { addListener: (f) => { onMessage = f; } }, onDisconnect: { addListener() {} } }) } };
   const seen = () => ({ title: d.getElementById('title').textContent, address: d.getElementById('address').textContent, say: d.getElementById('say').textContent, buttons: [...d.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent), list: shown('list'), more: shown('more') });`;
 const QUERY = '?url=https%3A%2F%2Fwww.a.example%3A8080%2Fr%2Fx%3Fs%3Dnew&name=%3Cb%3EA&pictures=0.5';
 
-test('follow page: one Allow button asking for exactly this site; refused stays; allowed checks at once; Added', { skip: skipChromium }, () => {
+test('follow page: one Allow button asking for all sites, said on the page; refused stays; allowed checks at once; Added', { skip: skipChromium }, () => {
   const no = page('follow', followStub({ grant: false }), `out.first = seen(); d.getElementById('allow').click(); await tick(); out.after = seen(); out.asked = asked; out.sent = sent;`, { query: QUERY, width: 320 });
-  assert.deepEqual(no.first, { title: 'Follow <b>A?', address: 'https://www.a.example:8080/r/x?s=new', say: 'barefeed will open this page by itself to check that it can read it.', buttons: ['Allow'], list: false, more: false });
-  assert.deepEqual(no.asked, [{ origins: ['https://www.a.example/*'] }]);
-  assert.deepEqual([no.after.say, no.after.buttons, no.sent], ['Not added. Firefox was not allowed to open this site.', ['Allow'], ['hello', 'refused']]);
+  assert.deepEqual(no.first, { title: 'Follow <b>A?', address: 'https://www.a.example:8080/r/x?s=new', say: 'To check it, barefeed opens this page by itself. Firefox asks you once, for all sites, and barefeed only opens pages you follow or are adding.', buttons: ['Allow'], list: false, more: false });
+  assert.deepEqual(no.asked, [{ origins: ALL }]);
+  assert.deepEqual([no.after.say, no.after.buttons, no.sent], ['Not added. Firefox did not give the permission, so barefeed cannot open the page.', ['Allow'], ['hello']]);
   assert.ok(no.wide <= 320, `scroll width ${no.wide}`);
   const yes = page('follow', followStub(), `d.getElementById('allow').click(); await tick(); out.checking = seen(); onMessage({ type: 'done', ok: true, name: 'A', count: 20 }); out.done = seen(); out.sent = sent;`, { query: QUERY });
   assert.match(yes.checking.say, /^Checking:/);
@@ -329,8 +345,12 @@ test('follow page: one Allow button asking for exactly this site; refused stays;
 });
 
 test('follow page: permission already there needs no button; Not added with its reason; already followed', { skip: skipChromium }, () => {
-  const has = page('follow', followStub({ has: true }), `out.first = seen(); out.sent = sent; onMessage({ type: 'done', ok: false, reason: 'The page showed no posts.' }); out.done = seen();`, { query: QUERY });
-  assert.deepEqual([has.first.buttons, has.sent, has.done.title, has.done.say, has.done.more], [[], ['hello', 'check'], 'Not added', 'The page showed no posts.', false]);
+  for (const granted of [ALL, ['https://www.a.example/*']]) {
+  const has = page('follow', followStub({ granted }), `out.first = seen(); out.sent = sent; onMessage({ type: 'done', ok: false, reason: 'The page showed no posts.' }); out.done = seen();`, { query: QUERY });
+  assert.deepEqual([has.first.buttons, has.sent, has.done.title, has.done.say, has.done.more], [[], ['hello', 'check'], 'Not added', 'The page showed no posts.', false], String(granted));
+  }
+  const other = page('follow', followStub({ granted: ['https://b.example/*'] }), `out.first = seen(); out.sent = sent;`, { query: QUERY });
+  assert.deepEqual([other.first.buttons, other.sent], [['Allow'], ['hello']], 'another site alone does not cover this one');
   const old = page('follow', followStub({ followedAlready: true }), `out.first = seen(); out.sent = sent;`, { query: QUERY });
   assert.deepEqual([old.first.say, old.first.list, old.sent], ['You already follow this page.', true, ['hello']]);
 });

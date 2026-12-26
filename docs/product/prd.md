@@ -252,6 +252,10 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 
 Following a page also needs Firefox's permission for its site: `activeTab` does not cover tabs barefeed opens itself.
 
+**Decided (user, 2026-12-26): approval once, for all sites.** It replaces asking site by site. Firefox asks the first time a page is followed, and not again. barefeed only opens pages the user follows or is adding.
+
+The check on every follow stays. A page that reads fine in front of the user can fail when barefeed opens it unattended.
+
 #### Then: the newspaper (reading side in M4)
 
 **Decided (user, rounds 8 and 9):**

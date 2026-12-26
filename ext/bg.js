@@ -69,7 +69,7 @@ const ours = (sender) => !!sender.url?.startsWith(browser.runtime.getURL(''));
 // ---- followed pages: { v: 1, pages: [{ url, name, added, way }] }. A list the user built: Clear never touches it. ----
 const FOLLOWS = 'follows';
 const nameOf = (name, url) => String(name || '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, 60) || url.hostname;
-// the permission a followed page needs: its scheme and host, nothing wider
+// one page's site. barefeed once asked Firefox for these one by one; it now asks once for all sites (following/follow.js)
 const originOf = (url) => `${url.protocol}//${url.hostname}/*`;
 async function followed() {
   const got = (await browser.storage.local.get(FOLLOWS))[FOLLOWS];
@@ -83,7 +83,8 @@ async function follow(url, name, way) {
 }
 const unfollow = async (href) => save((await followed()).filter((p) => p.url !== href));
 
-// Permissions are taken back when no followed page and no running check needs them. Never a wider one than we ask for.
+// Only for one-site permissions given before that: each is taken back when no followed page and no running check needs it.
+// The all-sites permission is never removed here (the pattern below does not match it).
 const checking = new Map();   // port -> origin of its running check
 const release = () => inTurn(async () => {
   const needed = new Set([...checking.values(), ...(await followed()).map((p) => originOf(new URL(p.url)))]);
@@ -92,7 +93,7 @@ const release = () => inTurn(async () => {
   if (spare.length) await browser.permissions.remove({ origins: spare });
 });
 
-// what an earlier run may have left: its tabs, and a permission for a page that was never added
+// what an earlier run may have left: its tabs, and a one-site permission no followed page needs
 const checker = createChecker(browser);
 const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not closed', e)).then(release);
 browser.runtime.onStartup.addListener(() => {});   // wakes the background when Firefox starts, so the line above runs
@@ -105,13 +106,12 @@ browser.runtime.onConnect.addListener((port) => {
   const stop = new AbortController();
   let started = false;
   const say = (m) => { try { port.postMessage(m); } catch { /* the page is gone */ } };
-  port.onDisconnect.addListener(() => { stop.abort(); if (!started) release(); });
+  port.onDisconnect.addListener(() => stop.abort());
   port.onMessage.addListener(async (m) => {
     const url = webAddress(m.url);
     await swept;
     if (!url || stop.signal.aborted) return;
     if (m.type === 'hello') return say({ type: 'ready', followed: (await followed()).some((p) => p.url === url.href) });
-    if (m.type === 'refused') return release();
     if (m.type !== 'check' || started) return undefined;
     started = true;
     checking.set(port, originOf(url));

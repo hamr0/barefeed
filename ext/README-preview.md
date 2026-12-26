@@ -34,13 +34,20 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Following pages
 
 1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window.
-2. A barefeed tab opens: press **Allow** (Firefox asks for that one site; no button when you already allowed it).
+2. A barefeed tab opens. The first time, press **Allow**: Firefox asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
 3. barefeed opens the page by itself in a hidden tab, reads it and closes it. When that does not work (no posts, a failed self-check, fewer than 4 posts, or far fewer pictures than you just saw) it tries a window of its own, which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
 4. **Added** or **Not added** with the reason. "Following" in the bar, a link on that screen, or one on the Stats page opens the list, with Unfollow on each entry.
 
 - Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added and which way worked (`tab` or `window`). Only `bg.js` writes it. Clear on the Stats page leaves it alone.
-- The permission for a site is given back when no followed page needs it, also after a check that failed or was stopped.
+- The permission for all sites stays: after Unfollow, after a failed or stopped check, and after a reload. You can take it back in Firefox's add-on settings; + then asks again.
+- A permission for one site, given to an earlier version, still works for that site. It is given back when no followed page on that site is left.
 - Tabs left over by an earlier run (the add-on was reloaded midway) are closed at the next start. barefeed knows them by the mute it puts on them, so a tab of yours is never closed.
+
+To test the approval (use pages on sites you have not allowed before):
+
+1. Press Reload on the add-on's card, then follow a page. Press **Allow**: Firefox asks about all websites. Say no once: nothing is added and the button stays. Press it again and say yes: **Added**.
+2. Follow a page on another site: no button, no question, **Added**.
+3. Unfollow everything, then follow one again: no question.
 
 ## The pill
 
