@@ -35,7 +35,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 
 1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window.
 2. A barefeed tab opens. The first time, press **Allow**: Firefox asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
-3. barefeed opens the page by itself in a hidden tab, reads it and closes it. When that does not work (no posts, a failed self-check, fewer than 4 posts, or far fewer pictures than you just saw) it tries a window of its own, which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
+3. barefeed opens the page by itself in a hidden tab, reads it and closes it. A reading that is not good enough (no posts, a failed self-check, fewer than 4 posts, one article) is taken again for a while, about 15 seconds in the hidden tab, because the page may still be filling in. When that does not work, or far fewer pictures show than you just saw, it tries a window of its own (read again for about 45 seconds), which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
 4. **Added** or **Not added** with the reason. "Following" in the bar, a link on that screen, or one on the Stats page opens the list, with Unfollow on each entry.
 
 - Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added and which way worked (`tab` or `window`). Only `bg.js` writes it. Clear on the Stats page leaves it alone.
@@ -86,7 +86,7 @@ A detected-but-unread protocol keeps its note in the text and the pill shows wha
 
 Sectioned pages (a news front page: several sections, each a grid of cards): same-shaped containers are read as one list, and a card that is several story cards (each its own block with its own link and a headline) is cut into them (ext/lib/extract/shape.mjs `unite`, `split`).
 
-The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (a post's own element holding two or more separate headlines, on more than 15% of posts).
+The self-check (ext/lib/extract/quality.mjs) looks at the posts only: 90% have a text or a picture/video, at least half have a text, 90% have their own link, not mostly chrome lines repeated across posts, not several posts merged into one (a post's own element holding two or more separate headlines, on more than 15% of posts).
 
 ## The stats strip
 

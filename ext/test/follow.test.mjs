@@ -115,6 +115,26 @@ test('check: no posts is read again until the page shows them, also after it loa
   assert.equal(never.b.live.size, 0);
 });
 
+test('check: a reading that is not good enough is taken again: bad then good, an article then the list, a failed read between', async () => {
+  const sidebar = { ...good, posts: 10, ok: false, why: 'posts missing links' };
+  for (const first of [sidebar, { ...good, single: true }, { ...good, posts: 2 }]) {
+    let reads = 0;
+    const { r, b } = await checked({ page: (way, n) => { reads = n; return n === 1 ? first : good; } });
+    assert.deepEqual([r, b.log.opened, reads, b.live.size], [{ ok: true, way: 'tab' }, ['tab'], 2, 0], JSON.stringify(first));
+  }
+  const gone = await checked({ page: (way, n) => (n === 1 ? sidebar : 'gone') });
+  assert.match(gone.r.reason, /not good enough: posts missing links\./, 'a read that gives nothing does not lose the last one');
+  const reads = { tab: 0, window: 0 };
+  const t0 = Date.now();
+  const bad = await checked({ page: (way, n) => { reads[way] = n; return sidebar; } });
+  assert.match(bad.r.reason, /not good enough: posts missing links\./);
+  assert.ok(reads.tab > 1 && reads.window > 1, JSON.stringify(reads));
+  assert.ok(Date.now() - t0 < 1000, 'ends with the waits');
+  assert.equal(bad.b.live.size, 0);
+  const thin = await checked({ page: (way, n) => { reads[way] = n; return { ...good, pictures: 0 }; } }, { pictures: 0.92 });
+  assert.deepEqual([thin.r.way, reads.tab], ['window', 1], 'lost pictures: straight to the window, no second reading');
+});
+
 test('check: plain reasons, and everything closed: stuck script, another site, article, quality, too few', async () => {
   const stuck = await checked({ page: () => 'hang' });
   assert.match(stuck.r.reason, WHY.open);

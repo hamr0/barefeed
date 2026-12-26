@@ -769,4 +769,37 @@ Counts are from the page reading alone, without the article view.
 - A one-site permission from the old code still works after the update, with no question. A new site asks once.
 - The same main script fails 7 checks on the old code.
 
+Confirmed live by the user on 2026-12-26 (commit d437576).
+
+## 2026-12-26: Bluesky refused by the check behind +
+
+**Seen.** The user got "Not added. The reading was not good enough: posts missing text." for https://bsky.app/.
+
+**Cause, proven signed out** (real headless Firefox): the feed holds posts that are a picture and nothing else. The reader read them correctly. The quality floor counted each as a post with no text: 3 of 24 posts, so 87.5% had text against a floor of 90%. **Signed in it is inferred, not checked.**
+
+**Second fault, on profile pages.** The check read as soon as the page reported it was loaded, before the list had filled in. It read the side list instead (10 items with no link) and never read again, because it had found posts. A profile that reads well in front (60 posts) was refused with "posts missing links".
+
+**Fix 1** (`ext/lib/extract/quality.mjs`): a post has content when it has a text or a picture/video; at least 90% must have content, and at least half must have a text. The second rule keeps catching a reader that misses the text and finds only the thumbnails.
+
+**Fix 2** (`ext/lib/follow/check.mjs`): the check reads again, within the same waits as before, while the reading is not good enough, not only while it has no posts. Lost pictures still go straight to the own window.
+
+**Results.** Real headless Firefox with the built add-on, signed out:
+
+| Page | Result | Time |
+|---|---|---|
+| bsky.app | + on, Added, hidden tab | 17.5 s |
+| Bluesky profile of a news organisation | + on, Added, hidden tab | 25.6 s |
+| Bluesky profile behind a sign-in gate | + off; the check says Not added, "posts missing links" | 71.4 s |
+
+Saved pages (network off): 69 read with the old and the new quality rule, no verdict changes; 50 pass under both. One more saved page gave no output.
+
+A local page that shows a side list first and the real list 8 s later: Added in the hidden tab (13.9 s); the old code refuses it.
+
+**Limits.**
+
+- A page where the reader misses the text of up to half the posts, and finds their pictures, now passes.
+- A feed where more than half the posts are picture-only is still refused.
+- A page that is really bad now takes the full wait before Not added: about a minute.
+- A single article opened by the check is also read again until the wait ends.
+
 **Not yet checked live by the user.**

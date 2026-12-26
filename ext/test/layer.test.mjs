@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '../bundle.mjs';
 import { relTime, samePage } from '../lib/extract/fields.mjs';
+import { qualityCheck } from '../lib/extract/quality.mjs';
 import { createFeedSession, readFields, treeTextFromPage } from '../lib/extract/index.mjs';
 import { FIX } from './helpers.mjs';
 import { runInPage, runInLivePage, skipChromium } from './page.mjs';
@@ -171,6 +172,18 @@ const mergedCards = Array.from({ length: 8 }, (_, i) => (i % 4 === 1
   ? `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>Teaser ${i}.</p>${Array.from({ length: 5 }, (_, k) => `<h3>Another headline ${i}-${k} about a story</h3><p>Teaser ${i}-${k}.</p>`).join('')}</div>`
   : `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`)).join('');
 const mergedHtml = (head) => doc(head, `<main>${mergedCards}</main>`);
+
+test('quality floor: a picture or video is content; neither, or mostly no text, is not good enough', () => {
+  // 24 posts, the first `textless` without a text, the first `withPicture` of those with a picture or a video
+  const posts = (textless, withPicture) => Array.from({ length: 24 }, (_, i) => ({ text: i < textless ? '' : `Text of post ${i}`, link: `https://a.example/p/${i}`,
+    images: i < withPicture && i % 2 === 0 ? ['p.jpg'] : [], videos: i < withPicture && i % 2 === 1 ? [{ poster: 'v.jpg' }] : [] }));
+  assert.deepEqual(qualityCheck(posts(3, 3)).reasons, []);
+  assert.deepEqual(qualityCheck(posts(12, 12)).reasons, [], 'half with text is enough');
+  assert.deepEqual(qualityCheck(posts(3, 0)).reasons, ['posts with no text or picture']);
+  assert.match(qualityCheck(posts(3, 0)).problems[0], /^13% of the posts have no text or picture$/);
+  assert.deepEqual(qualityCheck(posts(13, 13)).reasons, ['most posts have no text']);
+  assert.match(qualityCheck(posts(13, 13)).problems[0], /^54% of the posts have no text$/);
+});
 
 test('quality floor: a page of merged teasers falls back to its advertised feed, with the caption saying why', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(mergedHtml('<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="News">'), scenario(`${caps}

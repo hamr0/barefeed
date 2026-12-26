@@ -68,7 +68,7 @@ The numbers name the routes; since round 9 they are not an order. The page (rout
 
 | Measure | Floor |
 |---|---|
-| Text or title present, no chrome | ≥ 90% of posts; chrome in ≤ 5% |
+| Text, title or picture/video present, no chrome | ≥ 90% of posts, and text or title in ≥ 50%; chrome in ≤ 5% |
 | Real pictures/video | ≥ 90% of the posts that show media |
 | Own absolute link | ≥ 90% of posts |
 | Post count | within ±20% of the repeated-controls count, when controls exist |

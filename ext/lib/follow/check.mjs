@@ -1,5 +1,6 @@
 // The check behind + (and later the newspaper): barefeed opens one address by itself, reads it and closes it again.
-// One page in, one result out. Runs in the background; needs the host permission of the address. It stores nothing.
+// One page in, one result out. A reading that is not good enough is taken again for a while: a page may still be filling in.
+// Runs in the background; needs the host permission of the address. It stores nothing.
 //   createChecker(browser, times?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), sweep() }
 //   check -> { ok: true, way: 'tab' | 'window' } or { ok: false, reason: one plain sentence }
 import { FLOOR } from '../extract/quality.mjs';
@@ -8,8 +9,8 @@ export const TIMES = {
   load: 20000,                 // a page to finish loading
   step: 20000,                 // one script call
   read: 90000,                 // one reading (timers are slow in a hidden tab)
-  retry: 4000,                 // before a page that showed no posts is read again
-  wait: { tab: 15000, window: 45000 },   // how long a page may keep showing no posts (a robot check that clears by itself)
+  retry: 4000,                 // before a page not read well is read again
+  wait: { tab: 15000, window: 45000 },   // how long a page is read again (a list still loading, a robot check that clears by itself)
   blind: 5000,                 // loaded, but no address we may see: it went to another site
   poll: 250,
 };
@@ -126,7 +127,8 @@ export function createChecker(browser, times = TIMES) {
     }
   }
 
-  // one address, one way: open, read (again while the page shows no posts), close whatever happens
+  // one address, one way: open, read (again while the reading is not good enough), close whatever happens. The last reading that
+  // could be had gives the reason. Lost pictures are not a reason to read again: they are judged after, in check().
   async function rung(url, way, { homeWindowId, signal }) {
     let id;
     try {
@@ -138,7 +140,7 @@ export function createChecker(browser, times = TIMES) {
       let got = null;
       for (;;) {
         got = (await readOnce(id, signal)) || got;
-        if ((got && (got.posts || got.single)) || Date.now() >= until) break;
+        if (!verdict(got) || Date.now() >= until) break;
         await sleep(times.retry, signal);
         await loaded(id, host, signal);
       }
