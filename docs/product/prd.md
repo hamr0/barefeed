@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 11, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
+Status: round 12, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"). The mark test is a go (findings, "2026-12-26: mark test (permission for +, time for 20 pages)").
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -10,7 +10,7 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 
 **Goal.** A Firefox extension you open to read everything you follow in one place: text, video and pictures, easy and lightweight, no ads, no recommendation algorithm, your own choice of sources. It uses your own logins in your own browser. No server, no account, no paid service.
 
-**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: pulled on demand or by a daily job, dated by day, kept up to 7 days, built from the websites the user chooses by marking them while visiting; no guessing. The switch view cleans up the page or article the user is on. Both read the page itself (round 9).
+**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: pulled on demand or by a daily job, dated by day, kept up to 7 days, built from the pages the user chooses by marking them while visiting (a page by its address, round 12); no guessing. The switch view cleans up the page or article the user is on. Both read the page itself (round 9).
 
 **Priority (decided 2026-12-12).** Effort goes where no easy route exists.
 
@@ -26,7 +26,7 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 - **The page first, the feed as backup (round 9).** Both products read the page itself. The site's feed (RSS, Atom, JSON Feed) is used when a page cannot be read, as M1 does now. News: partial coverage of a front page is accepted (2026-12-10): clean separate stories beat full count.
 - **Open protocols** (protocol reading, ATP included, is M3): Bluesky, Mastodon and Lemmy are public APIs, cheap to read, no tuning effort. The preview reads them as pages (M3 reads the protocol).
 - **Extractor for the hard sources**, with no feed and no protocol: Reddit and X first, then Instagram, Facebook, Threads; LinkedIn as it is. It is mechanical, no AI: it reads the page's accessibility tree the way barebrowse does, finds the repeated post blocks, and keeps author, text, images, link and time. It drops anything marked Promoted, Sponsored, Suggested or Ad.
-- **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time (the newspaper picks stories by website in turn, round 9).
+- **Chronological views only.** Reddit home sorted New, X Following tab. barefeed sorts everything by post time (the newspaper picks stories from the followed pages in turn, rounds 9 and 12).
 - **Show what the feed shows.** Long posts stay cut where the site cuts them ("Show more", "see more"). Click to read the rest on the site. No second fetch per post. (The newspaper prints articles in full, round 8.)
 - **Posts keep their structure (2026-12-23).** Bullets, lists, bold, links, quotes and code show in post cards, built from the same block model as articles (see Article view). Links to the post itself are drawn as plain text.
 - **Firefox 148 or newer (2026-12-23).** The first version with the browser's HTML sanitizer (`Element.setHTML`), which every fetched next page goes through.
@@ -81,12 +81,12 @@ The numbers name the routes; since round 9 they are not an order. The page (rout
 
 - Firefox only. Manifest V3 extension.
 - Generic extractor first, no per-site code. Small per-site hints only where module 0 measures a failure.
-- How new posts arrive: try three ways and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. (c) A "build today's edition" button (round 7b): real tabs in a separate minimised window. **Replaced in round 8:** the newspaper is built on demand or by a daily job that opens the marked sites in tabs (see M2).
+- How new posts arrive: try three ways and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. (c) A "build today's edition" button (round 7b): real tabs in a separate minimised window. **Replaced in round 8:** the newspaper is built on demand or by a daily job that opens the marked pages in tabs (see M2).
 - Standard feeds are parsed with the browser's own XML and JSON parsers. No feed library unless that takes more than 100 lines.
 - Reader UI: plain HTML and CSS, no UI library.
 - Storage: one small JSON in the extension's local storage (round 8, replaces IndexedDB). No SQLite (it would need a ~1 MB WebAssembly dependency).
 - Editions are stored finished, kept up to 7 days and pruned automatically (round 8, replaces the 30-day auto-prune and the star that kept a post past it).
-- YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS (M3; not revisited since round 9 made the page come first and the newspaper's websites the user's own choice).
+- YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS (M3; not revisited since round 9 made the page come first and the newspaper's sources the user's own choice).
 - New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M2 starts.
 - Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads untouched; the M1 layer blocks no requests (blocking moves to M2, see M1 step 3).
 
@@ -185,7 +185,7 @@ Instagram, Facebook, Threads, in that order after Reddit. Each starts with an M0
 
 ### M2 — Extension shell
 
-Build order (round 9, 2026-12-25): the tab test; then the pill, JSON and stats; then marking sites; then the newspaper.
+Build order (round 9, 2026-12-25): the tab test; then the pill, JSON and stats; then marking sites (pages, round 12); then the newspaper.
 
 **Done.** Missing titles on the labelled route and the six bugs from the branch review (commit 133c93a; findings, "2026-12-24: review bugs fixed, and what was still wrong").
 
@@ -199,17 +199,19 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 
 **Where it stands (2026-12-25):** go, with caveats. The user's live rerun passed on Reddit and X. The other six sites and the articles rest partly on virtual-screen runs. Pass marks (set before the first run), results and caveats: findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs".
 
-**Direction (user, round 10, 2026-12-25; not a settled design).** The newspaper may read each site by a ladder: a hidden background tab, then a new tab in front, then a new window of its own. It remembers per site which one worked, in the same small JSON that holds the stats.
+**Direction (user, round 10, 2026-12-25; not a settled design).** The newspaper may read each site by a ladder: a hidden background tab, then a new tab in front, then a new window of its own. It remembers per site which one worked, in the same small JSON that holds the stats. The mark test (2026-12-26): YouTube, Bluesky and Mastodon needed an own window, and X's pictures were missing in a hidden tab.
 
 #### Then: pill, JSON and stats
 
+**Done.** Confirmed live by the user on 2026-12-26 (commit 9f1bd9c), with the site name as a heading above the posts (45814bd, 02394c0).
+
 **Decided (user, round 8; stats and pill updated in round 11):**
 - **On screen:** only a small pill at the top saying how the page was read (RSS, page, article).
-- **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts, later the "marked" flag. A method that keeps failing on a site loses its place.
+- **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts. The follow list is stored apart from the counts (round 12, see marking sites). A method that keeps failing on a site loses its place.
 - **Safe fallback everywhere:** when nothing passes, the reading with the fewest problems, marked as uncertain; when nothing is usable, say so plainly. An empty or broken feed is skipped.
 - **Stats:** the detailed caption and stats strip leave the layer. Their counts add up in the JSON and show on a "barefeed stats" page of the extension.
 
-**Decided (user, round 11, 2026-12-26).** The stats page is being built.
+**Decided (user, round 11, 2026-12-26).** The stats page is built.
 - **Only what matters to users,** not too much noise:
   - most used websites (by barefeed readings, not other browsing);
   - posts read and articles read;
@@ -221,20 +223,41 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 - **Counts, not a fixed page:** the JSON holds the counts, so what the page shows can be changed later.
 - **Words:** ads are "hidden", not "blocked": the page has already loaded them. The share is called "posts", not "people you follow": on an algorithm view the reader cannot tell who is followed.
 - **Pill:** small. Amber with a short reason when the reading is uncertain. Pressing it shows the technical details, which are hidden otherwise (orchestrator's choice, to keep them for troubleshooting).
-- **Stored:** site names and counts per month, for 12 months. No post text, names or page addresses. Nothing from private windows. A Clear button.
+- **Stored:** site names and counts per month, for 12 months. No post text, names or page addresses (the one exception is the address of a followed page, which is not part of the stats, round 12). Nothing from private windows. A Clear button, for the stats only.
 - **Permission:** memory needs the browser's `storage` permission (agreed). It is the first thing barefeed stores.
 - **Left out:** tips on who to unfollow, because they would mean storing people's names.
 
 #### Then: marking sites
 
-While visiting a page the user marks its website as a source for the newspaper. The mark is a flag in the same JSON. Marking also asks Firefox for permission on that site: `activeTab` does not cover tabs barefeed opens itself.
+**Decided (user, round 12, 2026-12-26):**
+- **What is marked is a page, by its address** (a landing page, a section, one subreddit), not the whole site.
+- **A + in the overlay bar adds the page.** It is available only once barefeed has read that page, so nothing is added untested. barefeed refuses a page it cannot read. Do not overpromise.
+- **A list of what the user follows,** with Unfollow at any point.
+- **20 pages is the suggested number.** More is allowed, with a note that it gets slower. The capture time is measured in batches first.
+- **Clear wipes the stats only,** never what is followed.
+
+**Proposed by the orchestrator, accepted by the user ("go", round 12):**
+- No adding by typed address in the first version. No Reset button: unfollow one by one.
+- + is off, with a reason, when the reading is uncertain. It is not offered on single articles or in private windows.
+- Pressing + also makes barefeed open and read the page by itself once, the way the newspaper will, and refuses if that fails (YouTube read fine in front and gave nothing in a hidden tab).
+- The Following list is its own extension page.
+- Marks are stored apart from the monthly counts, so Clear cannot remove them. Following a page means storing its address: the one exception to "no page addresses", which stays true for the stats.
+- Known limit: X's "For you" and "Following" share one address, so barefeed gets whichever X opens.
+- First a small throwaway test: can + bring up Firefox's permission question from the overlay, and how long do 5, 10 and 20 pages take. If + cannot, it opens a small barefeed page with an Allow button.
+
+**Answered by the mark test (2026-12-26;** findings, "2026-12-26: mark test (permission for +, time for 20 pages)"):
+- + cannot ask from the overlay. barefeed's own page with an Allow button is needed: following a page takes +, then Allow.
+- 20 pages took 189 s, three at a time.
+- The suggested number stays 20.
+
+Following a page also needs Firefox's permission for its site: `activeTab` does not cover tabs barefeed opens itself.
 
 #### Then: the newspaper (reading side in M4)
 
 **Decided (user, rounds 8 and 9):**
-- Made from the websites the user chose; no guessing. Built on demand or by a daily job, dated by day, kept up to 7 days.
-- On fetch, barefeed opens the chosen websites in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled. It runs only while Firefox is open; no offline building.
-- Which stories get in: go round the chosen websites in turn, taking the next story from the top of each, until the pages are full.
+- Made from the pages the user follows (round 12); no guessing. Built on demand or by a daily job, dated by day, kept up to 7 days.
+- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled. It runs only while Firefox is open; no offline building.
+- Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
 - Size is one setting, the number of pages: starts at 6, up to 50; the real maximum is measured (building, storing and drawing without slowness).
 - A simple classic newspaper layout: articles printed as full articles; short feed posts fill small spaces, classified-ad style; what does not fit continues on the next page.
 - An edition is collated once, stored finished, and only displayed after that: opening it again never reads the sites or builds the layout again. Editions are pruned automatically after 7 days.
@@ -281,8 +304,9 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - How the ladder knows a rung failed without a front tab to compare with: not finished, too few posts, quality check failed, a front page read as one article (round 10).
 - What the ladder does when no rung passes but the site's feed works (dev.to; findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
 - A front page can be misread in a narrow window, which limits the window size the newspaper can use (same findings section).
-- ~~What goes into the paper when there is more than fits~~ Answered round 9: the chosen websites in turn, the next story from the top of each, until the pages are full.
+- ~~What goes into the paper when there is more than fits~~ Answered round 9 (pages, not websites, since round 12): the followed pages in turn, the next story from the top of each, until the pages are full.
 - ~~What the stats page shows~~ Answered round 11: see M2, pill, JSON and stats.
-- The real maximum number of pages, where editions are stored, whether pictures are stored with the edition (links may expire within the 7 days, see the image link expiry entry above) and what that costs in space (measure).
+- ~~Whether + can bring up Firefox's permission question from the overlay, and how long capturing 5, 10 and 20 pages takes~~ Answered by the mark test (2026-12-26): it cannot, so +, then Allow on barefeed's own page; 20 pages took 189 s at three at a time; the suggested number stays 20.
+- The real maximum number of newspaper pages, where editions are stored, whether pictures are stored with the edition (links may expire within the 7 days, see the image link expiry entry above) and what that costs in space (measure).
 - ~~How the newspaper gets an article's full text when the listing holds only a summary~~ Answered round 9: it opens each article it needs in a tab.
 - AT Protocol standardisation (informational, not blocking): it does not cover the app APIs route 2 uses; watch for changes (findings, "2026-12-08: facts checked before the PRD").

@@ -28,7 +28,7 @@ Source: m0/run.mjs, commits 222b705 and 347d82a.
 
 ## 2026-12-08: M0 in-browser runs on the chronological views, layered feed detection
 
-Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-25, linkedin-07-51-45 (Downloads/barefeed-m0, private). Uncommitted work committed after this entry.
+Source: m0/ext (deleted in 97d92f2, in git history) test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-25, linkedin-07-51-45 (Downloads/barefeed-m0, private). Uncommitted work committed after this entry.
 
 - Layered feed detection works on all three. Reddit and X label each post as `article` (layer "labels"). LinkedIn labels nothing; the feed is the container that grew while scrolling (3 → 5 posts), sidebars never grew and were dropped. A column check (same x and width) keeps blocks in the feed column.
 - Every earlier run had been on the algorithm view (Reddit For You, X For you, LinkedIn Most relevant first), and manual switching did not stick. The bench now detects the view from the tree and switches itself: X Following tab, then its sort menu → Recent; LinkedIn "Select feed view" → Most recent first. Reddit's Following tab works, but its "Sort by" menu items are not reachable from the extension; set Sort by: New by hand once (Reddit keeps it).
@@ -423,7 +423,7 @@ Source: commit 133c93a, its test run, the user's live Firefox check, session not
 
 ## 2026-12-25: tab test (go/no-go for the newspaper), first runs
 
-Source: poc/tabs (commit 72c87b9), scripts and results in the private stash (.claude/stash/tabtest-files/).
+Source: poc/tabs (deleted in 97d92f2, in git history) (commit 72c87b9), scripts and results in the private stash (.claude/stash/tabtest-files/).
 
 **Question.** Can sites, Reddit and X with the user's login included, be loaded and read in tabs the user is not looking at, then closed?
 
@@ -527,7 +527,7 @@ Articles, all in own windows (characters):
 
 ### Follow-up: causes found, fixes and a rerun (2026-12-25)
 
-Source: scripts and results in the private stash (.claude/stash/tabtest-files/fourth/), the uncommitted changes in ext and poc/tabs.
+Source: scripts and results in the private stash (.claude/stash/tabtest-files/fourth/), the uncommitted changes in ext and poc/tabs (deleted in 97d92f2, in git history).
 
 **Causes found.**
 
@@ -627,4 +627,82 @@ What the counts hide:
 - (a) A page may keep already read dropped items on the page well past the point where it asks for more. Then the load can still end early. A second press carries on.
 - (b) On the DOM route, dropped cards with other markup than kept ones can take over the learned shape. Kept cards beside them are then read late or missed (seen in a probe).
 - (c) Closing may not put an inner scroll box back exactly, because its position is noted after the first move (from reading the code, not tested).
-- (d) The dropped counts in the strip update only when a kept post arrives.
+- (d) The dropped counts in the strip update only when a kept post arrives. Fixed in 9f1bd9c.
+
+## 2026-12-26: pill, JSON and stats built
+
+**Built** (commit 9f1bd9c): a small pill instead of the technical strip (pressing it shows the details), one small JSON of counts per site and month, and a "barefeed stats" page with a Clear button. The site's name shows as a plain heading above the posts (45814bd, 02394c0).
+
+**Live.** Confirmed by the user on 2026-12-26.
+
+**Tests at commit 02394c0.** ext layer: 111 pass. Other ext: 136 pass, 1 skipped. Regress: no differences. m0: 38 pass, 1 skipped. poc/flow: 19 pass.
+
+**Known limits.**
+
+- "Posts read" counts the posts loaded (about 50 load by themselves), and the same page opened again counts again.
+- Ad counts can be slightly off when a site redraws or removes ads.
+- The site name is the page's own `og:site_name` when it gives one. Only without it is the name taken from the address, and only then can it look odd (news.ycombinator.com gives Ycombinator).
+
+## 2026-12-26: mark test (permission for +, time for 20 pages)
+
+Source: a throwaway test add-on. Its copy, scripts and the live result are in the private stash (.claude/stash/marktest-files/). `poc/mark/` is deleted.
+
+**Question.** Can + bring up Firefox's permission question from the overlay, and how long do 5, 10 and 20 pages take?
+
+### Permission
+
+Proven in headless Firefox and on a virtual screen, with real clicks, on a plain page and a strict CSP page:
+
+- Asking from the overlay through the background is refused ("may only be called from a user input handler").
+- An add-on frame inside the overlay has no `browser.permissions`.
+- The add-on's own page with an Allow button works, and a tab the add-on opens afterwards can be read.
+
+Live, in the user's Firefox, the frame (button 2) gave the same error. Access to the site was there after the user had accepted a Firefox question from the add-on.
+
+So following a page takes + and then Allow.
+
+### Time for 20 pages
+
+**Pass marks, set before the run:** at least 18 of 20 pages read; every opened tab closed; 20 pages within 300 s.
+
+**Result,** live in Firefox 162.0.2, logged in, three pages at a time. Tabs opened 25, closed 25; own windows opened 5, closed 5; the front window lost focus once and got it back; the front tab was never taken.
+
+| Pages | Time |
+|---|---|
+| 5 | 57.3 s |
+| 10 | 98 s |
+| 20 | 188.9 s |
+
+| Site | Way that worked | Posts | With pictures | Seconds | Why |
+|---|---|---|---|---|---|
+| reddit.com #1 | hidden tab | 45 | 44% | 29.4 | |
+| x.com | hidden tab | 11 | 0% | 39 | |
+| youtube.com | own window | 44 | 100% | 31.1 | hidden tab: no posts found |
+| npr.org | hidden tab | 22 | 95% | 66.8 | |
+| theverge.com | hidden tab | 40 | 30% | 12.1 | |
+| bbc.com | hidden tab | 18 | 67% | 19.4 | |
+| theguardian.com | hidden tab | 46 | 67% | 14.1 | |
+| aljazeera.com | hidden tab | 7 | 14% | 19.1 | |
+| apnews.com | hidden tab | 113 | 27% | 23.4 | |
+| dw.com | failed | 2 | 0% | 22.4 | both ways: under 5 posts |
+| arstechnica.com | hidden tab | 20 | 100% | 16.2 | |
+| hackaday.com | hidden tab | 7 | 86% | 12.7 | |
+| dev.to | hidden tab | 20 | 5% | 28.5 | |
+| jvns.ca | hidden tab | 188 | 0% | 8.7 | |
+| reddit.com #2 (r/linux) | hidden tab | 27 | 70% | 22.2 | |
+| news.ycombinator.com | hidden tab | 30 | 0% | 7.6 | |
+| lobste.rs | hidden tab | 25 | 0% | 7 | |
+| lemmy.world (c/technology) | failed | 0 | - | 26 | both ways: no posts found |
+| bsky.app | own window | 35 | 43% | 62.4 | hidden tab: 100% of the posts have no link |
+| mastodon.social | own window | 10 | 30% | 35.9 | hidden tab: under 5 posts |
+
+18 of 20 read (pass), every tab closed (pass), 188.9 s (pass). **Verdict: go.**
+
+**What the counts hide.**
+
+- X gave 0% pictures in the hidden tab (tab test: 38% hidden, 85% own window). The ladder must notice missing pictures and use an own window there.
+- YouTube, Bluesky and Mastodon needed their own window.
+- dw.com (2 posts) and the Lemmy community (0 posts) failed both ways. Cause unknown, not looked at.
+- Al Jazeera gave only 7.
+- It measures front pages only. Opening articles for the newspaper comes on top.
+- One run, one time of day. The three-at-a-time pass was the only one run live.
