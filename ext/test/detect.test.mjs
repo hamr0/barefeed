@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInPage, skipChromium } from './page.mjs';
-import { pageSignals, detectRoute } from '../lib/routes/detect.mjs';
+import { pageSignals, detectRoute, siteTitle } from '../lib/routes/detect.mjs';
 
 const sig = (o) => ({ url: 'https://site.test/', links: [], generator: '', siteName: '', mastodonRoot: false, mastodonState: false, ...o });
 const L = (type, href, title = '') => ({ type, href, title });
@@ -50,3 +50,14 @@ test('feed links: only feed types count; plain application/json is taken only wh
   assert.equal(detectRoute(sig({ links: [wp, L('application/rss+xml', 'https://site.test/c', 'Comments')] })).feedUrl, wp.href, 'still ahead of a comments feed');
   assert.equal(detectRoute(sig({ links: [L('application/json', 'https://site.test/feed.json')] })).format, 'json');   // JSON Feed 1.0 was advertised this way
 });
+
+test('site title: og:site_name first, tidied and without a trailing bracketed note', () => {
+  for (const [og, want] of [['Invented Gazette', 'Invented Gazette'], ['  Invented \n Gazette ', 'Invented Gazette'], ['Q (formerly Chirper)', 'Q'], ['Gazette [beta]', 'Gazette'], ['The (Old) Gazette', 'The (Old) Gazette']]) assert.equal(siteTitle(og, 'www.other.test'), want, og);
+});
+
+test('site title: else the main label of the domain with a capital; an IP address or localhost as it is', () => {
+  for (const [host, want] of [['www.gazette.test', 'Gazette'], ['old.gazette.test', 'Gazette'], ['q.test', 'Q'], ['gazette.world', 'Gazette'], ['example.co.uk', 'Example'], ['news.example.com.au', 'Example'], ['192.168.1.10', '192.168.1.10'], ['[::1]', '[::1]'], ['localhost', 'localhost'], ['', '']]) assert.equal(siteTitle('', host), want, host);
+  assert.equal(siteTitle('A very long tagline '.repeat(6), 'gazette.test'), 'Gazette');
+  assert.equal(siteTitle('(only a note)', 'gazette.test'), 'Gazette');
+});
+

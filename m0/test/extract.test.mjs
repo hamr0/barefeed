@@ -370,8 +370,8 @@ test('ENGAGEMENT_RE: UI/count lines are dropped from itemText, normal sentences 
   assert.equal(its[0].text, 'Real post body that is long enough to be a block\nI like this approach');
 });
 
-test('real LinkedIn: both "Gabriel Millien likes this" posts really carry their own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
+test('real LinkedIn: a "likes this" post really carries its own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
   const t = fs.readFileSync(path.join(process.env.HOME, 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt'), 'utf8');
   const blk = findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068');
-  assert.equal(socialContext(blk).line, 'Gabriel Millien likes this');
+  assert.match(socialContext(blk).line, /^\S.* likes this$/);
 });

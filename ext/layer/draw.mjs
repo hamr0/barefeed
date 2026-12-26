@@ -13,14 +13,16 @@ const CSS = `:host{all:initial;direction:ltr}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
 .strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
+.sitename{margin:0 0 10px;padding:0 14px;font:700 20px/1.3 system-ui,sans-serif;overflow-wrap:anywhere}
+.col:has(.read) .sitename{max-width:684px;margin:0 auto 10px;padding:0 24px}
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
 article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article ul,article ol{margin:6px 0;padding-inline-start:1.5em}article li>p{margin:0}article p a,article li a{color:#0b6bcb}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
 .read{max-width:38em;margin:0 auto 10px;padding:20px 24px 26px;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222}.col:has(.read){max-width:780px}
-.read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h1{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
+.read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h2{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
 .read p{margin:0 0 1em}.read h3{font:700 21px/1.3 system-ui,sans-serif;margin:1.4em 0 .4em}.read a{color:#0b6bcb}.read ul,.read ol{margin:0 0 1em;padding-inline-start:1.5em}.read li>p{margin:0}.read blockquote{margin:0 0 1em;padding-inline-start:1em;border-inline-start:3px solid #cbd2d9;color:#3e4c59}.read img{max-width:100%;max-height:70vh;object-fit:contain}.read .cap{font:14px/1.4 system-ui,sans-serif;margin:-.4em 0 1em}
-@media(max-width:600px){.read{padding:16px 14px 20px}.read h1{font-size:25px}}
+@media(max-width:600px){.read{padding:16px 14px 20px}.col:has(.read) .sitename{padding:0 14px}.read h2{font-size:25px}}
 .tw{overflow-x:auto;margin:0 0 1em}.tw table{border-collapse:collapse;font:15px/1.4 system-ui,sans-serif}.tw td,.tw th{border:1px solid #cbd2d9;padding:4px 8px;text-align:start;vertical-align:top}.tw th{background:#f3f4f6}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
@@ -77,7 +79,7 @@ const fill = (parent, runs) => {
   }
   return parent;
 };
-const BLOCK = { h1: 'h1', h: 'h3', p: 'p', pre: 'pre', cap: 'p' };
+const BLOCK = { h1: 'h2', h: 'h3', p: 'p', pre: 'pre', cap: 'p' };
 // one article block as a node (or none): leaf text, list, quote, table
 const blockNode = (b, p, inner) => {
   const dir = (e) => { if (!inner) e.dir = 'auto'; return e; };   // inside a list or quote the container decides (dir=auto skips children that carry their own dir, so the container could not read the text)
@@ -157,9 +159,10 @@ export function createLayer(handlers) {
   bar.append(pill, progress, feedBtn, pageBtn, btn('Stats', () => handlers.openStats()), closeBtn);
   details.append(cap, lines);
   strip.append(bar, details);
-  const posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
+  const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
   more.className = 'more'; more.hidden = true;
-  col.append(msg, posts, more);
+  siteName.dir = 'auto'; siteName.hidden = true;
+  col.append(siteName, msg, posts, more);
   layer.append(strip, col);
   root.append(style, layer);
   // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
@@ -205,6 +208,7 @@ export function createLayer(handlers) {
       moreLabel = info.moreLabel || 'Load more';
       if (!more.disabled) more.textContent = moreLabel;
     },
+    setSiteName(name) { siteName.textContent = name; siteName.hidden = !name; },
     setPosts(list) { posts.replaceChildren(...list.map(card)); },
     addPosts(list) { posts.append(...list.map(card)); },
     setMessage(title, body) {

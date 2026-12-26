@@ -966,12 +966,12 @@ const richFacts = `const c = layerOf().querySelector('article'); const q = (s) =
   out.nested = q('ul > li > ul > li').map((e) => e.textContent); out.ul = q('.read > ul > li').map((e) => e.firstChild.textContent); out.ol = q('ol > li').map((e) => e.textContent);
   out.quote = q('blockquote').map((e) => e.textContent); out.cells = q('.tw table tr').map((tr) => [...tr.children].map((x) => x.tagName + x.textContent + x.colSpan)); out.cellLink = q('td a').map((a) => a.getAttribute('href'));
   out.order = [...c.children].map((e) => e.tagName === 'DIV' && e.className === 'tw' ? 'table' : e.tagName === 'FIGURE' ? 'fig' : e.tagName + (e.className ? '.' + e.className : ''));
-  out.site = (q('.site a')[0] || {}).textContent; out.siteHref = (q('.site a')[0] || {}).getAttribute('href'); out.h1 = q('h1').map((e) => e.textContent); out.by = (q('.by')[0] || {}).textContent; out.hr = q('hr').length;
+  out.site = (q('.site a')[0] || {}).textContent; out.siteHref = (q('.site a')[0] || {}).getAttribute('href'); out.title = q('h2').map((e) => e.textContent); out.by = (q('.by')[0] || {}).textContent; out.hr = q('hr').length;
   out.badEls = q('script,iframe,style,form,[onclick],[style]').length;`;
 // The frame is always ltr (all:initial leaves direction inherited), so every block the article renderer makes reads in the direction of
 // its own text. A list left without dir=auto kept its markers on the left of Arabic text (Al Jazeera).
 const dirFacts = `const c = layerOf().querySelector('article'); const q = (s) => [...c.querySelectorAll(s)]; const d = (e) => getComputedStyle(e).direction;
-  out.dirs = { h1: q('h1').map(d), ul: q('ul').map(d), ol: q('ol').map(d), li: q('li').map(d), quote: q('blockquote').map(d), cells: q('th,td').map(d) };
+  out.dirs = { h2: q('h2').map(d), ul: q('ul').map(d), ol: q('ol').map(d), li: q('li').map(d), quote: q('blockquote').map(d), cells: q('th,td').map(d) };
   out.liOffsets = (() => { const l = q('.read > ul')[0], t = l.getBoundingClientRect(), b = l.firstElementChild.getBoundingClientRect(); return [b.left - t.left, t.right - b.right]; })();`;
 const arBody = `<h1>عنوان الخبر الرئيسي</h1><p class="by">بقلم محرر</p>${pic(1)}
   <p>مقدمة طويلة عن الخبر ${sentence(0, 'story')} ${sentence(1, 'story')}</p>
@@ -984,9 +984,9 @@ const arBody = `<h1>عنوان الخبر الرئيسي</h1><p class="by">بق�
 test('article card: an Arabic article reads right-to-left block by block (lists, quote, table); an English one stays left-to-right', { skip: skipChromium || skipBuild }, () => {
   const run = (body) => runInPage(doc('<meta property="og:type" content="article">', `<main><div class="story">${body}</div></main>`), scenario(dirFacts), { base: BASE });
   const ar = run(arBody), en = run(richBody);
-  for (const k of ['h1', 'ul', 'ol', 'li', 'quote', 'cells']) assert.ok(ar.dirs[k].length && ar.dirs[k].every((x) => x === 'rtl'), `${k} rtl: ${ar.dirs[k]}`);
+  for (const k of ['h2', 'ul', 'ol', 'li', 'quote', 'cells']) assert.ok(ar.dirs[k].length && ar.dirs[k].every((x) => x === 'rtl'), `${k} rtl: ${ar.dirs[k]}`);
   assert.ok(ar.liOffsets[1] > ar.liOffsets[0], `the list's indent is on the right: ${ar.liOffsets}`);
-  for (const k of ['h1', 'ul', 'ol', 'quote', 'cells']) assert.ok(en.dirs[k].every((x) => x === 'ltr'), `English ${k} ltr: ${en.dirs[k]}`);
+  for (const k of ['h2', 'ul', 'ol', 'quote', 'cells']) assert.ok(en.dirs[k].every((x) => x === 'ltr'), `English ${k} ltr: ${en.dirs[k]}`);
   assert.ok(en.liOffsets[0] > en.liOffsets[1], `English indent on the left: ${en.liOffsets}`);
 });
 test('article card keeps links, emphasis, lists, quote, table and a figure caption as structure (data, never raw HTML)', { skip: skipChromium || skipBuild }, () => {
@@ -1014,19 +1014,19 @@ test('article card header: site (links to the article), the title large, byline,
   assert.equal(o.cls, 'read');
   assert.equal(o.site, 'news.test');
   assert.equal(o.siteHref, BASE);
-  assert.deepEqual(o.h1, ['Headline of the story']);
+  assert.deepEqual(o.title.slice(0, 1), ['Headline of the story']);
   assert.match(o.by, /Jane Reporter/);
   assert.match(o.by, /2026-03-05/);
   assert.match(o.by, /\b\d+ min read$/);
   assert.equal(o.hr, 1);
-  assert.deepEqual(o.order.slice(0, 4).map((x) => x.split('.')[0]), ['DIV', 'H1', 'DIV', 'HR'], o.order.join());
+  assert.deepEqual(o.order.slice(0, 4).map((x) => x.split('.')[0]), ['DIV', 'H2', 'DIV', 'HR'], o.order.join());
 });
 
 test('article title: the <h1> the page title agrees with, not a section heading set in an earlier <h1>', { skip: skipChromium || skipBuild }, () => {
   const html = `<!doctype html><html><head><title>The Real Title of the Post</title><meta property="og:title" content="The Real Title of the Post"><meta property="og:type" content="article"></head><body><main><div class="story"><h1>Ghosts of a Section</h1>${para(0)}<h1 class="post-title">The Real Title of the Post</h1>${[1, 2, 3, 4, 5].map((i) => para(i)).join('')}</div></main></body></html>`;
   const o = runInPage(html, scenario(richFacts), { base: BASE });
   assert.equal(o.cards, 1);
-  assert.deepEqual(o.h1.slice(0, 1), ['The Real Title of the Post']);
+  assert.deepEqual(o.title.slice(0, 1), ['The Real Title of the Post']);
 });
 
 // saved real pages (gitignored): ext/test/fixtures/articles/ and ext/test/fixtures/wikipedia/
@@ -1035,7 +1035,7 @@ const haveSaved = (rel) => (fs.existsSync(savedPage(rel)) ? false : `fixture mis
 test('real page: Substack post is titled by its own <h1>, with its byline', { skip: skipChromium || skipBuild || haveSaved('articles/substack-imas.html') }, () => {
   const o = runInPage(fs.readFileSync(savedPage('articles/substack-imas.html'), 'utf8'), scenario(richFacts), { base: 'https://aleximas.substack.com/p/how-will-ai-driven-automation-actually' });
   assert.equal(o.cards, 1);
-  assert.equal(o.h1[0], 'How Will AI-driven Automation Actually Affect Jobs?');
+  assert.equal(o.title[0], 'How Will AI-driven Automation Actually Affect Jobs?');
   assert.match(o.by, /^Alex Imas/);
   assert.match(o.by, /2026-03-23/);
 });
@@ -1330,4 +1330,36 @@ test('a background that fails or is gone does not break the reading', { skip: sk
     assert.equal(o.pill, 'Page');
     assert.equal(o.closed && o.pageSame, true);
   }
+});
+
+// ---- the site's name over the reading ----
+const nameCards = `<main>${Array.from({ length: 8 }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('')}</main>`;
+const nameFacts = `const nameOf = () => { const r = layerOf(), h = [...r.querySelectorAll('h1')]; return { n: h.length, text: h.map((e) => e.textContent).join('|'), shown: !!h[0] && h[0].checkVisibility(), first: !!h[0] && r.querySelector('.col').firstElementChild === h[0], kids: h[0] ? h[0].children.length : 0 }; };`;
+const oneName = (text) => ({ n: 1, text, shown: true, first: true, kids: 0 });
+
+test("site name: og:site_name as one heading over the cards, kept single through Load more and feed and page", { skip: skipChromium || skipBuild }, () => {
+  const html = doc('<meta property="og:site_name" content="  Invented \n  Gazette "><link rel="alternate" type="application/rss+xml" href="/feed.xml">', nameCards);
+  const o = runInPage(html, scenario(`${nameFacts} out.first = nameOf(); out.posts = globalThis.__barefeedLayer.state.posts.map((p) => p.text).join(' ');
+  await globalThis.__barefeedLayer.loadMore({ settle: 20 }); out.more = nameOf();
+  const press = async (re) => { [...layerOf().querySelectorAll('button')].find((b) => re.test(b.textContent)).click(); await new Promise((r) => setTimeout(r, 100)); };
+  await press(/feed/); out.feed = nameOf(); out.feedTag = capTag(layerOf()); await press(/page again/); out.page = nameOf();`, { pre: stubFeed(rss(3)) }), { base: 'https://www.gazette.test/' });
+  for (const k of ['first', 'more', 'feed', 'page']) assert.deepEqual(o[k], oneName('Invented Gazette'), k);
+  assert.equal(o.feedTag, 'RSS');
+  assert.doesNotMatch(o.posts, /Invented Gazette/);
+  assert.equal(o.closed && o.pageSame, true);
+});
+
+test('site name: the domain name when the page gives none or a long one; also on an article and when nothing is read', { skip: skipChromium || skipBuild }, () => {
+  const run = (head, body) => runInPage(doc(head, body), scenario(`${nameFacts} out.name = nameOf(); out.tag = capTag(layerOf());`), { base: 'https://www.gazette.test/world' });
+  assert.deepEqual(run('', nameCards).name, oneName('Gazette'));
+  assert.deepEqual(run(`<meta property="og:site_name" content="${'A very long tagline '.repeat(6)}">`, nameCards).name, oneName('Gazette'));
+  const article = run('<meta property="og:type" content="article"><meta property="og:site_name" content="Invented Gazette">', `<main><div class="story">${storyBody}</div></main>`);
+  assert.equal(article.tag, 'Article');
+  assert.deepEqual(article.name, oneName('Invented Gazette'));
+  assert.deepEqual(run('', '<p>Just one paragraph of text, nothing like a feed.</p>').name, oneName('Gazette'));
+});
+
+test('site name: markup in the name is shown as text', { skip: skipChromium || skipBuild }, () => {
+  const o = runInPage(doc('<meta property="og:site_name" content="&lt;img src=x onerror=alert(1)&gt; &lt;b&gt;News">', nameCards), scenario(`${nameFacts} out.name = nameOf();`), { base: 'https://gazette.test/' });
+  assert.deepEqual(o.name, oneName('<img src=x onerror=alert(1)> <b>News'));
 });

@@ -97,16 +97,16 @@ test('context: bare link "<name> reposted" is the header and the block is not he
 test('context: every post with a header is dropped and reported, none is kept', async () => {
   const hdr = (r, line) => [`  - listitem [ref=${r}]`, `    - StaticText "${line}" [ref=${r + 1}]`, `    - StaticText "Body of the post ${r}, long enough to be a block by itself" [ref=${r + 2}]`, `    - link "A${r}" [ref=${r + 3}]`];
   const plain = (r) => hdr(r, 'x').filter((l, i) => i !== 1);
-  const t = ['- list [ref=1]', ...hdr(10, 'Gabriel likes this'), ...hdr(20, 'Gabriel likes this'), ...plain(30), ...plain(40), ...plain(50)].join('\n');
+  const t = ['- list [ref=1]', ...hdr(10, 'Testy likes this'), ...hdr(20, 'Testy likes this'), ...plain(30), ...plain(40), ...plain(50)].join('\n');
   const s = await read(); await s.read(t, 0);
   const r = s.result();
   assert.deepEqual(r.kept.map((p) => p.ref), ['30', '40', '50']);
-  assert.deepEqual(r.dropped_social.map((d) => d.context), ['Gabriel likes this', 'Gabriel likes this']);
+  assert.deepEqual(r.dropped_social.map((d) => d.context), ['Testy likes this', 'Testy likes this']);
 });
 
-test('real LinkedIn: "Gabriel Millien likes this" posts really carry their own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
+test('real LinkedIn: a "likes this" post really carries its own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
   const t = fs.readFileSync(path.join(process.env.HOME, 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt'), 'utf8');
-  assert.equal(socialContext(findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068')).line, 'Gabriel Millien likes this');
+  assert.match(socialContext(findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068')).line, /^\S.* likes this$/);
 });
 
 test('notFollowed: Follow / + Follow / Volgen / Join buttons or links match; Following, Unfollow and prose do not', () => {

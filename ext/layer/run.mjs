@@ -1,7 +1,7 @@
 // Entry of the extension bundle (ext/dist/barefeed.js). Injected into the active tab by bg.js; reads the page with the pipeline
 // in ext/lib, then draws the layer (draw.mjs). A second injection while the layer is open closes it.
 // axInPage() is prepended by build.mjs (vendor/ax-inpage.js wrapped as a function; it reads globalThis.__bfAX).
-import { pageSignals, detectRoute } from '../lib/routes/detect.mjs';
+import { pageSignals, detectRoute, siteOf, siteTitle } from '../lib/routes/detect.mjs';
 import { fetchFeed } from '../lib/routes/rss.mjs';
 import { readPage, treeDrops } from '../lib/extract/pipeline.mjs';
 import { readFields } from '../lib/extract/page-fields.mjs';
@@ -19,7 +19,6 @@ import { createLayer } from './draw.mjs';
 const sleep = (ms, sig) => new Promise((r) => { if (sig && sig.aborted) return r(); const t = setTimeout(r, ms); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 const ms = (t) => Math.round(performance.now() - t);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
-const siteOf = (host) => { const p = host.replace(/^www\./, '').split('.'); return (p.length > 1 ? p[p.length - 2] : p[0]).replace(/[^a-z0-9-]/gi, '') || 'site'; };
 const postKeyOf = (p) => p.link || p.text;
 
 // the page's tree as the tree finder reads it: barebrowse's in-page tree -> prune -> format. Refs keep counting across calls.
@@ -203,6 +202,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
 
   const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
   const scroll0 = [window.scrollX, window.scrollY];
+  let siteName = siteTitle('', new URL(base).hostname);
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   // a page frame that takes the keyboard (script focus, an embed's autofocus) would hear Esc instead of us: the modal layer takes it back
   const onBlur = () => setTimeout(() => { if (!s.closed && document.activeElement && document.activeElement.tagName === 'IFRAME') layer.focus(); });
@@ -282,6 +282,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const show = (list, stats) => {
     const t = performance.now();
     s.posts = list; s.stats = stats;
+    layer.setSiteName(siteName);   // not before the first read: the readers must not meet it
     layer.setMessage(list.length ? null : "Can't read this page cleanly", list.length ? null : 'barefeed found no posts it trusts here. Press the label at the top to see what it looked at and what it dropped. A page that is not a feed (an article, a settings page) lands here too.');
     layer.setPosts(list);
     timings.draw = ms(t);
@@ -336,7 +337,9 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
 
   try {
     let t = performance.now();
-    s.detected = detectRoute(pageSignals(document, { base }));
+    const signals = pageSignals(document, { base });
+    siteName = siteTitle(signals.siteName, new URL(base).hostname);
+    s.detected = detectRoute(signals);
     timings.feed = ms(t);
     t = performance.now();
     await primeLazy(sig);
@@ -359,6 +362,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     countReading();
   } catch (e) {
     if (!counted.started) { s.failed = true; tell({ type: 'bf-count', reading: true, failed: true }); }
+    layer.setSiteName(siteName);
     layer.setMessage('barefeed failed on this page', String(e && e.stack || e).split('\n').slice(0, 3).join(' / '));
     refresh();
   }

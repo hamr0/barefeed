@@ -55,4 +55,16 @@ function detectFeed(s) {
   return { route: 1, feedUrl: f.href, format: f.format, title: f.title, others: feeds.filter((x) => x !== f).map((x) => x.href) };
 }
 
+// The main label of a host's domain: what the reading's posts carry as their source.
+export const siteOf = (host) => { const p = host.replace(/^www\./, '').split('.'); return (p.length > 1 ? p[p.length - 2] : p[0]).replace(/[^a-z0-9-]/gi, '') || 'site'; };
+// The name over the reading: what the page calls itself (og:site_name, without a trailing note in brackets) when that is a short
+// line, else the main label of its domain with a capital. An IP address or localhost stays as it is.
+export function siteTitle(ogName, host) {
+  const own = String(ogName || '').replace(/\s+/g, ' ').trim().replace(/ ?(?:\([^()]*\)|\[[^[\]]*\])$/, '');
+  if (own && own.length <= 60) return own;
+  if (!host || host === 'localhost' || /^[\d.]+$|:/.test(host)) return host;
+  const label = siteOf(host.replace(/\.(?:co|com|org|net|ac|gov|edu)(\.[a-z]{2})$/i, '$1'));   // example.co.uk is Example, not Co
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export const detectRoute = (s) => detectBluesky(s) || detectMastodon(s) || detectFeed(s) || { route: 'page' };
