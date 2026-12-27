@@ -20,7 +20,7 @@ barefeed reads the page you are logged in to the way [barebrowse](https://github
 
 ## Status
 
-**Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). It stores nothing.
+**Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). In your browser it stores only the pages you follow and a few counts.
 
 Module 0, the extractor test, passed on Reddit, X and LinkedIn, logged in, on their chronological views. LinkedIn items link to the author, not the post.
 
@@ -28,9 +28,9 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 
 ## How it works
 
-This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed); marking websites, the newspaper and storage come later.
+This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed) and follows pages; the newspaper and storage of posts come later.
 
-- **Two products.** A switch view: one click cleans up the page or article you are on. A newspaper: built on demand or by a daily job from the websites you mark.
+- **Two products.** A switch view: one click cleans up the page or article you are on. A newspaper: made only when you press Generate, from the pages you follow.
 - **The page first.** barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
 - **The feed as backup.** A site's feed (RSS, Atom, JSON Feed) is used when its page cannot be read.
 - **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Posts are sorted by post time; the newspaper takes stories from your websites in turn.
