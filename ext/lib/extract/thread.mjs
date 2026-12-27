@@ -7,7 +7,9 @@ import { normPost, LABEL_MAX } from './normalize.mjs';
 import { ARTICLE, leaves, squash, titleHeading } from './article.mjs';
 
 // The same kind of address: as many path parts and the same query names (a reply's permalink is made like the post's own).
-const kindOf = (v) => { const u = new URL(v); return `${u.pathname.split('/').filter(Boolean).length}?${[...u.searchParams.keys()].sort()}`; };
+// searchParams is walked itself, never through .keys(): in a Firefox content script the iterator a browser object hands out
+// cannot be iterated ("is not iterable"), and the whole reading failed there
+const kindOf = (v) => { const u = new URL(v); return `${u.pathname.split('/').filter(Boolean).length}?${Array.from(u.searchParams, ([k]) => k).sort()}`; };
 
 // the page's own furniture, never the post: its menus, sidebar, footer and the site's header
 const CHROME = 'nav,aside,footer,header:not(article header, main header),[role="navigation"],[role="banner"]';

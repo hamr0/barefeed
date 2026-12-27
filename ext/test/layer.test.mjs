@@ -1624,3 +1624,24 @@ test('load more: a comment that arrives among the next posts is left out too', {
   out.links = globalThis.__barefeedLayer.state.posts.map((p) => p.link);`), { base: 'https://news.test/latest' });
   assert.deepEqual(o.links, [0, 1, 2, 3, 4, 5, 6].map((i) => `https://news.test/story/${i}`));
 });
+
+// ---- a Firefox content script cannot iterate the iterator a browser object hands out (URLSearchParams, Headers) ----
+// Chromium can, so the test takes it away the same way; real Firefox is the proof that this is how it behaves
+const noIterators = `for (const C of [URLSearchParams, Headers]) for (const m of ['keys', 'values', 'entries']) C.prototype[m] = () => ({});`;
+test('thread: replies with addresses of their own, on a path or a query address, are read where a browser object\'s iterators cannot be walked', { skip: skipChromium || skipBuild }, () => {
+  const status = (path, i, text) => `<div class="status" style="padding:12px"><a href="/@u${i}">@u${i}</a> <a href="${path}"><time datetime="2026-12-0${i + 1}T10:00:00Z">${i + 1}h</time></a><p>${text}</p></div>`;
+  for (const at of [(i) => `/@u${i}/${100 + i}`, (i) => `/item?id=${100 + i}`]) {
+    const base = `https://social.test${at(0)}`;
+    const o = runInPage(`<!doctype html><body><main><div class="column">${status(at(0), 0, 'The bakery on the corner opens again on Monday, says the notice on the door, at eight.')}${Array.from({ length: 6 }, (_, i) => status(at(i + 1), i + 1, said(i))).join('')}</div></main></body>`, scenario(`
+      const r = layerOf(); out.pill = r.querySelector('.pill').textContent; out.links = globalThis.__barefeedLayer.state.posts.map((p) => p.link); out.panel = r.querySelector('.empty')?.textContent || '';`, { pre: noIterators }), { base });
+    assert.deepEqual([o.pill, o.links, o.panel], ['Post', [base], ''], base);
+  }
+});
+
+// the guard for what Chromium cannot show: page-side code walks the object itself (for-of, spread, Array.from), never its iterator
+test('page-side code never takes an iterator from searchParams, URLSearchParams or Headers', () => {
+  const taken = /(searchParams|URLSearchParams\([^)]*\)|Headers\([^)]*\)|\.headers)\s*\.\s*(keys|values|entries)\s*\(/;
+  const files = ['lib', 'layer'].flatMap((d) => fs.readdirSync(path.join(EXT, d), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => path.join(d, f)));
+  assert.ok(files.length > 20, `${files.length} files`);
+  assert.deepEqual(files.flatMap((f) => fs.readFileSync(path.join(EXT, f), 'utf8').split('\n').map((l, i) => (taken.test(l) ? `${f}:${i + 1}` : '')).filter(Boolean)), []);
+});
