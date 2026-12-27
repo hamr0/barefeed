@@ -249,7 +249,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     if (s.check && !s.check.ok) return { tag, text: `${proto}${how}. Warning: this reading may be unreliable (${s.check.problems.join('; ')}); ${s.detected.route === 1 ? 'the site\'s feed could not be used' : 'the site advertises no feed to fall back to'}.`, tone: 'warn' };
     return { tag, text: proto + how, tone: 'info' };
   };
-  // The pill, all that shows by default: how the page was read in a word or two, amber with a short reason when that is in doubt.
+  // The pill, all that shows by default: how the page was read in a word or two, marked as a warning, with a short reason, when that is in doubt.
   const pill = () => {
     if (s.failed || (s.stats && !s.posts.length)) return { text: 'Nothing could be read', warn: true };
     if (!s.stats) return { text: 'Reading…', warn: false };

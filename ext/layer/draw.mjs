@@ -4,14 +4,13 @@
 import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
 import { safeUrl } from '../lib/extract/fields.mjs';
+import { WORD, LETTER } from './wordmark.mjs';
 
 // direction is the one property `all` leaves alone: a page with dir=rtl would flip the layer (scrollbar side, button order, text side)
 const CSS = `:host{all:initial;direction:ltr}
 .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
-.strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pill{border-radius:999px;border-color:#fff;background:#fff;color:#1f2933;font-weight:700;text-align:start;overflow-wrap:anywhere}.pill.warn{border-color:#ffd166;background:#ffd166;color:#3d2600}.progress{margin-right:auto}.details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
+.details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}.follow{min-width:2.4em;font-weight:700}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
 .sitename{margin:0 0 10px;padding:0 14px;font:700 32px/1.25 system-ui,sans-serif;overflow-wrap:anywhere}
 .col:has(.read) .sitename{max-width:684px;margin:0 auto 10px;padding:0 24px}
@@ -27,11 +26,39 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}[hidden]{display:none!important}
-.caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption .tag{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:9px;background:#fff;color:#1f2933;font:700 11px system-ui,sans-serif;letter-spacing:.02em;vertical-align:1px}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
-.vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
+.vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}
+/* the bar and its details panel, in the look of the add-on's own pages. The colours are those of ui.css, named the same: a shadow
+   root in another site's page cannot link that sheet without opening the file to every site, so a test holds the two equal. No font
+   is loaded (the site's rules may refuse one): the name is drawn (wordmark.mjs), the rest is Times. Cream on a dark site too. */
+.strip{--paper:#e9e5d8;--ink:#191712;--soft:#48443a;--rule:#2d2a22;--hair:#948d7c;color-scheme:light;position:sticky;top:0;z-index:1;background:var(--paper);color:var(--ink);padding:6px 14px 5px;font:14px/1.4 "Times New Roman",Times,"Liberation Serif",serif;border-bottom:4px double var(--rule)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.progress{margin-right:auto;font-style:italic;color:var(--soft)}
+.word{display:block;flex:none;height:20px;fill:currentColor;margin-right:4px}.word.short{display:none}
+.strip button{font:inherit;line-height:1.3;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:0;padding:2px 10px}
+.strip button:hover:not(:disabled),.strip .pill[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
+.strip button:disabled{opacity:1;color:#6a655a;border:1px dashed var(--hair)}
+.strip button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.strip .follow{font-weight:700}
+.strip .pill{font-weight:700;text-align:start;overflow-wrap:anywhere}
+/* a warning is black on cream like the rest, so it is told by shape: a double rule and a mark */
+.strip .pill.warn,.caption.warn{border:4px double var(--ink);font-weight:700}
+.strip .pill.warn{padding-block:0}
+.pill.warn::before,.caption.warn::before{content:"!" / "Warning: ";display:inline-block;min-width:1.2em;margin-right:6px;background:var(--ink);color:var(--paper);font-weight:700;text-align:center;font-style:normal}
+.pill.warn[aria-expanded="true"]::before,.pill.warn:hover::before{background:var(--paper);color:var(--ink)}
+.caption{padding:5px 10px;margin:2px 0 6px;border:1px solid var(--rule);font-size:15px}
+.caption .tag{display:inline-block;margin-right:8px;padding:0 6px;background:var(--ink);color:var(--paper);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;vertical-align:1px}
+.caption button{margin-left:10px}
+.strip .line{overflow-wrap:anywhere}.strip .k{color:var(--soft);font-style:italic}.strip .note{font-weight:700;border-left:3px solid var(--ink);padding-left:6px}
+@media(max-width:600px){.strip{padding-inline:10px}.bar{gap:6px}.strip button{padding-inline:8px}.word.long{display:none}.word.short{display:block}}`;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+// the name in the masthead's blackletter, as a drawing: no font to load. kind: long (the whole name) or short (the "b", when narrow)
+const wordmark = (kind, m) => {
+  const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const s = svg('svg', { class: `word ${kind}`, viewBox: `0 0 ${m.w} ${m.h}`, role: 'img', 'aria-label': 'Barefeed' });
+  s.appendChild(svg('path', { d: m.d }));
+  return s;
+};
 const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
 
 // a playable file (the reader only keeps plain mp4/webm/ogg): the browser's own player, muted, never autoplay, nothing loads before play
@@ -159,7 +186,7 @@ export function createLayer(handlers) {
   pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
   const followBtn = btn('+', () => handlers.follow()), followWhy = el('span', 'sr');
   followBtn.className = 'follow'; followBtn.hidden = true; followWhy.id = 'bf-follow-why';
-  bar.append(pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeBtn);
+  bar.append(wordmark('long', WORD), wordmark('short', LETTER), pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeBtn);
   details.append(cap, lines);
   strip.append(bar, details);
   const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());

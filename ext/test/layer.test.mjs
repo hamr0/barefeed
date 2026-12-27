@@ -1625,6 +1625,75 @@ test('load more: a comment that arrives among the next posts is left out too', {
   assert.deepEqual(o.links, [0, 1, 2, 3, 4, 5, 6].map((i) => `https://news.test/story/${i}`));
 });
 
+// ---- the bar in barefeed's own look ----
+// the bundle run in a frame `width` wide (headless Chromium has no window as narrow as a phone); `steps` sees the layer as `r`
+const inFrame = (html, width, steps) => runInPage('<!doctype html><body></body>', `(async () => {
+  const f = document.createElement('iframe'); f.style.cssText = 'width:${width}px;height:900px;border:0'; document.body.appendChild(f);
+  const w = f.contentWindow; w.document.open(); w.document.write(${lit(html)}); w.document.close();
+  w.__bfNoAuto = true; w.eval(${lit(built)});
+  await w.__barefeed.run({ settleMs: 20 });
+  const r = w.document.getElementById('barefeed-layer').shadowRoot, out = {};
+  const q = (s) => r.querySelector(s), style = (e, p) => w.getComputedStyle(e, p);
+  const rect = (e) => e.getBoundingClientRect(), shown = (e) => w.getComputedStyle(e).display !== 'none' && rect(e).width > 1;
+  ${steps}
+  return out; })()`);
+const warned = () => mergedHtml('');
+
+test('bar: the name is drawn and named, the controls keep their order, and the bar loads nothing', { skip: skipChromium || skipBuild }, () => {
+  const o = inFrame(listPage('', false), 1000, `q('.pill').click();
+    out.order = [...q('.bar').children].map((e) => e.getAttribute('class') || e.textContent);
+    const marks = [...r.querySelectorAll('.word')];
+    out.names = marks.map((m) => [m.getAttribute('role'), m.getAttribute('aria-label'), m.querySelector('path').getAttribute('d').length > 50, shown(m)]);
+    out.loads = q('.strip').querySelectorAll('[src],[href],img,image,use,link,iframe').length;
+    out.css = r.querySelector('style').textContent; out.fonts = w.document.fonts.size;`);
+  assert.deepEqual(o.order, ['word long', 'word short', 'pill', 'progress', 'Use this site\'s feed', 'Read the page again', 'follow', 'sr', 'Dashboard', 'Close (Esc)']);
+  assert.deepEqual(o.names, [['img', 'Barefeed', true, true], ['img', 'Barefeed', true, false]]);
+  assert.deepEqual([o.loads, o.fonts], [0, 0]);
+  assert.doesNotMatch(o.css, /url\(|@font-face|@import/);
+});
+
+test("bar: ui.css's colours and Times, on the bar and the details panel, at a readable contrast", { skip: skipChromium || skipBuild }, () => {
+  const vars = ['--paper', '--ink', '--soft', '--rule', '--hair'];
+  const ui = fs.readFileSync(path.join(EXT, 'ui.css'), 'utf8');
+  const o = inFrame(warned(), 1000, `q('.pill').click(); q('.follow').hidden = false; q('.follow').disabled = true; q('.progress').textContent = 'loading';
+    out.vars = ${JSON.stringify(vars)}.map((v) => style(q('.strip')).getPropertyValue(v).trim());
+    const lum = (c) => { const [R, G, B] = c.match(/[\\d.]+/g).slice(0, 3).map((n) => n / 255).map((n) => (n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+    const behind = (e) => { for (; e; e = e.parentElement) { const c = style(e).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } };
+    out.low = []; out.fonts = [];
+    for (const e of [q('.strip'), ...q('.strip').querySelectorAll('*')]) {
+      if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !e.checkVisibility() || e.classList.contains('sr')) continue;
+      const a = lum(style(e).color), b = lum(behind(e)), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 4.5) out.low.push([e.className, e.textContent.slice(0, 30), ratio]);
+      out.fonts.push(style(e).fontFamily);
+    }
+    out.bg = style(q('.strip')).backgroundColor; out.greyed = [style(q('.follow')).color, style(q('.follow')).borderTopStyle, style(q('.pill')).borderRadius];`);
+  assert.deepEqual(o.vars, vars.map((v) => ui.match(new RegExp(`${v}:(#[0-9a-f]+)`))[1]));
+  assert.equal(o.bg, 'rgb(233, 229, 216)');
+  assert.deepEqual(o.low, []);
+  assert.ok(o.fonts.length > 8 && o.fonts.every((f) => f.startsWith('"Times New Roman"')), o.fonts.join(' | '));
+  assert.deepEqual(o.greyed, ['rgb(106, 101, 90)', 'dashed', '0px']);
+});
+
+test('bar: a warning stands out by a double rule and a mark, not by colour', { skip: skipChromium || skipBuild }, () => {
+  const facts = `const of = (s) => { const e = q(s); return [style(e).borderTopStyle, style(e, '::before').content.startsWith('"!"'), style(e).color, style(e).backgroundColor]; };
+    out.pill = of('.pill'); q('.pill').click(); out.caption = of('.caption');`;
+  const bad = inFrame(warned(), 1000, facts), good = inFrame(listPage('', false), 1000, facts);
+  assert.deepEqual([bad.pill[0], bad.pill[1], bad.caption[0], bad.caption[1]], ['double', true, 'double', true]);
+  assert.deepEqual([good.pill[0], good.pill[1], good.caption[0], good.caption[1]], ['solid', false, 'solid', false]);
+});
+
+test('bar: at 360 px no sideways scroll and no overlap, and the name shrinks to the "b"', { skip: skipChromium || skipBuild }, () => {
+  const o = inFrame(warned(), 360, `q('.follow').hidden = false; q('button:nth-of-type(2)').hidden = false; q('.progress').textContent = 'no more posts found';
+    const bar = [...q('.bar').children].filter((e) => shown(e) && !e.classList.contains('sr'));
+    out.vw = w.innerWidth; out.n = bar.length; out.wide = q('.layer').scrollWidth - q('.layer').clientWidth;
+    out.out = bar.filter((e) => rect(e).left < 0 || rect(e).right > q('.layer').clientWidth).map((e) => e.textContent);
+    out.over = bar.flatMap((a, i) => bar.slice(i + 1).filter((b) => { const x = rect(a), y = rect(b); return x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5; }).map((b) => a.textContent + ' / ' + b.textContent));
+    out.words = [shown(q('.word.long')), shown(q('.word.short'))];`);
+  assert.equal(o.vw, 360);
+  assert.ok(o.n >= 6, `${o.n} in the bar`);
+  assert.deepEqual([o.wide, o.out, o.over, o.words], [0, [], [], [false, true]]);
+});
+
 // ---- a Firefox content script cannot iterate the iterator a browser object hands out (URLSearchParams, Headers) ----
 // Chromium can, so the test takes it away the same way; real Firefox is the proof that this is how it behaves
 const noIterators = `for (const C of [URLSearchParams, Headers]) for (const m of ['keys', 'values', 'entries']) C.prototype[m] = () => ({});`;
