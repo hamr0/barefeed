@@ -37,8 +37,12 @@
     }
     if (m.type === 'window') say('Still checking: trying again in a window of its own. It closes by itself.');
     if (m.type === 'done') {
-      if (m.ok) done('Added', `You now follow ${m.name}.`, m.count);
-      else done('Not added', m.reason);
+      if (m.ok) {
+        done('Added', `You now follow ${m.name}.`, m.count);
+        // added: nothing left to read here, so this tab goes, unless the Dashboard link is taken first
+        const closing = setTimeout(async () => browser.tabs.remove((await browser.tabs.getCurrent()).id), 2500);
+        $('list').firstElementChild.addEventListener('click', () => clearTimeout(closing));
+      } else done('Not added', m.reason);
     }
     return undefined;
   });

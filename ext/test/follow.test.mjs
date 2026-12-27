@@ -367,9 +367,9 @@ test('Dashboard list: entries as text with link and Unfollow, focus kept; the no
 });
 
 // `granted` = the patterns Firefox holds; a wildcard one covers its scheme
-const followStub = ({ granted = [], grant = true, followedAlready = false } = {}) => `let onMessage; const asked = [], granted = ${lit(granted)};
+const followStub = ({ granted = [], grant = true, followedAlready = false } = {}) => `let onMessage, onDisconnect; const asked = [], granted = ${lit(granted)};
   w.browser = { permissions: { contains: async ({ origins }) => origins.every((o) => granted.includes(o) || granted.includes(o.replace(/\\/\\/[^/]+\\//, '//*/'))), request: async (o) => { asked.push(o); return ${grant}; } },
-    runtime: { connect: () => ({ postMessage: (m) => { sent.push(m.type); if (m.type === 'hello') setTimeout(() => onMessage({ type: 'ready', followed: ${followedAlready} })); }, onMessage: { addListener: (f) => { onMessage = f; } }, onDisconnect: { addListener() {} } }) } };
+    runtime: { connect: () => ({ postMessage: (m) => { sent.push(m.type); if (m.type === 'hello') setTimeout(() => onMessage({ type: 'ready', followed: ${followedAlready} })); }, onMessage: { addListener: (f) => { onMessage = f; } }, onDisconnect: { addListener: (f) => { onDisconnect = f; } } }) } };
   const seen = () => ({ title: d.getElementById('title').textContent, address: d.getElementById('address').textContent, say: d.getElementById('say').textContent, buttons: [...d.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent), list: shown('list'), more: shown('more') });`;
 const QUERY = '?url=https%3A%2F%2Fwww.a.example%3A8080%2Fr%2Fx%3Fs%3Dnew&name=%3Cb%3EA&pictures=0.5';
 
@@ -395,3 +395,23 @@ test('follow page: permission already there needs no button; Not added with its 
   const old = page('follow', followStub({ followedAlready: true }), `out.first = seen(); out.sent = sent;`, { query: QUERY });
   assert.deepEqual([old.first.say, old.first.list, old.sent], ['You already follow this page.', true, ['hello']]);
 });
+
+// the tab's own timers on a made-up clock: nothing waits, `pass` says how much time went by
+const CLOSING = `let now = 0; const timers = [], closed = [];
+  w.setTimeout = (f, ms) => timers.push({ f, at: now + ms }); w.clearTimeout = (n) => { if (timers[n - 1]) timers[n - 1].f = null; };
+  w.browser.tabs = { getCurrent: async () => ({ id: 7 }), remove: async (id) => { closed.push(id); } };
+  const pass = async (ms) => { now += ms; for (const t of timers) if (t.f && t.at <= now) { const f = t.f; t.f = null; f(); } await tick(); };
+  d.addEventListener('click', (e) => e.preventDefault(), true);`;
+
+test('follow page: its own tab closes a moment after Added, not when the Dashboard link is taken, never otherwise', { skip: skipChromium }, () => {
+  const run = (opts, steps) => page('follow', followStub(opts) + CLOSING, `${steps} out.closed = closed;`, { query: QUERY }).closed;
+  const added = `onMessage({ type: 'done', ok: true, name: 'A', count: 1 });`;
+  assert.deepEqual(run({ granted: ALL }, `${added} await pass(2400);`), [], 'the words stay long enough to be read');
+  assert.deepEqual(run({ granted: ALL }, `${added} await pass(2500);`), [7]);
+  assert.deepEqual(run({ granted: ALL }, `${added} await pass(1000); d.querySelector('#list a').click(); await pass(60000);`), [], 'the Dashboard link wins');
+  assert.deepEqual(run({ granted: ALL }, `onMessage({ type: 'done', ok: false, reason: 'The page showed no posts.' }); await pass(60000);`), [], 'not added');
+  assert.deepEqual(run({ grant: false }, `d.getElementById('allow').click(); await tick(); await pass(60000);`), [], 'refused');
+  assert.deepEqual(run({ followedAlready: true }, `await pass(60000);`), [], 'already followed');
+  assert.deepEqual(run({ granted: ALL }, `onDisconnect(); await pass(60000);`), [], 'barefeed restarted');
+});
+
