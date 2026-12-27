@@ -15,6 +15,21 @@ const FAST = { load: 60, step: 40, read: 200, retry: 5, wait: { tab: 30, window:
 const good = { posts: 12, pictures: 0.5, single: false, ok: true, why: '' };
 const none = { posts: 0, pictures: 0, single: false, ok: false, why: 'no posts found' };
 
+// The check and bg.js tests run on a made-up clock: it moves 1 ms only when all work due has run. So a busy machine cannot use
+// up a wait of a few ms before the next reading, and every time in them (FAST, sleep, Date.now) is the same on any machine.
+const timed = (name, run) => test(name, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  let done = false;
+  const result = run().finally(() => { done = true; });
+  result.catch(() => {});
+  while (!done) {
+    await new Promise(setImmediate);
+    if (Date.now() >= 60000) throw new Error('the test did not end within a minute on its clock');
+    t.mock.timers.tick(1);
+  }
+  await result;
+});
+
 // A browser with tabs and windows. `page(way, attempt)` says what one reading in a tab of that way gives: a reading, 'gone'
 // (the page loaded anew under the reader), 'hang' (the script never returns).
 function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], focused = true, store = {}, origins = [] } = {}) {
@@ -77,13 +92,13 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
 const checked = async (o = {}, opts = {}) => { const b = fakeBrowser(o); const r = await createChecker(b, FAST).check('https://a.example/x', { homeWindowId: 1, ...opts }); return { r, b }; };
 const WHY = { nothing: /showed no posts\. The site may be blocking/, open: /could not be opened, or took too long/, elsewhere: /sends barefeed on to another site/, article: /read as one article/ };
 
-test('check: a good hidden tab is enough; muted and closed, no window', async () => {
+timed('check: a good hidden tab is enough; muted and closed, no window', async () => {
   const { r, b } = await checked();
   assert.deepEqual(r, { ok: true, way: 'tab' });
   assert.deepEqual([b.log.opened, b.log.windows.length, b.log.closed.length, b.log.muted.length, b.live.size], [['tab'], 0, 1, 1, 0]);
 });
 
-test('check: each failing hidden reading is tried in a window the size of the front one, focus given back', async () => {
+timed('check: each failing hidden reading is tried in a window the size of the front one, focus given back', async () => {
   for (const bad of [none, { ...good, ok: false, why: 'posts missing links' }, { ...good, posts: 3 }, { ...good, single: true }]) {
     let told = 0;
     const { r, b } = await checked({ page: (way) => (way === 'tab' ? bad : good) }, { onWindow: () => told++ });
@@ -94,7 +109,7 @@ test('check: each failing hidden reading is tried in a window the size of the fr
   assert.deepEqual(b.log.focus, [], 'the front window had no focus: none is taken');
 });
 
-test('check: lost pictures move on to the window; fewer pictures there are accepted', async () => {
+timed('check: lost pictures move on to the window; fewer pictures there are accepted', async () => {
   assert.equal(lostPictures(0.92, 0.38), true);
   assert.equal(lostPictures(0.92, 0.5), false);
   assert.equal(lostPictures(0.3, 0.14), true);
@@ -105,7 +120,7 @@ test('check: lost pictures move on to the window; fewer pictures there are accep
   assert.deepEqual((await checked({ page: () => ({ ...good, pictures: 0 }) }, { pictures: 0.92 })).r, { ok: true, way: 'window' });
 });
 
-test('check: no posts is read again until the page shows them, also after it loaded anew', async () => {
+timed('check: no posts is read again until the page shows them, also after it loaded anew', async () => {
   const late = await checked({ page: (way, n) => (n === 1 ? none : n === 2 ? 'gone' : good) });
   assert.deepEqual([late.r, late.b.log.opened], [{ ok: true, way: 'tab' }, ['tab']], 'the same tab is kept');
   let windowReads = 0;
@@ -115,7 +130,7 @@ test('check: no posts is read again until the page shows them, also after it loa
   assert.equal(never.b.live.size, 0);
 });
 
-test('check: a reading that is not good enough is taken again: bad then good, an article then the list, a failed read between', async () => {
+timed('check: a reading that is not good enough is taken again: bad then good, an article then the list, a failed read between', async () => {
   const sidebar = { ...good, posts: 10, ok: false, why: 'posts missing links' };
   for (const first of [sidebar, { ...good, single: true }, { ...good, posts: 2 }]) {
     let reads = 0;
@@ -135,7 +150,7 @@ test('check: a reading that is not good enough is taken again: bad then good, an
   assert.deepEqual([thin.r.way, reads.tab], ['window', 1], 'lost pictures: straight to the window, no second reading');
 });
 
-test('check: plain reasons, and everything closed: stuck script, another site, article, quality, too few', async () => {
+timed('check: plain reasons, and everything closed: stuck script, another site, article, quality, too few', async () => {
   const stuck = await checked({ page: () => 'hang' });
   assert.match(stuck.r.reason, WHY.open);
   assert.equal(stuck.b.live.size, 0);
@@ -147,7 +162,7 @@ test('check: plain reasons, and everything closed: stuck script, another site, a
   assert.match((await checked({ page: () => ({ ...good, posts: 2 }) })).r.reason, /Only 2 posts were found/);
 });
 
-test('check: stopped midway closes what it opened and says so', async () => {
+timed('check: stopped midway closes what it opened and says so', async () => {
   const b = fakeBrowser({ page: () => 'hang' }), stop = new AbortController();
   const run = createChecker(b, { ...FAST, step: 5000 }).check('https://a.example/', { homeWindowId: 1, signal: stop.signal });
   await sleep(20);
@@ -157,7 +172,7 @@ test('check: stopped midway closes what it opened and says so', async () => {
   assert.deepEqual([b.live.size, b.log.opened], [0, ['tab']]);
 });
 
-test('check: a leftover sweep closes only tabs this add-on muted', async () => {
+timed('check: a leftover sweep closes only tabs this add-on muted', async () => {
   const b = fakeBrowser({ tabs: [
     { id: 1, mutedInfo: { muted: false } },
     { id: 2, mutedInfo: { muted: true, reason: 'user' } },
@@ -186,7 +201,7 @@ async function follow(b, url, name = 'A site') {
 }
 const pages = (b) => (b.store.follows ? b.store.follows.pages : []);
 
-test('follows: a good check adds the page without its #fragment, with the way that worked; the same address once', async () => {
+timed('follows: a good check adds the page without its #fragment, with the way that worked; the same address once', async () => {
   const b = background();
   const done = await follow(b, 'https://a.example/news?tab=new#top', `  A\n site\u202e ${'x'.repeat(90)}`);
   assert.equal(done.ok, true);
@@ -200,7 +215,7 @@ test('follows: a good check adds the page without its #fragment, with the way th
   assert.deepEqual([...b.granted], ['https://a.example/*'], 'kept: a followed page needs it');
 });
 
-test('follows: two added at once both land; a page not added leaves no one-site permission behind, unless another page needs it', async () => {
+timed('follows: two added at once both land; a page not added leaves no one-site permission behind, unless another page needs it', async () => {
   const b = background({ page: (way, n, url) => (url.includes('bad') ? none : good) });
   await Promise.all([follow(b, 'https://a.example/1'), follow(b, 'https://a.example/2')]);
   assert.equal(pages(b).length, 2);
@@ -211,7 +226,7 @@ test('follows: two added at once both land; a page not added leaves no one-site 
   assert.deepEqual([...b.granted], ['https://a.example/*']);
 });
 
-test('follows: the Follow tab closing midway stops, closes, adds nothing and gives an old one-site permission back', async () => {
+timed('follows: the Follow tab closing midway stops, closes, adds nothing and gives an old one-site permission back', async () => {
   const b = background({ page: () => 'hang' });
   const p = b.port();
   b.granted.add('https://a.example/*');
@@ -223,14 +238,14 @@ test('follows: the Follow tab closing midway stops, closes, adds nothing and giv
   assert.deepEqual([b.live.size, pages(b), [...b.granted]], [0, [], []]);
 });
 
-test('follows: a restart takes back the one-site permissions no followed page needs, and nothing wider', async () => {
+timed('follows: a restart takes back the one-site permissions no followed page needs, and nothing wider', async () => {
   const again = background({ store: { follows: { v: 1, pages: [{ url: 'https://kept.example/x', name: 'K' }] } }, origins: ['https://kept.example/*', 'https://left.example/*', ...ALL, '<all_urls>', '*://*/*'], tabs: [{ id: 4, mutedInfo: { muted: true, extensionId: 'me@barefeed' } }] });
   await sleep(40);
   assert.deepEqual([...again.granted], ['https://kept.example/*', ...ALL, '<all_urls>', '*://*/*'], 'only our own one-site kind is removed');
   assert.deepEqual(again.log.closed, [4]);
 });
 
-test('follows: the all-sites permission stays after a failed check, a closed page, unfollow and a restart', async () => {
+timed('follows: the all-sites permission stays after a failed check, a closed page, unfollow and a restart', async () => {
   const b = background({ origins: ALL, page: (way, n, url) => (url.includes('bad') ? none : url.includes('hang') ? 'hang' : good) });
   const run = async (url) => { const p = b.port(); p.say({ type: 'check', url, name: 'A' }); return p; };
   assert.equal((await (await run('https://a.example/bad')).until('done')).ok, false);
@@ -251,7 +266,7 @@ test('follows: the all-sites permission stays after a failed check, a closed pag
   assert.deepEqual([...again.granted], ALL, 'restart');
 });
 
-test('follows: unfollow takes effect and gives an old one-site permission back only when no other followed page needs it', async () => {
+timed('follows: unfollow takes effect and gives an old one-site permission back only when no other followed page needs it', async () => {
   const b = background();
   await follow(b, 'https://a.example/1');
   await follow(b, 'https://a.example/2');
@@ -261,7 +276,7 @@ test('follows: unfollow takes effect and gives an old one-site permission back o
   assert.deepEqual([pages(b), [...b.granted]], [[], []]);
 });
 
-test('follows: a web page or content script can neither add, remove nor list; it may only ask about its own tab', async () => {
+timed('follows: a web page or content script can neither add, remove nor list; it may only ask about its own tab', async () => {
   const b = background();
   await follow(b, 'https://a.example/x');
   assert.equal(await b.send({ type: 'bf-unfollow', url: 'https://a.example/x' }, web('https://a.example/x')), undefined);
@@ -277,7 +292,7 @@ test('follows: a web page or content script can neither add, remove nor list; it
   assert.deepEqual(await b.send({ type: 'bf-follow-state' }, web('https://a.example/x#part')), { followed: true });
 });
 
-test('follows: nothing from private windows', async () => {
+timed('follows: nothing from private windows', async () => {
   const b = background();
   const priv = web('https://a.example/', { incognito: true });
   assert.deepEqual(await b.send({ type: 'bf-follow-state' }, priv), { hidden: true });
@@ -287,7 +302,7 @@ test('follows: nothing from private windows', async () => {
   assert.deepEqual([p.dropped(), b.log.made, b.store], [true, undefined, {}]);
 });
 
-test('follows: + opens our Allow tab beside the page, with the address from the tab; "Following" opens the list', async () => {
+timed('follows: + opens our Allow tab beside the page, with the address from the tab; "Following" opens the list', async () => {
   const b = background();
   await b.send({ type: 'bf-follow-open', name: 'A site', pictures: 0.5, url: 'https://evil.example/' }, web('https://a.example/r/x?s=new#c'));
   const made = b.log.made[0], u = new URL(made.url);
@@ -297,7 +312,7 @@ test('follows: + opens our Allow tab beside the page, with the address from the 
   assert.equal(b.log.made[1].url, 'moz-extension://abc/following/following.html');
 });
 
-test('follows: Clear on the stats page leaves the list alone', async () => {
+timed('follows: Clear on the stats page leaves the list alone', async () => {
   const b = background();
   await follow(b, 'https://a.example/x');
   await b.send({ type: 'bf-count', reading: true, posts: 3 }, web('https://a.example/x'));
@@ -311,6 +326,17 @@ test('manifest: site permissions are optional, none given at install; our pages 
   assert.equal(m.host_permissions, undefined);
   assert.equal(m.web_accessible_resources, undefined);
   assert.equal(m.background.type, 'module');
+});
+
+test('manifest: every icon it names is a PNG of exactly the stated size', () => {
+  const m = JSON.parse(read('manifest.json'));
+  const named = [...Object.entries(m.icons), ...Object.entries(m.action.default_icon)];
+  assert.equal(named.length, 7);
+  for (const [size, file] of named) {
+    const png = fs.readFileSync(path.join(EXT, file));
+    assert.equal(png.toString('latin1', 0, 8), '\x89PNG\r\n\x1a\n', file);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [+size, +size], file);
+  }
 });
 
 // ---- the two pages ----
