@@ -7,7 +7,7 @@
 //     els   = element(s) of one DOM-shape item (several sibling rows for e.g. Hacker News), read as one block; they never
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
-//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, headLink, x, y, w, h, dbg, facts? | segs? }]
+//   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, headLink, x, y, w, h, dbg, comment?, facts? | segs? }]
 //     headLink: only when link is null (normalize.mjs headlineLinked takes it up once the route is chosen).
 //     segs (tree-finder blocks) / facts.segs: the block's text pieces with their structure, for rich.mjs.
 export function readFields(reqs, opts = {}) {
@@ -43,7 +43,17 @@ export function readFields(reqs, opts = {}) {
     if (hrefs.some((h) => h && person(h))) return person;
     return (h) => pictured.has(h) && /\/c\/[^/]+\/?$/i.test((parts(h) || { path: '' }).path);
   };
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, inProfile, isProfilePage, authorPages };   // pure helpers (no DOM)
+  // ---- comments: the one definition of an element the page itself marks as a comment, a reply or their section ----
+  // Whole names only: a post card's "comment-count" or a wrapper's "has-comments" says nothing, and neither does an element that
+  // holds the page's title.
+  const COMMENT_NAME = /^(?:comments?|commentlist|commentarea|replies|reply)(?:[-_](?:tree|list|thread|section|area|item|node|body|wrapper|container))?(?:[-_]?\d+)?$/i;
+  const isComment = (e) => !/^(?:HTML|BODY|MAIN)$/.test(e.tagName) && (
+    /-(?:comment|reply)(?:-(?:tree|list|thread|item|node))?$/.test(e.localName)
+    || /schema\.org\/Comment$/i.test(e.getAttribute('itemtype') || '') || /(?:^|\s)comment(?:\s|$)/.test(e.getAttribute('itemprop') || '')
+    || /(?:^|[-_])comment(?:[-_](?:item|tree|list|thread|section|wrapper))?$/i.test(e.getAttribute('data-testid') || '')
+    || /^(?:comments?|replies)$/i.test(e.getAttribute('aria-label') || '')
+    || [e.id, ...e.classList].some((n) => COMMENT_NAME.test(n))) && !e.querySelector('h1');
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, inProfile, isProfilePage, authorPages, isComment };   // pure helpers
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -337,7 +347,10 @@ export function readFields(reqs, opts = {}) {
       dbg.time_anchor = [pa, ...pa.querySelectorAll('*')].slice(0, 15).map((e) => e.tagName.toLowerCase() + '[' + e.getAttributeNames().join(',') + ']');
     }
     const r = el.getBoundingClientRect();
+    let comment = false;   // the block is a comment, or sits in a comment section
+    for (let e = req.els ? req.els[0] : el; e && !comment; e = e.parentElement || e.getRootNode().host) comment = isComment(e);
     const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, headLink: link ? null : headlineLink(el, anchors), y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
+    if (comment) res.comment = true;
     if (req.facts) res.facts = readFacts(req.els || [el]);
     else if (ref != null) res.segs = textPieces([el], { deep: true, skip: unseen, shows: () => true });
     out.push(res);
@@ -350,5 +363,6 @@ export const dateOf = (v) => readFields('helpers').dateOf(v);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
 export const inProfile = (path) => readFields('helpers').inProfile(path);
 export const authorPages = (links) => readFields('helpers').authorPages(links);
+export const isComment = (e) => readFields('helpers').isComment(e);
 // Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ',' + JSON.stringify({ base }) + ')'
 export const IN_PAGE = `(${readFields.toString()})`;

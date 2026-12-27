@@ -64,7 +64,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs), m.segs, author, m.link ? [m.link] : []),
     images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
-    ...(m.headLink ? { headLink: m.headLink } : {}),
+    ...(m.headLink ? { headLink: m.headLink } : {}), ...(m.comment ? { comment: true } : {}),
     time: m.time || null,
     y: m.y, h: m.h, x: m.x, w: m.w, dbg: m.dbg,
     time_text: relTime(block), source: site, headlines: m.headlines,

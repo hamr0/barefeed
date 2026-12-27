@@ -3,7 +3,7 @@
 // Runs in the background; needs the host permission of the address. It stores nothing.
 //   createChecker(browser, times?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), sweep() }
 //   check -> { ok: true, way: 'tab' | 'window' } or { ok: false, reason: one plain sentence }
-import { FLOOR } from '../extract/quality.mjs';
+import { FLOOR, THREAD_WHY } from '../extract/quality.mjs';
 
 export const TIMES = {
   load: 20000,                 // a page to finish loading
@@ -22,6 +22,7 @@ const WHY = {
   elsewhere: 'The page sends barefeed on to another site.',
   nothing: 'The page showed no posts. The site may be blocking automatic reading.',
   article: 'The page was read as one article, not as a list of posts.',
+  thread: THREAD_WHY,
 };
 const named = (name) => Object.assign(new Error(name), { name });
 
@@ -44,6 +45,7 @@ function endReading() { if (globalThis.__barefeedLayer) globalThis.__barefeedLay
 // Why a reading is not good enough; '' = good.
 export function verdict(got) {
   if (!got) return WHY.open;
+  if (got.thread) return WHY.thread;
   if (got.single) return WHY.article;
   if (!got.posts) return WHY.nothing;
   if (!got.ok) return `The reading was not good enough: ${got.why}.`;

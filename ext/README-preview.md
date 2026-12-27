@@ -1,6 +1,6 @@
 # barefeed preview (Firefox)
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only things stored, both in this browser, are a small set of counts (see The counts) and the list of pages you follow (see Following pages), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, and, when you follow a page, one visit by barefeed to that page to check it.
+A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only things stored, both in this browser, are a small set of counts (see The Dashboard) and the list of pages you follow (see Following pages), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, and, when you follow a page, one visit by barefeed to that page to check it.
 
 ## Build
 
@@ -16,15 +16,16 @@ Needs Firefox 148 or newer: a fetched next page goes through the browser's HTML 
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. "Load Temporary Add-on...", pick `ext/manifest.json`.
-3. Optional: pin the "barefeed preview" button to the toolbar.
+3. The barefeed button is put on the toolbar; the Read button appears in the address bar on web pages.
 
 A temporary add-on disappears when Firefox restarts; load it again. Rebuild and press "Reload" on the add-on's card after any code change.
 
 ## Use
 
-1. Open a page, click the barefeed button (or press Alt+Shift+B). Firefox may ask for no permission; it only touches the tab you clicked.
-2. The layer covers the page: a small bar on top (the pill, loading progress, + to follow the page, Stats, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
-3. Esc, the Close button, or clicking the barefeed button again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
+1. Open a page and press **Read**: the barefeed button in the address bar, or Alt+Shift+U. Firefox may ask for no permission; it only touches the tab you used it on. A second press closes the reading. On a page it cannot read, the toolbar button shows "N/A" and both buttons say why in their tooltip. Firefox hides the address bar button in windows 600 px wide or narrower; the popup and the shortcut stay.
+   The **b** button on the toolbar opens a small menu: **Read this page** (greyed out where the page cannot be read) and **Dashboard**, with the version at the foot.
+2. The layer covers the page: a small bar on top (the pill, loading progress, + to follow the page, Dashboard, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
+3. Esc, the Close button, or pressing Read again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
 5. If the site advertises a feed, "Use this site's feed" appears in the bar and redraws from that feed. "Read the page again" goes back.
 6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with an amber pill; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with an amber pill.
@@ -36,9 +37,9 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window.
 2. A barefeed tab opens. The first time, press **Allow**: Firefox asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
 3. barefeed opens the page by itself in a hidden tab, reads it and closes it. A reading that is not good enough (no posts, a failed self-check, fewer than 4 posts, one article) is taken again for a while, about 15 seconds in the hidden tab, because the page may still be filling in. When that does not work, or far fewer pictures show than you just saw, it tries a window of its own (read again for about 45 seconds), which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
-4. **Added** or **Not added** with the reason. "Following" in the bar, a link on that screen, or one on the Stats page opens the list, with Unfollow on each entry.
+4. **Added** or **Not added** with the reason. "Following" in the bar or a link on that screen opens the Dashboard, which lists the followed pages with Unfollow on each.
 
-- Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added and which way worked (`tab` or `window`). Only `bg.js` writes it. Clear on the Stats page leaves it alone.
+- Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added and which way worked (`tab` or `window`). Only `bg.js` writes it. Clear counts on the Dashboard leaves it alone.
 - The permission for all sites stays: after Unfollow, after a failed or stopped check, and after a reload. You can take it back in Firefox's add-on settings; + then asks again.
 - A permission for one site, given to an earlier version, still works for that site. It is given back when no followed page on that site is left.
 - Tabs left over by an earlier run (the add-on was reloaded midway) are closed at the next start. barefeed knows them by the mute it puts on them, so a tab of yours is never closed.
@@ -53,9 +54,9 @@ To test the approval (use pages on sites you have not allowed before):
 
 By default only the pill says how the page was read: **Page**, **RSS** or **Article**. It turns amber, with a short reason, when the reading is in doubt ("Page · posts merged together", "RSS · page could not be read well", "Page · site feed didn't load", "Nothing could be read"). Press it to show or hide the details, the caption and stats strip below: paste those when something goes wrong. The bar shows "loading… 23/50" while posts load, and "no more posts found" after a press of "Load 50 more" that brought nothing.
 
-## The counts
+## The Dashboard
 
-"Stats" in the bar (or the add-on's Options) opens a page with this month's counts: posts and articles read, ads hidden, sites; for each site with something hidden (and at least 10 posts and hidden items) the share of posts, ads, and reposts and suggestions; and how often each site was read, from what, and whether readings failed. Earlier months can be picked once there are any. "Clear" removes everything after asking.
+"Dashboard" in the popup or in the bar (or the add-on's Options) opens one page in the newspaper's look. Across the top: the version, the month (earlier months can be picked once there are any), and the month's totals: volumes generated (0 until newspapers are stored), posts read, articles read, ads hidden, sites. Then two columns, one on a narrow screen: the pages you follow, with Unfollow; and, for each site with something hidden (and at least 10 posts and hidden items), the share of posts, ads, and reposts and suggestions, then how often each site was read, from what, and whether readings failed. "Clear counts" removes the counts after asking, never the followed pages.
 
 - Kept in `storage.local` under the one key `stats`: a version number and, per month and per site (host without "www."), numbers only. Never post text, titles, names, addresses or paths. Nothing from private windows. Months older than 12 are dropped. Only the background script (`bg.js`) writes it.
 - A reading is one press of the button. "Load more" adds to the same reading. Switching between page and feed view adds nothing.
@@ -109,7 +110,7 @@ Part of the details behind the pill.
 - When scrolling brings nothing, Load more looks for the page's own "Show more" / "Load more" / "More" / "Next" control after the last post (or a rel=next link). A button is pressed; a link to another page of the same site is fetched and its items are put at the end of the list under the layer (taken out again when the layer closes), page after page, each page once. Menus, navigation, form buttons and links to other sites are never used. A page that blocks the fetch is said in the note. The strip note says how often the control was used.
 - While Load more reads, the layer is taken off the screen for the length of the read, so the readers never mistake the layer's own cards for the page's list.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
-- Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge.
+- Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge on the toolbar button.
 - Automated tests run on saved pages in headless Chromium only; behaviour in Firefox is checked by hand (all M1 live checks passed, 2026-12-23).
 
 ## Pages to try

@@ -9,8 +9,9 @@ import { findShape, readShape } from '../lib/extract/shape.mjs';
 import { createShapeSession } from '../lib/extract/shape-session.mjs';
 import { normPost, splitNonPosts, headlineLinked } from '../lib/extract/normalize.mjs';
 import { buildStats } from '../lib/extract/stats.mjs';
-import { qualityCheck, pictureShare, FLOOR } from '../lib/extract/quality.mjs';
+import { qualityCheck, pictureShare, FLOOR, THREAD_WHY } from '../lib/extract/quality.mjs';
 import { readArticle, articleBeats } from '../lib/extract/article.mjs';
+import { readThread } from '../lib/extract/thread.mjs';
 import { prune } from '../vendor/prune.js';
 import { formatTree } from '../vendor/aria.js';
 import { createLayer } from './draw.mjs';
@@ -198,7 +199,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
-  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null };
+  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, thread: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null };
 
   const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
   const scroll0 = [window.scrollX, window.scrollY];
@@ -231,7 +232,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // The caption: what was drawn and where it came from, in plain words.
   const PAGE_HOW = { 3: 'labelled feed (tree finder)', 4: 'repeated blocks (DOM shape)' };
   const NETWORKS = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
-  const TAG_RSS = 'RSS', TAG_ARTICLE = 'Article', PAGE_TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };   // 'Protocol' is for a protocol route actually read: the preview reads none
+  const TAG_RSS = 'RSS', TAG_ARTICLE = 'Article', TAG_POST = 'Post', PAGE_TAG = { 3: 'Page · labelled', 4: 'Page · DOM' };   // 'Protocol' is for a protocol route actually read: the preview reads none
   const caption = () => {
     if (s.mode === 'feed') {
       if (s.fallback) return { tag: TAG_RSS, text: `This page is many sections (${s.check.problems.join('; ')}); showing its RSS feed.`, tone: 'warn', action: { label: 'Show page reading anyway', fn: () => handlers.usePage() } };
@@ -241,6 +242,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     if (s.failed) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
     if (!s.page || !s.stats) return { tag: '', text: proto + 'Reading the page...', tone: 'info' };
     if (!s.posts.length) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
+    if (s.thread && !s.posts[0].article) return { tag: TAG_POST, text: proto + 'One post; its comments are not shown', tone: 'info' };
     if (s.single) return { tag: TAG_ARTICLE, text: proto + 'Article (Readability)', tone: 'info' };
     const tag = PAGE_TAG[s.stats.route.id] || 'Page';
     const how = `Read from the page — ${PAGE_HOW[s.stats.route.id] || s.stats.route.name}`;
@@ -252,7 +254,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     if (s.failed || (s.stats && !s.posts.length)) return { text: 'Nothing could be read', warn: true };
     if (!s.stats) return { text: 'Reading…', warn: false };
     if (s.mode === 'feed') return s.fallback ? { text: 'RSS · page could not be read well', warn: true } : { text: 'RSS', warn: false };
-    if (s.single) return { text: 'Article', warn: false };
+    if (s.single) return { text: s.thread && !s.posts[0].article ? 'Post' : 'Article', warn: false };
     const why = s.check && !s.check.ok ? s.check.reasons[0] : s.feedError ? "site feed didn't load" : '';
     return why ? { text: `Page · ${why}`, warn: true } : { text: 'Page', warn: false };
   };
@@ -284,13 +286,14 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const askFollow = async () => { const a = await tell({ type: 'bf-follow-state' }); if (a && !s.closed) { known = a; refresh(); } };
   const onShow = () => { if (document.visibilityState === 'visible') askFollow(); };   // back from the Allow page or the list
   const whyNot = () => {
+    if (s.thread) return THREAD_WHY;
     if (s.mode === 'feed') return "barefeed can follow only a page it reads itself; this is the site's feed";
     if (!s.posts.length) return 'barefeed could not read this page';
     if (!s.check || !s.check.ok) return `this reading may be unreliable: ${s.check ? s.check.reasons[0] : 'the reading failed'}`;
     return s.posts.length < FLOOR.minPosts ? `too few posts on this page (at least ${FLOOR.minPosts} are needed)` : '';
   };
   const followButton = () => {
-    if (!known || known.hidden || !readDone || s.single) return { state: 'hidden' };
+    if (!known || known.hidden || !readDone || (s.single && !s.thread)) return { state: 'hidden' };
     if (known.followed) return { state: 'following' };
     const why = whyNot();
     return why ? { state: 'off', why } : { state: 'on' };
@@ -343,7 +346,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     follow: () => tell(known && known.followed ? { type: 'bf-open-following' } : { type: 'bf-follow-open', name: siteName, pictures: pictureShare(s.posts) }),
   };
   const layer = createLayer(handlers);
-  const reading = () => ({ posts: s.posts.length, pictures: pictureShare(s.posts), single: s.single, ok: s.mode === 'page' && !!(s.check && s.check.ok), why: (s.check && s.check.reasons[0]) || '' });   // for the check behind +
+  const reading = () => ({ posts: s.posts.length, pictures: pictureShare(s.posts), single: s.single, thread: s.thread, ok: s.mode === 'page' && !!(s.check && s.check.ok), why: (s.check && s.check.reasons[0]) || '' });   // for the check behind +
   const handle = { close, host: layer.host, state: s, reading, loadMore: (o) => loadMore(o) };
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
@@ -369,13 +372,19 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
     timings.read = ms(t);
     if (s.closed) return { closed: true };
-    // one post or article, not a list: Readability's main text is the reading
+    // one post or article, not a list: Readability's main text is the reading; on a single post's page, that post alone
     const art = readArticle(document, { site, base, lib: readabilityLib });
-    if (articleBeats(art, s.page.posts)) {
-      const posts = [normPost(art.post, 4)];
-      s.single = true;
+    const beats = articleBeats(art, s.page.posts.filter((p) => !p.comment));   // comments are no list to weigh the article against
+    const thread = readThread(document, s.page.posts, { site, base, art: beats ? art : null });
+    if (thread || beats) {
+      const posts = thread ? (thread.post ? [thread.post] : []) : [normPost(art.post, 4)];
+      s.single = true; s.thread = !!thread;
       s.page.posts = posts;
-      s.page.stats = buildStats({ route: { id: 4, reason: 'one article: its main text, found by Readability' }, found: 1, posts });
+      s.page.stats = buildStats({ route: { id: 4, reason: thread ? 'a single post: the post alone' : 'one article: its main text, found by Readability' }, found: posts.length, posts });
+    } else if (s.page.posts.some((p) => p.comment)) {   // a comment among a list's posts is never shown
+      const { route, found, dropped } = s.page.stats, posts = s.page.posts.filter((p) => !p.comment);
+      s.page.stats = buildStats({ route, found, posts, dropped: { ...dropped, nonpost: dropped.nonpost + s.page.posts.length - posts.length } });
+      s.page.posts = posts;
     }
     s.check = qualityCheck(s.page.posts);
     show(s.page.posts, s.page.stats);
@@ -404,7 +413,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     const res = await apart(async () => (route === 3 ? s.page.tree.session.read(snapshot(), s.screen++) : s.shapeSession.read()));
     itemsRead += res.fresh;
     const raw = route === 3 ? res.posts.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3))) : res.posts;
-    return splitNonPosts(raw).posts.filter((p) => { const k = postKeyOf(p); if (shown.has(k)) return false; shown.add(k); return true; });
+    return splitNonPosts(raw).posts.filter((p) => { if (p.comment) return false; const k = postKeyOf(p); if (shown.has(k)) return false; shown.add(k); return true; });
   }
   function updateStats(route, all) {
     const drops = route === 3 ? treeDrops(s.page.tree.session.result()) : { ...s.shapeSession.result().drops };

@@ -41,9 +41,9 @@ test('manifest: MV3 keys Firefox reads, files it names exist', () => {
   assert.match(m.browser_specific_settings.gecko.id, /@/);
   assert.equal(m.browser_specific_settings.gecko.strict_min_version, '148.0', 'the first Firefox with Element.setHTML, which a fetched next page goes through');
   assert.deepEqual(m.background.scripts, ['bg.js']);
-  assert.ok(m.action && m.permissions.includes('activeTab') && m.permissions.includes('scripting'));
+  assert.ok(m.action && m.page_action && m.permissions.includes('activeTab') && m.permissions.includes('scripting'));
   assert.equal(m.host_permissions, undefined);
-  assert.ok(m.commands._execute_action.suggested_key.default);
+  assert.ok(m.commands._execute_page_action.suggested_key.default);
   assert.ok(fs.existsSync(path.join(EXT, 'bg.js')));
   assert.match(fs.readFileSync(path.join(EXT, 'bg.js'), 'utf8'), /dist\/barefeed\.js/);
 });
@@ -1253,19 +1253,19 @@ const first = (o) => o.msgs.find((m) => m.reading);
 const NEWS = { base: 'https://news.test/' };
 const sent = 'out.msgs = globalThis.__msgs;';
 
-test('pill: by default only it and the controls show; pressing it shows and hides the details; "Stats" asks for the stats page', { skip: skipChromium || skipBuild }, () => {
+test('pill: by default only it and the controls show; pressing it shows and hides the details; "Dashboard" asks for the Dashboard', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(listPage('', false), scenario(`${pillFacts} const r = layerOf(), p = r.querySelector('.pill'), d = r.querySelector('.details');
     const state = () => [p.getAttribute('aria-expanded'), d.checkVisibility()];
     out.opensOn = r.activeElement.textContent; out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
     p.focus(); out.focused = r.activeElement === p;
     out.bar = [...r.querySelectorAll('.bar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent); out.progress = r.querySelector('.progress').textContent;
     out.a = state(); p.click(); out.b = state(); out.strip = d.textContent; p.click(); out.c = state();
-    [...r.querySelectorAll('button')].find((b) => b.textContent === 'Stats').click(); ${sent}`, { pre: spy }), NEWS);
+    [...r.querySelectorAll('button')].find((b) => b.textContent === 'Dashboard').click(); ${sent}`, { pre: spy }), NEWS);
   assert.deepEqual(o.pill, ['Page', false]);
   assert.equal(o.opensOn, 'Close (Esc)');
   assert.deepEqual(o.tag, ['BUTTON', 'button', true]);
   assert.equal(o.focused, true);
-  assert.deepEqual(o.bar, ['Page', 'Stats', 'Close (Esc)']);
+  assert.deepEqual(o.bar, ['Page', 'Dashboard', 'Close (Esc)']);
   assert.equal(o.progress, '');
   assert.deepEqual([o.a, o.b, o.c], [['false', false], ['true', true], ['false', false]]);
   assert.match(o.strip, /Read from the page.*route \d.*found 8/);
@@ -1351,7 +1351,7 @@ test('counted: a load that ends among dropped posts leaves the numbers up to dat
 test('a background that fails or is gone does not break the reading', { skip: skipChromium || skipBuild }, () => {
   for (const send of ["() => { throw new Error('gone'); }", "() => Promise.reject(new Error('storage failed'))", '() => undefined']) {
     const o = runInPage(nextPage, scenario(`${press} out.n0 = L.state.posts.length; out.n1 = await press(); out.cards = layerOf().querySelectorAll('article').length; out.pill = layerOf().querySelector('.pill').textContent;
-      [...layerOf().querySelectorAll('button')].find((b) => b.textContent === 'Stats').click();`, { pre: `${pagesOf('/news?p=')} globalThis.browser = { runtime: { sendMessage: ${send} } };`, runOpts: ', autoFill: false' }), { base: 'https://news.test/news' });
+      [...layerOf().querySelectorAll('button')].find((b) => b.textContent === 'Dashboard').click();`, { pre: `${pagesOf('/news?p=')} globalThis.browser = { runtime: { sendMessage: ${send} } };`, runOpts: ', autoFill: false' }), { base: 'https://news.test/news' });
     assert.ok(o.n1 > o.n0, send);
     assert.equal(o.cards, o.n1);
     assert.equal(o.pill, 'Page');
@@ -1410,7 +1410,7 @@ test('+: a page read well offers it; pressing asks the background with the site 
   assert.deepEqual(o.msgs.find((m) => m.type === 'bf-follow-open'), { type: 'bf-follow-open', name: 'Gazette', pictures: 0.5 });
   assert.deepEqual([o.later, o.laterHidden], ['Following', false]);
   assert.equal(o.msgs.at(-1).type, 'bf-open-following');
-  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, ok: true, why: '' });
+  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, thread: false, ok: true, why: '' });
 });
 
 test('+: off with the plain reason when the page was not read well enough', { skip: skipChromium || skipBuild }, () => {
@@ -1434,4 +1434,193 @@ test('+: not there on a single article, in a private window, or in the check\'s 
 test('+: nothing before the first reading, and nothing in a private window', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(`<!doctype html><body><main>${FOLLOWABLE}</main></body>`, scenario(`await run; out.after = layerOf().querySelector('.follow').hidden;`, { pre: `globalThis.browser = { runtime: { sendMessage: async (m) => (m.type === 'bf-follow-state' ? { hidden: true } : undefined) } };` }).replace("await globalThis.__barefeed.run({ settleMs: 20 });", "const run = globalThis.__barefeed.run({ settleMs: 20 }); out.before = document.getElementById('barefeed-layer').shadowRoot.querySelector('.follow').hidden;"), { base: 'https://www.gazette.test/news' });
   assert.deepEqual([o.before, o.after], [true, true]);
+});
+
+// ---- a single post, with or without comments, is not a list ----
+const THREAD_WHY = 'This page is a single post, not a list of posts.';
+const threadRun = (html, base) => runInPage(`<!doctype html><body>${html}</body>`, scenario(`
+  await new Promise((done) => setTimeout(done, 100));
+  const r = layerOf(), l = globalThis.__barefeedLayer, f = r.querySelector('.follow');
+  out.reading = l.reading(); out.cards = r.querySelectorAll('article').length; out.pill = r.querySelector('.pill').textContent;
+  out.text = l.state.posts.map((p) => p.text).join('\\n'); out.links = l.state.posts.map((p) => p.link); out.images = l.state.posts.flatMap((p) => p.images).length;
+  out.follow = { hidden: f.hidden, disabled: f.disabled, why: f.disabled ? f.title : '' };`, { pre: "globalThis.browser = { runtime: { sendMessage: async (m) => (m.type === 'bf-follow-state' ? { followed: false } : undefined) } };" }), { base });
+const TOPICS = ['trains', 'bread', 'rivers', 'maps', 'chairs', 'lamps', 'boats', 'hills'];
+const said = (i) => `Invented reply number ${i}, a whole sentence about ${TOPICS[i % 8]} that is long enough to read. ${i % 2 ? 'I am a bot and this action was performed automatically.' : 'Another line of ordinary discussion here.'}`;
+const onlyThePost = (o, base, words) => {
+  assert.equal(o.cards, 1, o.text);
+  assert.doesNotMatch(o.text, /Invented reply|I am a bot/);
+  for (const w of words) assert.ok(o.text.includes(w), `${w} in: ${o.text}`);
+  assert.deepEqual(o.links, [base]);
+  assert.deepEqual([o.reading.single, o.reading.thread], [true, true]);
+  assert.deepEqual(o.follow, { hidden: false, disabled: true, why: THREAD_WHY });
+};
+
+const tagged = (post, n = 6) => `<main><shreddit-post style="display:block" permalink="/r/a/comments/b/c/">${post}</shreddit-post><shreddit-comment-tree style="display:block">${Array.from({ length: n }, (_, i) => `<shreddit-comment style="display:block;padding:12px" permalink="/r/a/comments/b/comment/c${i}/"><div><a href="/user/user_${i}/">user_${i}</a> <a href="/r/a/comments/b/comment/c${i}/"><time datetime="2026-12-0${i + 1}T10:00:00Z">${i + 1}d ago</time></a></div><div slot="comment"><p>${said(i)}</p></div><button>Reply</button></shreddit-comment>`).join('')}</shreddit-comment-tree></main>`;
+const POST_URL = 'https://forum.test/r/a/comments/b/c/';
+for (const [what, post, words] of [
+  ['a title and a picture only', '<h1>A picture of the old harbour</h1><img src="/harbour.jpg" width="400" height="300">', ['A picture of the old harbour']],
+  ['a short text', '<h1>A short question</h1><a href="/user/op/">op</a><p>Does anyone know when the ferry runs?</p>', ['A short question', 'Does anyone know when the ferry runs?']],
+]) {
+  test(`thread with comment elements, post of ${what}: the post is the one card, never the comments, and no +`, { skip: skipChromium || skipBuild }, () => {
+    onlyThePost(threadRun(tagged(post), POST_URL), POST_URL, words);
+  });
+}
+
+test('thread with no comment marks at all: the post that links to the page itself is the one card', { skip: skipChromium || skipBuild }, () => {
+  const base = 'https://social.test/@ada/100';
+  const status = (path, who, i, text) => `<div class="status" style="padding:12px"><a href="/${who}">${who}</a> <a href="${path}"><time datetime="2026-12-0${i}T10:00:00Z">${i}h</time></a><p>${text}</p></div>`;
+  const o = threadRun(`<main><div class="column">${status('/@ada/100', '@ada', 1, 'The bakery on the corner opens again on Monday, says <a href="https://elsewhere.test/news/bakery">the notice on the door</a>, at eight.')}${Array.from({ length: 6 }, (_, i) => status(`/@bo${i}/10${i + 1}`, `@bo${i}`, i + 2, said(i))).join('')}</div></main>`, base);
+  onlyThePost(o, base, ['The bakery on the corner opens again on Monday', 'the notice on the door', 'at eight']);
+});
+
+test('thread laid out as table rows (item pages of link boards): the post on top is the one card, not the rows of comments', { skip: skipChromium || skipBuild }, () => {
+  const base = 'https://board.test/item?id=1';
+  const rows = Array.from({ length: 8 }, (_, i) => `<tr class="athing comtr"><td><a href="user?id=u${i}">u${i}</a> <span class="age"><a href="item?id=${i + 2}">${i + 1} hours ago</a></span><div class="comment">${said(i)}</div></td></tr>`).join('');
+  const o = threadRun(`<center><table id="hnmain"><tbody><tr><td><a href="news">Board</a></td></tr><tr><td><table class="fatitem"><tbody><tr class="athing"><td><span class="titleline"><a href="https://elsewhere.test/plan">The plan for the old harbour bridge</a></span></td></tr><tr><td class="subtext">40 points by <a href="user?id=op">op</a> <span class="age"><a href="item?id=1">9 hours ago</a></span></td></tr></tbody></table><br><table class="comment-tree"><tbody>${rows}</tbody></table></td></tr></tbody></table></center>`, base);
+  onlyThePost(o, base, ['The plan for the old harbour bridge']);
+});
+
+test('thread whose post is one long text: read as the article it is, the comments left out, and no +', { skip: skipChromium || skipBuild }, () => {
+  const base = 'https://forum.test/r/a/comments/b/c/';
+  const body = Array.from({ length: 8 }, (_, i) => `<p>Paragraph ${i} of the post: the council of the old harbour says the report will open next year near the market, and the ferry will follow the same route.</p>`).join('');
+  const o = threadRun(tagged(`<h1>A long report from the harbour</h1>${body}`, 12), base);
+  onlyThePost(o, base, ['Paragraph 0 of the post', 'Paragraph 7 of the post']);
+});
+
+// ---- a single post is known from the page itself, however few comments it has ----
+const BODY = ['The ferry office has moved to the old harbour house, next to the bakery with the blue door.', 'Tickets are sold there from Monday, and the first boat leaves at eight in the morning.'];
+const TITLE = 'News about the ferry tickets';
+// a post element as component sites build it: a byline bar (hidden avatar label, community, age) above the title, then the text
+const element = (body = BODY.map((t) => `<p>${t}</p>`).join(''), path = '/r/a/comments/b/c/') => `<shreddit-post style="display:block" permalink="${path}"><div slot="credit-bar"><a href="/user/op/"><span>u/op avatar</span></a> <a href="/r/a/">r/harbour</a> <a href="/user/op/">u/op</a> <time datetime="2026-12-08T10:00:00Z">2d ago</time></div><h1 slot="title">${TITLE}</h1><div slot="text-body">${body}</div><button>Share</button></shreddit-post>`;
+const replies = (n) => Array.from({ length: n }, (_, i) => `<shreddit-comment style="display:block" permalink="/r/a/comments/b/comment/c${i}/"><div><a href="/user/user_${i}/">user_${i}</a> <a href="/r/a/comments/b/comment/c${i}/"><time datetime="2026-12-09T10:00:00Z">1d ago</time></a></div><div slot="comment"><p>${said(i)}</p></div>${i ? '' : `<shreddit-comment style="display:block" permalink="/r/a/comments/b/comment/n/"><p>${said(7)}</p></shreddit-comment>`}</shreddit-comment>`).join('');
+const related = `<div class="related">${Array.from({ length: 3 }, (_, i) => `<article><h3><a href="/r/a/comments/x${i}/other-${i}/">Another story ${i} from the same harbour</a></h3><a href="/r/a/comments/x${i}/other-${i}/">${i + 2} comments</a></article>`).join('')}</div>`;
+const threadPage = (post, after = '') => `<title>${TITLE} : r/harbour</title><main>${post}${after}</main><aside>${related}</aside>`;
+const oneCard = (o, base, parts, what) => {
+  assert.deepEqual([o.reading.single, o.reading.thread, o.cards], [true, true, 1], `${what}: ${o.text}`);
+  assert.deepEqual(o.follow, { hidden: false, disabled: true, why: THREAD_WHY }, what);
+  assert.doesNotMatch(o.text, /Invented reply|I am a bot|Another story|u\/op avatar|r\/harbour|Share/, what);
+  for (const w of parts) assert.equal(o.text.split(w).length, 2, `${what}: once "${w}" in: ${o.text}`);
+  assert.deepEqual(o.links, [base], what);
+};
+for (const [what, base, html] of [
+  ['no comments', POST_URL, threadPage(element())],
+  ['one comment', POST_URL, threadPage(element(), replies(1))],
+  ['two comments, in a comments section', POST_URL, threadPage(element(), `<faceplate-batch><section aria-label="Comments">${replies(2)}</section></faceplate-batch>`)],
+  ['three comments, a related list before them', POST_URL, threadPage(element(), related + replies(3))],
+  ['comments that have not arrived', POST_URL, threadPage(element(), '<shreddit-comment-tree></shreddit-comment-tree>' + related)],
+  ['a query on the address', `${POST_URL}?sort=new&utm_source=x`, threadPage(element(), replies(1))],
+  ['no trailing slash', POST_URL.replace(/\/$/, ''), threadPage(element(), replies(1))],
+  ['an address without the title slug', POST_URL.replace(/c\/$/, ''), threadPage(element(), replies(1))],
+  ['comments inside the post element', POST_URL, threadPage(element().replace('<button>', `<div>${replies(2)}</div><button>`))],
+]) {
+  test(`a single post element, ${what}: title and text once, no comment, no +`, { skip: skipChromium || skipBuild }, () => {
+    oneCard(threadRun(html, base), base, [TITLE, ...BODY], what);
+  });
+}
+test('a single post element that is a link or a gallery: the one card, however little it says', { skip: skipChromium || skipBuild }, () => {
+  oneCard(threadRun(threadPage(element('<p><a href="https://elsewhere.test/ferry">elsewhere.test/ferry</a></p>'), replies(1)), POST_URL), POST_URL, [TITLE], 'link post');
+  const pics = [1, 2, 3].map((i) => `<img src="/g${i}.jpg" width="400" height="300">`).join('');
+  const o = threadRun(threadPage(element(pics), replies(2)), POST_URL);
+  oneCard(o, POST_URL, [TITLE], 'gallery');
+  assert.equal(o.images, 3);
+});
+
+const row = (i) => `<li class="comments_subtree" style="padding:12px"><div class="comment"><a href="/u/u${i}">u${i}</a> <a href="/c/c${i}"><time datetime="2026-12-09T10:00:00Z">1d ago</time></a><p>${said(i)}</p></div></li>`;
+for (const n of [1, 2, 3]) {
+  test(`a board's story page with ${n} comment(s) and no post element: the self link and the marked comments say it`, { skip: skipChromium || skipBuild }, () => {
+    const base = 'https://board.test/s/ab12/plan';
+    const o = threadRun(`<title>The plan for the old harbour bridge | Board</title><main><div class="story"><a href="https://elsewhere.test/plan">The plan for the old harbour bridge</a> <span>by <a href="/u/op">op</a> <a href="/s/ab12/plan"><time datetime="2026-12-08T10:00:00Z">2d ago</time></a></span></div><ol class="comments">${Array.from({ length: n }, (_, i) => row(i)).join('')}</ol><ul>${Array.from({ length: 5 }, (_, i) => `<li><a href="/t/tag${i}">A longer link about subject ${i}</a></li>`).join('')}</ul></main>`, base);
+    onlyThePost(o, base, ['The plan for the old harbour bridge']);
+  });
+}
+
+// the other way round: a long article that links itself from its date, with comments below, is still the Article view
+const PARA = (i) => `Paragraph ${i} of the report: the council of the old harbour says the new pier will open next year near the market, and the ferry will keep the same route.`;
+const commentList = (n) => `<section id="comments"><h2>Comments</h2><ol class="comment-list">${Array.from({ length: n }, (_, i) => `<li class="comment" style="padding:12px"><a href="/u/u${i}">u${i}</a> <a href="/2026/report/#c${i}"><time datetime="2026-12-09T10:00:00Z">1d ago</time></a><p>${said(i)}</p></li>`).join('')}</ol></section>`;
+for (const [what, og, n] of [['og:type article, many comments', '<meta property="og:type" content="article">', 14], ['no og:type, two comments', '', 2], ['no og:type, many comments', '', 14]]) {
+  test(`a long article with a self-linked date and comments below stays an article: ${what}`, { skip: skipChromium || skipBuild }, () => {
+    const o = runInPage(`<!doctype html><head>${og}<title>A long report from the harbour</title></head><body><main><article><h1>A long report from the harbour</h1><a href="/2026/report/"><time datetime="2026-12-08T10:00:00Z">8 December 2026</time></a>${Array.from({ length: 12 }, (_, i) => `<p>${PARA(i)}</p>`).join('')}</article>${commentList(n)}</main></body>`, scenario(`
+    const r = layerOf(); out.pill = r.querySelector('.pill').textContent; out.article = !!globalThis.__barefeedLayer.state.posts[0].article; out.n = globalThis.__barefeedLayer.state.posts.length; out.text = globalThis.__barefeedLayer.state.posts.map((p) => p.text).join(' ');`), { base: 'https://news.test/2026/report/' });
+    assert.deepEqual([o.pill, o.article, o.n], ['Article', true, 1]);
+    assert.ok(o.text.includes('Paragraph 0 of') && o.text.includes('Paragraph 11 of'));
+    assert.doesNotMatch(o.text, /Invented reply|I am a bot/);
+  });
+}
+
+// a saved real post page, invented comments set in as the site builds them (own elements, open shadow roots, slots)
+const REDDIT_POST = path.join(FIX, 'preview', 'reddit-post-2026-12-08T19-31-58Z');
+test('a saved post page with 0, 1, 2, 3 and 6 comments: the post alone, the same card each time', { skip: skipChromium || skipBuild || (!fs.existsSync(REDDIT_POST) && 'private fixture not present') }, async () => {
+  const meta = JSON.parse(fs.readFileSync(path.join(REDDIT_POST, 'meta.json'), 'utf8')), base = meta.finalUrl;
+  const html = fs.readFileSync(path.join(REDDIT_POST, 'page.html'), 'utf8').replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  const cards = [];
+  for (const n of [0, 1, 2, 3, 6]) {
+    const o = await runInLivePage(html, `(async () => {
+      const post = document.querySelector('shreddit-post'), at = new URL(post.getAttribute('permalink'), location.href).pathname;
+      for (let i = 0; i < ${n}; i++) {
+        const c = document.createElement('shreddit-comment'); c.setAttribute('permalink', at + 'comment/c' + i + '/'); c.style.display = 'block';
+        c.innerHTML = '<div slot="commentMeta"><a href="/user/user_' + i + '/">user_' + i + '</a></div><div slot="comment"><p>Invented reply number ' + i + ', a whole sentence that is long enough to read.</p></div>';
+        c.attachShadow({ mode: 'open' }).innerHTML = '<details role="article" aria-label="comment" open><summary><slot name="commentMeta"></slot></summary><slot name="comment"></slot></details>';
+        document.querySelector('shreddit-comment-tree-stats').after(c);
+      }
+      globalThis.__bfNoAuto = true; (0, eval)(${lit(built)});
+      await globalThis.__barefeed.run({ autoFill: false, settleMs: 300, quiet: true });
+      const l = globalThis.__barefeedLayer, p = l.state.posts[0];
+      const squash = (t) => t.replace(/\\s+/g, ' ').trim();
+      return { thread: l.reading().thread, n: l.state.posts.length, replies: /Invented reply/.test(p.text), first: p.blocks[0].text === squash(post.querySelector('h1').textContent), text: p.text,
+        ratio: squash(p.text).length / (squash(post.querySelector('h1').textContent).length + squash(post.querySelector('[slot="text-body"]').textContent).length + 1), author: !!p.author };
+    })()`, { base, timeout: 80000 });
+   
+    assert.deepEqual([o.thread, o.n, o.replies, o.first, o.author], [true, 1, false, true, true], `${n} comments`);
+    assert.ok(o.ratio > 0.95 && o.ratio < 1.05, `${n} comments: the title and the text once, ${o.ratio}`);
+    cards.push(o.text);
+  }
+  assert.equal(new Set(cards).size, 1);
+});
+
+// ---- and the opposite: real lists that carry comment words, counts or a comments sidebar stay lists ----
+const listCard = (i, href) => `<article class="post has-comments comments-open"><h2><a href="${href}">Story number ${i} about the harbour plan</a></h2><p>The council of the old harbour says report ${i} will open next year near the market.</p><a class="comments-link comment-count" href="${href}#comments">${i + 3} comments</a></article>`;
+const stays = (o, n) => {
+  assert.deepEqual([o.reading.single, !!o.reading.thread, o.reading.posts, o.reading.ok], [false, false, n, true], o.text);
+  assert.deepEqual([o.follow.hidden, o.follow.disabled], [false, false]);
+};
+for (const [what, base, html] of [
+  ['cards with comment counts and classes', 'https://news.test/latest', `<main class="has-comments">${Array.from({ length: 6 }, (_, i) => listCard(i, `/story/${i}`)).join('')}</main>`],
+  ['a board whose posts live under its own address', 'https://forum.test/r/a/', `<main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/r/a/comments/p${i}/story-${i}/`)).join('')}</main>`],
+  ['a news section whose stories live under it, "updated" linked to the section itself', 'https://news.test/news/world', `<main><a href="/news/world"><time datetime="2026-12-09T10:00:00Z">2 hours ago</time></a><div class="list">${Array.from({ length: 6 }, (_, i) => listCard(i, `/news/world/story-${i}`)).join('')}</div></main>`],
+  ['a section that links itself as "updated", with its comment counts classed "comments"', 'https://news.test/latest', `<main><a href="/latest"><time datetime="2026-12-09T10:00:00Z">2 hours ago</time></a>${Array.from({ length: 6 }, (_, i) => listCard(i, `/story/${i}`).replace('</article>', '<span class="comments">12 comments</span></article>')).join('')}</main>`],
+  ['a section that links itself as "updated", a comments box outside its main content', 'https://news.test/latest', `<main><a href="/latest"><time datetime="2026-12-09T10:00:00Z">2 hours ago</time></a>${Array.from({ length: 6 }, (_, i) => listCard(i, `/story/${i}`)).join('')}</main><div class="comments"><p>${said(1)}</p></div>`],
+  ['one card carries its own permalink', 'https://forum.test/r/a/', `<main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/r/a/comments/p${i}/story-${i}/`).replace('<article', i ? '<article' : '<article permalink="/r/a/comments/p0/story-0/"')).join('')}</main>`],
+  ['cards one level under a section, stamped with their permalinks', 'https://news.test/world', `<title>World news</title><main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/world/story-${i}`).replace('<article', `<article permalink="/world/story-${i}"`)).join('')}</main>`],
+  ['a list beside a "recent comments" sidebar', 'https://news.test/blog', `<main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/blog/story-${i}`)).join('')}</main><aside><h3>Recent comments</h3><ul class="comments">${Array.from({ length: 3 }, (_, i) => `<li class="comment"><a href="/blog/story-${i}#comment-${i}">${said(i)}</a></li>`).join('')}</ul></aside>`],
+  ['entries whose permalinks are anchors of the page', 'https://news.test/changes', `<main>${Array.from({ length: 6 }, (_, i) => `<article><h2><a href="/changes#v${i}">Version ${i} of the harbour timetable</a></h2><a href="/changes#v${i}"><time datetime="2026-12-0${i + 1}T10:00:00Z">${i + 1}d ago</time></a><p>The council of the old harbour says report ${i} will open next year near the market.</p></article>`).join('')}</main>`],
+]) {
+  test(`a list stays a list: ${what}`, { skip: skipChromium || skipBuild }, () => { stays(threadRun(html, base), 6); });
+}
+
+test('thread with no permalink to itself: the post is under the heading the page title names, not the site name in its header', { skip: skipChromium || skipBuild }, () => {
+  const base = 'https://board.test/s/ab12/plan';
+  const o = threadRun(`<header><div><h1><a href="/">Board</a></h1></div></header><main><ol><li><div><h2><a href="https://elsewhere.test/plan">The plan for the old harbour bridge</a></h2><a href="/s/ab12/plan#comments">6 comments</a></div></li></ol><ol class="comments">${Array.from({ length: 6 }, (_, i) => `<li style="padding:12px"><a href="/u/u${i}">u${i}</a> <a href="/c/c${i}"><time datetime="2026-12-0${i + 1}T10:00:00Z">${i + 1}d ago</time></a><p>${said(i)}</p></li>`).join('')}</ol></main>`.replace(/^/, '<title>The plan for the old harbour bridge | Board</title>'), base);
+  onlyThePost(o, base, ['The plan for the old harbour bridge']);
+});
+
+test('thread whose post cannot be read: nothing is shown, never the comments, and + says why', { skip: skipChromium || skipBuild }, () => {
+  const o = threadRun(`<main><ul>${Array.from({ length: 6 }, (_, i) => `<li class="comment" style="padding:12px"><a href="/u/u${i}">u${i}</a> <a href="/c/${i}"><time datetime="2026-12-0${i + 1}T10:00:00Z">${i + 1}d ago</time></a><p>${said(i)}</p></li>`).join('')}</ul></main>`, 'https://board.test/x/1');
+  assert.deepEqual([o.cards, o.text, o.pill], [0, '', 'Nothing could be read']);
+  assert.deepEqual([o.reading.posts, o.reading.thread], [0, true]);
+  assert.deepEqual(o.follow, { hidden: false, disabled: true, why: THREAD_WHY });
+});
+
+test('a list stays a list: a comment that sits among its posts is left out, and the counts say so', { skip: skipChromium || skipBuild }, () => {
+  const stray = `<article class="post has-comments comments-open" itemprop="comment"><h2><a href="/story/9">Invented reply number 9 among the stories</a></h2><p>${said(1)}</p><a class="comments-link comment-count" href="/story/9#comments">12 comments</a></article>`;
+  const o = runInPage(`<!doctype html><body><main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/story/${i}`)).join('')}${stray}</main></body>`, scenario(`
+  const l = globalThis.__barefeedLayer; out.reading = l.reading(); out.text = l.state.posts.map((p) => p.text).join(' '); out.stats = l.state.stats;`), { base: 'https://news.test/latest' });
+  assert.doesNotMatch(o.text, /Invented reply|I am a bot/);
+  assert.deepEqual([o.reading.posts, !!o.reading.thread, o.stats.kept, o.stats.found - o.stats.dropped.nonpost], [6, false, 6, 6]);
+});
+
+test('load more: a comment that arrives among the next posts is left out too', { skip: skipChromium || skipBuild }, () => {
+  const next = listCard(6, '/story/6') + listCard(7, '/story/7').replace('<article', '<article itemprop="comment"');
+  const o = runInPage(`<!doctype html><body><main>${Array.from({ length: 6 }, (_, i) => listCard(i, `/story/${i}`)).join('')}</main><button type="button" onclick='document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify(next)}); this.remove();'>Load more</button></body>`, scenario(`
+  out.links = globalThis.__barefeedLayer.state.posts.map((p) => p.link);`), { base: 'https://news.test/latest' });
+  assert.deepEqual(o.links, [0, 1, 2, 3, 4, 5, 6].map((i) => `https://news.test/story/${i}`));
 });

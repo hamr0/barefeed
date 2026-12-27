@@ -1,11 +1,11 @@
-// The counts and the stats page: bg.js (the one writer) run in Node against a fake browser, and stats/stats.html drawn in
-// headless Chromium with a stubbed one.
+// The counts and their part of the Dashboard: bg.js (the one writer) run in Node against a fake browser, and
+// dashboard/dashboard.html drawn in headless Chromium with a stubbed one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInPage, skipChromium } from './page.mjs';
+import { runExtPage, skipChromium } from './page.mjs';
 import { splitNonPosts } from '../lib/extract/normalize.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,7 +20,7 @@ function background({ store = {}, now, broken } = {}) {
   let listener; const opened = [], warned = [];
   const late = () => new Promise((r) => setTimeout(r, 5));
   const browser = {
-    action: { onClicked: { addListener() {} } }, scripting: {},
+    pageAction: { onClicked: { addListener() {} } }, scripting: {},
     permissions: { getAll: async () => ({ origins: [] }) },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { opened.push(1); } },
     storage: { local: {
@@ -103,29 +103,25 @@ test('counts: a storage failure loses that write only; a failed read never overw
   assert.equal(bg.warned.length, 2);
 });
 
-test('counts: clear is taken from our own pages only; "Stats" opens the options page', async () => {
+test('counts: clear is taken from our own pages only; "Dashboard" opens the options page', async () => {
   const bg = background();
   await bg.send(reading(), tab('https://a.example/'));
   await bg.send({ type: 'bf-clear' }, tab('https://a.example/'));
   assert.ok(bg.store.stats);
-  await bg.send({ type: 'bf-clear' }, { url: 'moz-extension://abc/stats/stats.html', tab: { url: 'moz-extension://abc/stats/stats.html' } });
+  await bg.send({ type: 'bf-clear' }, { url: 'moz-extension://abc/dashboard/dashboard.html', tab: { url: 'moz-extension://abc/dashboard/dashboard.html' } });
   assert.deepEqual(bg.store, {});
   await bg.send({ type: 'bf-open-stats' }, tab('https://a.example/'));
   assert.equal(bg.opened.length, 1);
 });
 
-test('manifest: storage and the stats page in a tab, nothing more', () => {
+test('manifest: storage and the Dashboard in a tab, nothing more', () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
   assert.deepEqual(m.permissions, ['activeTab', 'scripting', 'storage']);
-  assert.deepEqual(m.options_ui, { page: 'stats/stats.html', open_in_tab: true });
+  assert.deepEqual(m.options_ui, { page: 'dashboard/dashboard.html', open_in_tab: true });
   assert.ok(fs.existsSync(path.join(EXT, m.options_ui.page)));
 });
 
-// ---- the stats page ----
-const HTML = fs.readFileSync(path.join(EXT, 'stats', 'stats.html'), 'utf8')
-  .replace('<link rel="stylesheet" href="../ui.css">', () => `<style>${fs.readFileSync(path.join(EXT, 'ui.css'), 'utf8')}</style>`);
-const JS = fs.readFileSync(path.join(EXT, 'stats', 'stats.js'), 'utf8');
-const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
+// ---- the counts on the Dashboard ----
 const s = (o) => ({ readings: 1, posts: 0, articles: 0, ads: 0, other: 0, failed: 0, rescued: 0, how: {}, ...o });
 const MONTHS = {
   '2026-12': {
@@ -137,64 +133,54 @@ const MONTHS = {
   },
   '2026-11': { 'old.example': s({ readings: 3, posts: 30 }) },
 };
-// The page with its script run against a stubbed browser, in a frame `width` wide (headless Chromium has no 320 px window).
+// the Dashboard with these counts stored and no page followed
 function page(data, steps, { width = 800, confirmAnswer = true } = {}) {
-  return runInPage('<!doctype html><body></body>', `(async () => {
-    const f = document.createElement('iframe'); f.style.cssText = 'width:${width}px;height:900px;border:0'; document.body.appendChild(f);
-    const w = f.contentWindow; w.document.open(); w.document.write(${lit(HTML.replace(/<script\b[\s\S]*?<\/script>/, ''))}); w.document.close();
-    let data = JSON.parse(${lit(JSON.stringify(data))});
-    const sent = [];
-    w.browser = { storage: { local: { get: async () => (data ? { stats: data } : {}) }, onChanged: { addListener() {} } }, runtime: { sendMessage: async (m) => { sent.push(m); if (m.type === 'bf-clear') data = null; } } };
-    w.confirm = () => ${confirmAnswer};
-    w.eval(${lit(JS)});
-    const tick = () => new Promise((r) => setTimeout(r, 50));
-    await tick();
-    const d = w.document, out = {}, text = (sel) => [...d.querySelectorAll(sel)].map((e) => e.textContent.trim());
-    const shown = (id) => !d.getElementById(id).hidden;
-    ${steps}
-    return out; })()`);
+  return runExtPage('dashboard/dashboard.html', `let data = ${JSON.stringify(data).replace(/</g, '\\u003c')};
+    w.browser = { storage: { local: { get: async (k) => (k === 'stats' && data ? { stats: data } : {}) }, onChanged: { addListener() {} } }, runtime: { sendMessage: async (m) => { sent.push(m); if (m.type === 'bf-clear') data = null; } } };
+    w.confirm = () => ${confirmAnswer};`, steps, { width });
 }
-const facts = `out.title = d.getElementById('title').textContent; out.totals = text('.totals div'); out.h2 = text('h2'); out.h3 = text('h3'); out.body = d.getElementById('content').textContent;
-  out.pick = shown('pick'); out.clear = shown('clear'); out.wide = d.documentElement.scrollWidth; out.imgs = d.querySelectorAll('img').length;`;
+const facts = `out.month = d.getElementById('monthname').hidden ? d.getElementById('month').selectedOptions[0].textContent : text('#monthname')[0];
+  out.totals = text('.totals div'); out.h2 = text('#counts h2'); out.h4 = text('#counts h4'); out.body = d.getElementById('counts').textContent;
+  out.pick = shown('month'); out.clear = shown('clear'); out.version = text('.version')[0];`;
 
-test('stats page: totals, what the feeds are made of, sites most used first, problems in plain words', { skip: skipChromium }, () => {
+test('Dashboard: totals, what the feeds are made of, sites most used first, problems in plain words', { skip: skipChromium }, () => {
   const o = page({ v: 1, months: MONTHS }, `${facts}
-    out.shares = text('.share'); out.items = text('li'); out.hidden = [...d.querySelectorAll('.bar')].map((b) => b.getAttribute('aria-hidden'));
+    out.shares = text('.share'); out.items = text('#counts li'); out.hidden = [...d.querySelectorAll('.bar')].map((b) => b.getAttribute('aria-hidden'));
     d.getElementById('month').value = '2026-11'; d.getElementById('month').dispatchEvent(new w.Event('change')); await tick();
-    out.oldTitle = d.getElementById('title').textContent; out.oldSites = text('h3'); out.oldH2 = text('h2');`);
-  assert.equal(o.title, 'December 2026');
-  assert.deepEqual(o.totals, ['posts read545', 'articles read7', 'ads hidden61', 'sites5']);
+    out.oldMonth = d.getElementById('month').value; out.oldTotals = text('.totals dd'); out.oldSites = text('#counts h4'); out.oldH2 = text('#counts h2');`);
+  assert.deepEqual([o.month, o.version], ['December 2026', 'v1.2']);
+  assert.deepEqual(o.totals, ['volumes generated0', 'posts read545', 'articles read7', 'ads hidden61', 'sites5']);
   assert.deepEqual(o.h2, ['What your feeds are made of', 'Your sites']);
   // only social.example has something hidden and 10 items or more (broken.example has 5, the others nothing hidden)
   assert.deepEqual(o.shares, ['75% posts 15% ads 10% reposts and suggestions']);
   assert.deepEqual(o.hidden, ['true']);
-  assert.deepEqual(o.h3, ['social.example', 'news.example', 'social.example', 'broken.example', 'feedonly.example', '<img src=x onerror=alert(1)>']);
+  assert.deepEqual(o.h4, ['social.example', 'news.example', 'social.example', 'broken.example', 'feedonly.example', '<img src=x onerror=alert(1)>']);
   assert.equal(o.imgs, 0, 'a name is text, never markup');
   const item = (h) => o.items.filter((t) => t.startsWith(h)).pop();
-  assert.match(item('news.example'), /Read 12 times.*Read from: page layout \(5\), article \(7\).*Problems: none/);
-  assert.match(item('broken.example'), /Problems: 1 of 6 failed/);
-  assert.match(item('feedonly.example'), /Read from: the site's feed.*Problems: page unreadable, feed used/);
+  assert.match(item('news.example'), /^news\.exampleread 12 timesRead from: page layout \(5\), article \(7\)$/);
+  assert.match(item('broken.example'), /read 6 times, 1 of 6 failed/);
+  assert.match(item('feedonly.example'), /read 2 times, page unreadable, feed usedRead from: the site's feed/);
   assert.doesNotMatch(o.body, /people you follow|blocked| ms\b|route/);
   assert.equal(o.pick, true);
-  assert.deepEqual([o.oldTitle, o.oldSites, o.oldH2], ['November 2026', ['old.example'], ['Your sites']], 'an earlier month; no share section when nothing was hidden');
+  assert.deepEqual([o.oldMonth, o.oldTotals, o.oldSites, o.oldH2], ['2026-11', ['0', '30', '0', '0', '1'], ['old.example'], ['Your sites']], 'an earlier month; no share section when nothing was hidden');
 });
 
-test('stats page: no month list with one month; Clear asks first; empty state', { skip: skipChromium }, () => {
+test('Dashboard: no month list with one month; Clear asks first; empty state', { skip: skipChromium }, () => {
   const one = { v: 1, months: { '2026-12': MONTHS['2026-12'] } };
   const no = page(one, `d.getElementById('clear').click(); await tick(); ${facts} out.sent = sent;`, { confirmAnswer: false });
-  assert.equal(no.pick, false);
+  assert.deepEqual([no.pick, no.month], [false, 'December 2026']);
   assert.deepEqual(no.sent, [], 'not confirmed: nothing cleared');
-  assert.equal(no.h3.length, 6);
+  assert.equal(no.h4.length, 6);
   const yes = page(one, `d.getElementById('clear').click(); await tick(); ${facts} out.sent = sent;`);
   assert.deepEqual(yes.sent, [{ type: 'bf-clear' }]);
   assert.match(yes.body, /Nothing counted yet/);
   assert.equal(yes.clear, false);
   const empty = page(null, facts);
   assert.match(empty.body, /Nothing counted yet/);
-  assert.deepEqual([empty.title, empty.pick, empty.clear, empty.h2], ['barefeed stats', false, false, []]);
+  assert.deepEqual([empty.pick, empty.clear, empty.h2, empty.totals.length], [false, false, [], 5]);
 });
 
-test('stats page: at 320 px nothing scrolls sideways, long site names included', { skip: skipChromium }, () => {
+test('Dashboard: at 320 px nothing scrolls sideways, long site names included', { skip: skipChromium }, () => {
   const data = { v: 1, months: { '2026-12': { ...MONTHS['2026-12'], [`${'averylongsubdomainname'.repeat(4)}.example`]: s({ readings: 1000, posts: 123456, ads: 7890 }) }, '2026-11': MONTHS['2026-11'] } };
   const o = page(data, facts, { width: 320 });
   assert.ok(o.wide <= 320, `scroll width ${o.wide}`);

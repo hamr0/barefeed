@@ -105,6 +105,7 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null, headlines: f.headlines };
   if (blocks.length) Object.assign(post, { blocks, chars });
   if (discussion) post.discussion = discussion;
+  if (f.comment) post.comment = true;
   if (facts.dates.some((d) => HAS_DATE.test(d.title))) post.dated = true;   // the row says when, in words no time is read from
   return post;
 }

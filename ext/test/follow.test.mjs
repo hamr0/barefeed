@@ -1,12 +1,12 @@
 // Following pages: the check's ladder (lib/follow/check.mjs), the list and permissions (bg.js) against a fake browser, and
-// the two pages of following/ drawn in headless Chromium with a stubbed one.
+// the Follow page and the Dashboard's list drawn in headless Chromium with a stubbed one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createChecker, lostPictures } from '../lib/follow/check.mjs';
-import { runInPage, skipChromium } from './page.mjs';
+import { createChecker, lostPictures, verdict } from '../lib/follow/check.mjs';
+import { runExtPage, skipChromium } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(EXT, ...p), 'utf8');
@@ -72,10 +72,10 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
       async remove(k) { delete store[k]; },
     } },
     runtime: {
-      id: 'me@barefeed', getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => {},
+      id: 'me@barefeed', getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { log.options = (log.options || 0) + 1; },
       onStartup: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, onConnect: { addListener: (f) => { connect = f; } },
     },
-    action: { onClicked: { addListener() {} } },
+    pageAction: { onClicked: { addListener() {} } },
     send: (msg, sender) => Promise.resolve(listener(msg, sender)),
     // our own "Follow?" tab connecting: say(msg) from it, heard = what it was told, leave() = the tab is closed
     port({ sender = { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1 } }, name = 'bf-check' } = {}) {
@@ -90,7 +90,7 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
   return browser;
 }
 const checked = async (o = {}, opts = {}) => { const b = fakeBrowser(o); const r = await createChecker(b, FAST).check('https://a.example/x', { homeWindowId: 1, ...opts }); return { r, b }; };
-const WHY = { nothing: /showed no posts\. The site may be blocking/, open: /could not be opened, or took too long/, elsewhere: /sends barefeed on to another site/, article: /read as one article/ };
+const WHY = { nothing: /showed no posts\. The site may be blocking/, open: /could not be opened, or took too long/, elsewhere: /sends barefeed on to another site/, article: /read as one article/, thread: /^This page is a single post, not a list of posts\.$/ };
 
 timed('check: a good hidden tab is enough; muted and closed, no window', async () => {
   const { r, b } = await checked();
@@ -162,6 +162,10 @@ timed('check: plain reasons, and everything closed: stuck script, another site, 
   assert.match((await checked({ page: () => ({ ...good, posts: 2 }) })).r.reason, /Only 2 posts were found/);
 });
 
+test('verdict: a single post is refused with that reason, read or not; a followed page that is one fails the same way', () => {
+  for (const got of [{ ...good, posts: 1, single: true, thread: true }, { ...good, posts: 0, single: true, thread: true, ok: false, why: 'no posts found' }]) assert.match(verdict(got), WHY.thread);
+});
+
 timed('check: stopped midway closes what it opened and says so', async () => {
   const b = fakeBrowser({ page: () => 'hang' }), stop = new AbortController();
   const run = createChecker(b, { ...FAST, step: 5000 }).check('https://a.example/', { homeWindowId: 1, signal: stop.signal });
@@ -192,7 +196,7 @@ function background(o) {
   return { ...b, warned };
 }
 const web = (url, extra) => ({ url, tab: { id: 3, windowId: 1, index: 2, url, ...extra } });
-const own = { url: 'moz-extension://abc/following/following.html', tab: { id: 8, url: 'moz-extension://abc/following/following.html' } };
+const own = { url: 'moz-extension://abc/dashboard/dashboard.html', tab: { id: 8, url: 'moz-extension://abc/dashboard/dashboard.html' } };
 async function follow(b, url, name = 'A site') {
   const p = b.port();
   b.granted.add(`${new URL(url).protocol}//${new URL(url).hostname}/*`);
@@ -299,20 +303,20 @@ timed('follows: nothing from private windows', async () => {
   await b.send({ type: 'bf-follow-open', name: 'A' }, priv);
   await b.send({ type: 'bf-open-following' }, priv);
   const p = b.port({ sender: { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1, incognito: true } } });
-  assert.deepEqual([p.dropped(), b.log.made, b.store], [true, undefined, {}]);
+  assert.deepEqual([p.dropped(), b.log.made, b.log.options, b.store], [true, undefined, undefined, {}]);
 });
 
-timed('follows: + opens our Allow tab beside the page, with the address from the tab; "Following" opens the list', async () => {
+timed('follows: + opens our Allow tab beside the page, with the address from the tab; "Following" opens the Dashboard', async () => {
   const b = background();
   await b.send({ type: 'bf-follow-open', name: 'A site', pictures: 0.5, url: 'https://evil.example/' }, web('https://a.example/r/x?s=new#c'));
   const made = b.log.made[0], u = new URL(made.url);
   assert.deepEqual([made.index, made.windowId, made.openerTabId, u.pathname], [3, 1, 3, '/following/follow.html']);
   assert.deepEqual(Object.fromEntries(u.searchParams), { url: 'https://a.example/r/x?s=new', name: 'A site', pictures: '0.5' });
   await b.send({ type: 'bf-open-following' }, web('https://a.example/'));
-  assert.equal(b.log.made[1].url, 'moz-extension://abc/following/following.html');
+  assert.deepEqual([b.log.options, b.log.made.length], [1, 1]);
 });
 
-timed('follows: Clear on the stats page leaves the list alone', async () => {
+timed('follows: Clear on the Dashboard leaves the list alone', async () => {
   const b = background();
   await follow(b, 'https://a.example/x');
   await b.send({ type: 'bf-count', reading: true, posts: 3 }, web('https://a.example/x'));
@@ -330,8 +334,8 @@ test('manifest: site permissions are optional, none given at install; our pages 
 
 test('manifest: every icon it names is a PNG of exactly the stated size', () => {
   const m = JSON.parse(read('manifest.json'));
-  const named = [...Object.entries(m.icons), ...Object.entries(m.action.default_icon)];
-  assert.equal(named.length, 7);
+  const named = [m.icons, m.action.default_icon, m.page_action.default_icon].flatMap((x) => Object.entries(x));
+  assert.equal(named.length, 9);
   for (const [size, file] of named) {
     const png = fs.readFileSync(path.join(EXT, file));
     assert.equal(png.toString('latin1', 0, 8), '\x89PNG\r\n\x1a\n', file);
@@ -339,35 +343,26 @@ test('manifest: every icon it names is a PNG of exactly the stated size', () => 
   }
 });
 
-// ---- the two pages ----
+// ---- the Follow page and the Dashboard's list ----
 const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
-const html = (name) => read('following', `${name}.html`).replace(/<script\b[\s\S]*?<\/script>/, '').replace('<link rel="stylesheet" href="../ui.css">', () => `<style>${read('ui.css')}</style>`);
-// a page of following/ with its script run against a stubbed browser, in a frame `width` wide
-function page(name, stub, steps, { width = 800, query = '' } = {}) {
-  const js = read('following', `${name}.js`).replace('location.search', JSON.stringify(query));
-  return runInPage('<!doctype html><body></body>', `(async () => {
-    const f = document.createElement('iframe'); f.style.cssText = 'width:${width}px;height:900px;border:0'; document.body.appendChild(f);
-    const w = f.contentWindow; w.document.open(); w.document.write(${lit(html(name))}); w.document.close();
-    const out = {}, sent = [], tick = () => new Promise((r) => setTimeout(r, 30)), d = w.document;
-    ${stub}
-    w.eval(${lit(js)});
-    await tick();
-    const text = (sel) => [...d.querySelectorAll(sel)].map((e) => e.textContent.trim()), shown = (id) => !d.getElementById(id).hidden;
-    ${steps}
-    out.wide = d.documentElement.scrollWidth; out.imgs = d.querySelectorAll('img').length;
-    return out; })()`);
-}
+const page = (name, stub, steps, opts) => runExtPage(name === 'dashboard' ? 'dashboard/dashboard.html' : `following/${name}.html`, stub, steps, opts);
 const listStub = (n) => `let data = { v: 1, pages: Array.from({ length: ${n} }, (_, i) => ({ url: 'https://a.example/' + 'averylongpath'.repeat(6) + i, name: i ? 'Site ' + i : '<img src=x>' })) }, changed;
-  w.browser = { storage: { local: { get: async () => ({ follows: data }) }, onChanged: { addListener: (f) => { changed = f; } } }, runtime: { sendMessage: async (m) => { sent.push(m); data = { v: 1, pages: data.pages.filter((p) => p.url !== m.url) }; } } };`;
+  w.browser = { storage: { local: { get: async (k) => (k === 'follows' ? { follows: data } : {}) }, onChanged: { addListener: (f) => { changed = f; } } }, runtime: { sendMessage: async (m) => { sent.push(m); data = { v: 1, pages: data.pages.filter((p) => p.url !== m.url) }; changed(); } } };`;
 
-test('following page: entries as text with link and Unfollow; the note from 20 on; empty state; fits 320 px', { skip: skipChromium }, () => {
-  const o = page('following', listStub(20), `out.n = d.querySelectorAll('li').length; out.more = shown('more'); out.h3 = text('h3')[0]; out.label = d.querySelector('li button').getAttribute('aria-label');
-    d.querySelector('li button').click(); await tick(); out.after = d.querySelectorAll('li').length; out.sent = sent.length; out.type = sent[0].type; out.moreAfter = shown('more'); out.focus = d.activeElement.textContent;`, { width: 320 });
-  assert.deepEqual([o.n, o.more, o.h3, o.imgs, o.after, o.sent, o.type, o.moreAfter, o.focus], [20, true, '<img src=x>', 0, 19, 1, 'bf-unfollow', false, 'Unfollow']);
+test('Dashboard list: entries as text with link and Unfollow, focus kept; the note from 20 on; empty state; fits 320 px', { skip: skipChromium }, () => {
+  const o = page('dashboard', listStub(20), `const rows = () => d.querySelectorAll('#follows li'), first = () => d.querySelector('#follows button');
+    out.n = rows().length; out.head = text('#followhead')[0]; out.more = shown('more'); out.h3 = text('#follows h3')[0]; out.label = first().getAttribute('aria-label');
+    out.href = d.querySelector('#follows a').href.slice(0, 18);
+    first().focus(); first().click(); await tick(); out.after = rows().length; out.sent = sent.length; out.type = sent[0].type; out.moreAfter = shown('more'); out.focus = d.activeElement === first();
+    const last = [...d.querySelectorAll('#follows button')].pop(); last.focus(); last.click(); await tick(); out.lastFocus = d.activeElement === [...d.querySelectorAll('#follows button')].pop();`, { width: 320 });
+  assert.deepEqual([o.n, o.head, o.more, o.h3, o.href, o.imgs], [20, 'Pages you follow (20)', true, '<img src=x>', 'https://a.example/', 0]);
+  assert.deepEqual([o.after, o.sent, o.type, o.moreAfter, o.focus, o.lastFocus], [19, 1, 'bf-unfollow', false, true, true]);
   assert.match(o.label, /^Unfollow <img src=x>: https:/);
   assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
-  const empty = page('following', listStub(0), `out.body = d.getElementById('content').textContent; out.buttons = d.querySelectorAll('button').length;`);
-  assert.match(empty.body, /press the barefeed button, then press \+/);
+  const only = page('dashboard', listStub(1), `const b = d.querySelector('#follows button'); b.focus(); b.click(); await tick(); out.focus = d.activeElement.id;`);
+  assert.equal(only.focus, 'followhead', 'the last one gone: the keyboard stays at the list');
+  const empty = page('dashboard', listStub(0), `out.body = d.getElementById('follows').textContent; out.buttons = d.querySelectorAll('#follows button').length;`);
+  assert.match(empty.body, /press Read, then press \+/);
   assert.equal(empty.buttons, 0);
 });
 

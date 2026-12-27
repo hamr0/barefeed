@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>barefeed: Dashboard</title>
+<link rel="stylesheet" href="../ui.css">
+</head>
+<body>
+<main class="wide">
+<header>
+<h1 class="logo">Barefeed</h1>
+<p class="sub">The Dashboard</p>
+<div class="dateline">
+<span class="version"></span>
+<span><span id="monthname"></span><select id="month" aria-label="Month" hidden></select></span>
+</div>
+</header>
+<dl class="totals" id="totals"></dl>
+<div class="columns">
+<section class="col" aria-labelledby="followhead">
+<h2 id="followhead" tabindex="-1">Pages you follow</h2>
+<p class="note" id="more" hidden>More than 20 pages is possible, but makes the paper slower to build.</p>
+<div id="follows"></div>
+</section>
+<div class="col" id="counts"></div>
+</div>
+<footer class="foot"><p>Kept in this browser.</p><button type="button" id="clear" hidden>Clear counts</button></footer>
+</main>
+<script src="../version.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

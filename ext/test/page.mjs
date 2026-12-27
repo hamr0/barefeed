@@ -76,3 +76,26 @@ export async function runInLivePage(html, expression, { base = 'https://example.
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* left in the temp directory */ }
   }
 }
+
+// One of the add-on's own pages (popup, Dashboard, Follow) with its scripts run against a stubbed browser, in a frame `width`
+// wide (headless Chromium has no window that narrow). `stub` sets w.browser; `steps` fills `out`; `edit` changes the HTML first.
+const EXT = new URL('../', import.meta.url);
+const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
+export function runExtPage(page, stub, steps, { width = 800, query = '', edit = (h) => h } = {}) {
+  const at = new URL(page, EXT), read = (u) => fs.readFileSync(u, 'utf8');
+  const html = edit(read(at));
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => read(new URL(m[1], at)).replace('location.search', JSON.stringify(query)));
+  const bare = html.replace(/<script\b[\s\S]*?<\/script>/g, '').replace('<link rel="stylesheet" href="../ui.css">', () => `<style>${read(new URL('ui.css', EXT))}</style>`);
+  return runInPage('<!doctype html><body></body>', `(async () => {
+    const f = document.createElement('iframe'); f.style.cssText = 'width:${width}px;height:900px;border:0'; document.body.appendChild(f);
+    const w = f.contentWindow; w.document.open(); w.document.write(${lit(bare)}); w.document.close();
+    const out = {}, sent = [], tick = () => new Promise((r) => setTimeout(r, 50)), d = w.document;
+    ${stub}
+    w.browser.runtime.getManifest ||= () => ({ version: '1.2.0' });
+    for (const s of ${lit(scripts)}) w.eval(s);
+    await tick();
+    const text = (sel) => [...d.querySelectorAll(sel)].map((e) => e.textContent.trim()), shown = (id) => !d.getElementById(id).hidden;
+    ${steps}
+    out.wide = d.documentElement.scrollWidth; out.imgs = d.querySelectorAll('img').length;
+    return out; })()`);
+}

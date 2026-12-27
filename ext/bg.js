@@ -1,23 +1,29 @@
-// barefeed preview, background. Click (or Alt+Shift+B) injects dist/barefeed.js into the tab and the script does the rest.
-// Both injections run straight from the click and stay on the clicked tab: activeTab only covers that tab, and a run that
-// wanders off it fails with "Missing activeTab permission". A second click closes the layer (the script toggles itself).
-// It also keeps the counts the stats page shows (storage.local, key "stats") and the list of followed pages (key "follows"),
+// barefeed preview, background. Read (the address bar button, Alt+Shift+U, or the popup's Read) injects dist/barefeed.js into the
+// tab and the script does the rest. Both injections stay on that tab: activeTab only covers it, and a run that wanders off it
+// fails with "Missing activeTab permission". A second read closes the layer (the script toggles itself).
+// It also keeps the counts the Dashboard shows (storage.local, key "stats") and the list of followed pages (key "follows"),
 // and is the only thing that writes them. Following a page runs the check (lib/follow/check.mjs), which opens it in a tab.
 // No cookies here.
 import { createChecker } from './lib/follow/check.mjs';
 
-browser.action.onClicked.addListener(async (tab) => {
+// the one way a page is read, for every button
+async function read(tabId) {
   try {
     // the click time goes in first so the script can report how long the injection took
-    await browser.scripting.executeScript({ target: { tabId: tab.id }, func: (t) => { globalThis.__bfT0 = t; }, args: [Date.now()] });
-    await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ['dist/barefeed.js'] });
+    await browser.scripting.executeScript({ target: { tabId }, func: (t) => { globalThis.__bfT0 = t; }, args: [Date.now()] });
+    const results = await browser.scripting.executeScript({ target: { tabId }, files: ['dist/barefeed.js'] });
+    // some pages (a PDF, an error page) answer with no result, or with one that only holds the error
+    if (!results?.[0] || results[0].error) throw new Error(results?.[0]?.error?.message || 'the page gave nothing back');
   } catch (e) {
     // pages the browser does not let extensions touch (about:, addons.mozilla.org, view-source:)
-    browser.action.setBadgeText({ text: 'N/A', tabId: tab.id });
-    browser.action.setBadgeBackgroundColor({ color: '#b00020', tabId: tab.id });
-    browser.action.setTitle({ title: 'barefeed cannot run on this page: ' + String(e && e.message || e).slice(0, 150), tabId: tab.id });
+    const title = 'barefeed cannot run on this page: ' + String(e && e.message || e).slice(0, 150);
+    browser.action.setBadgeText({ text: 'N/A', tabId });
+    browser.action.setBadgeBackgroundColor({ color: '#b00020', tabId });
+    browser.action.setTitle({ title, tabId });
+    browser.pageAction.setTitle({ title, tabId });
   }
-});
+}
+browser.pageAction.onClicked.addListener((tab) => read(tab.id));
 
 // { v: 1, months: { "2026-12": { "<host without www>": { readings, posts, articles, ads, other, failed, rescued,
 //   how: { labelled, dom, feed, article } } } } }. Counts only: never text, titles, names, addresses or paths.
@@ -141,7 +147,9 @@ browser.runtime.onMessage.addListener((m, sender) => {
     const host = hostOf(sender);
     return host ? inTurn(() => add(host, m)) : undefined;
   }
-  if (m?.type === 'bf-open-stats') return browser.runtime.openOptionsPage();
+  if (m?.type === 'bf-read' && ours(sender)) { read(m.tabId); return undefined; }   // the popup closes without waiting
+  // the Dashboard is the options page: Firefox brings an open one to the front
+  if (m?.type === 'bf-open-stats' || (m?.type === 'bf-open-following' && tabAddress(sender))) return browser.runtime.openOptionsPage();
   // clearing is for our own pages only
   if (m?.type === 'bf-clear' && ours(sender)) return inTurn(() => browser.storage.local.remove(KEY));
   // the overlay may only ask whether its own tab's address is followed, and ask for our pages to be opened
@@ -154,7 +162,6 @@ browser.runtime.onMessage.addListener((m, sender) => {
     if (!url) return undefined;
     return beside(sender.tab, `following/follow.html?${new URLSearchParams({ url: url.href, name: nameOf(m.name, url), pictures: String(Number(m.pictures) || 0) })}`);
   }
-  if (m?.type === 'bf-open-following' && tabAddress(sender)) return beside(sender.tab, 'following/following.html');
   if (m?.type === 'bf-unfollow' && ours(sender)) return inTurn(() => unfollow(m.url)).then(release);
   return undefined;
 });

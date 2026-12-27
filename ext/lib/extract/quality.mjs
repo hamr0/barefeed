@@ -9,6 +9,9 @@ import { hasPic } from './normalize.mjs';
 // finds the thumbnails).
 export const FLOOR = { minPosts: 4, content: 0.9, text: 0.5, link: 0.9, chrome: 0.1, merged: 0.15, chromeLines: 0.6, repeatShare: 0.4 };
 
+// a page recognised as a thread (thread.mjs): said on the + button and by the check behind it
+export const THREAD_WHY = 'This page is a single post, not a list of posts.';
+
 // the share of posts that show a picture or a video
 export const pictureShare = (posts) => (posts.length ? posts.filter(hasPic).length / posts.length : 0);
 

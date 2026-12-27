@@ -8,7 +8,7 @@ import { dedupeImages, imageKey, videosOf, safeUrl } from './fields.mjs';
 export const ARTICLE = { minChars: 1500, minParas: 4, minShort: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.4, maxArticles: 3 };
 const READ_WPM = 230;   // reading time: words / 230 a minute, rounded, at least 1
 const validTime = (v) => { const d = new Date(v || ''); return Number.isNaN(+d) ? null : d.toISOString(); };
-const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+export const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'I', 'INS', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR', 'BR']);
 const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS']);
 
@@ -116,6 +116,14 @@ const commonBox = (els) => {
   return box;
 };
 
+// The element that shows the page's title `name` says (rules at readArticle). skip(h) rules a heading out.
+export function titleHeading(document, name, skip = () => false) {
+  const seen = (h) => !skip(h) && h.checkVisibility() && squash(h.textContent).length > 3;
+  const named = (h) => { const a = squash(h.textContent).toLowerCase(), t = squash(name).toLowerCase(); return !!t && seen(h) && (t.includes(a) || a.includes(t)); };
+  const h1s = [...document.querySelectorAll('h1')];
+  return h1s.find(named) || h1s.find(seen) || [...document.querySelectorAll('h2')].find(named);
+}
+
 // Does this piece of the meta line name only the calendar day the byline already shows (as a date, not as text)?
 const sameDay = (piece, time) => {
   const iso = dateOf(piece), t = new Date(time || NaN);
@@ -191,10 +199,7 @@ export function readArticle(document, { site, base, lib } = {}) {
   // the title element: the visible <h1> the page's own title (Readability's, from og:title / <title> / JSON-LD) agrees with: a section
   // heading set in an <h1> inside the post (Substack) comes first on the page but is not the title. Else the first visible <h1>, else
   // an <h2> the page title contains (a page whose title is an <h2>)
-  const seen = (h) => h.checkVisibility() && squash(h.textContent).length > 3;
-  const named = (h) => { const a = squash(h.textContent).toLowerCase(), t = squash(r.title).toLowerCase(); return !!t && seen(h) && (t.includes(a) || a.includes(t)); };
-  const h1s = [...document.querySelectorAll('h1')];
-  const h1 = h1s.find(named) || h1s.find(seen) || [...document.querySelectorAll('h2')].find(named);
+  const h1 = titleHeading(document, r.title);
   const title = squash(h1 ? h1.textContent : r.title).replace(/^Post Title:\s*/i, '');
   const text = blocks.filter((b) => b.img || b.text !== title);
   // the page's own elements for the first and last paragraph (a text-only <div> counts: not every page marks paragraphs up)

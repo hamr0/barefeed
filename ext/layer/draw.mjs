@@ -159,7 +159,7 @@ export function createLayer(handlers) {
   pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
   const followBtn = btn('+', () => handlers.follow()), followWhy = el('span', 'sr');
   followBtn.className = 'follow'; followBtn.hidden = true; followWhy.id = 'bf-follow-why';
-  bar.append(pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Stats', () => handlers.openStats()), closeBtn);
+  bar.append(pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeBtn);
   details.append(cap, lines);
   strip.append(bar, details);
   const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
@@ -190,7 +190,7 @@ export function createLayer(handlers) {
       followBtn.hidden = f.state === 'hidden';
       followBtn.disabled = off;
       followBtn.textContent = following ? 'Following' : '+';
-      followBtn.title = following ? 'Open the Following list' : off ? f.why : 'Follow this page';
+      followBtn.title = following ? 'See the pages you follow on the Dashboard' : off ? f.why : 'Follow this page';
       if (following) followBtn.removeAttribute('aria-label'); else followBtn.setAttribute('aria-label', 'Follow this page');
       followWhy.textContent = off ? f.why : '';
       if (off) followBtn.setAttribute('aria-describedby', followWhy.id); else followBtn.removeAttribute('aria-describedby');
