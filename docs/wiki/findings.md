@@ -804,3 +804,18 @@ A local page that shows a side list first and the real list 8 s later: Added in 
 - Pressing the barefeed button before a slow page has drawn its posts still says "barefeed could not read this page" (seen on Bluesky home in headless Firefox on a busy machine: posts appeared after about 13 s). Close and press again.
 
 Confirmed live by the user on 2026-12-26 (commit fffc9c6), no per-page detail given.
+
+## 2026-12-26: sample newspaper (poc/paper)
+
+**Question (go/no-go).** Can mechanical rules place stories of any length without holes or lost text? **Go.** The user approved the look on 2026-12-27.
+
+**Limits, set beforehand.** Blank at most 10% on every page but the last; page height at most 2.1 screens; compose at most 5 s.
+
+**Results.** Four story sets and a 3-page limit all pass in headless Firefox and Chromium. Blank at most 5.4% before the last page in Firefox; the last page is 11 to 60% blank. Height 1.99 screens. Compose 0.3 to 1.6 s in Firefox in the last run.
+
+**Faults found.**
+- About 40 posts and a few articles filled only about 3 pages; 6 pages took 49 posts and 16 articles.
+- Posts run out around page 4.
+- Firefox and Chromium break lines differently, so an edition must be composed in the browser that shows it.
+
+**Not verified.** Browser zoom, touch, real stories (all were invented).

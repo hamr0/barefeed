@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: round 12, 2026-12-26. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"). The mark test is a go (findings, "2026-12-26: mark test (permission for +, time for 20 pages)"). Following pages is done; the newspaper is next, interview first.
+Status: round 13, 2026-12-27. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2 is under way: the tab test is a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"). The mark test is a go (findings, "2026-12-26: mark test (permission for +, time for 20 pages)"). Following pages is done; the newspaper is next: interviewed (round 13), sample look approved (findings, "2026-12-26: sample newspaper (poc/paper)").
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -10,7 +10,7 @@ Reading what you follow means visiting each site and taking its algorithm, its a
 
 **Goal.** A Firefox extension you open to read everything you follow in one place: text, video and pictures, easy and lightweight, no ads, no recommendation algorithm, your own choice of sources. It uses your own logins in your own browser. No server, no account, no paid service.
 
-**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: pulled on demand or by a daily job, dated by day, kept up to 7 days, built from the pages the user chooses by marking them while visiting (a page by its address, round 12); no guessing. The switch view cleans up the page or article the user is on. Both read the page itself (round 9).
+**Two products (decided 2026-12-24, round 8).** (a) The switch view: one click on any page, no ads, focused reading. (b) The newspaper: made only when the user presses Generate (round 13), dated, the papers of the last 7 days kept, built from the pages the user chooses by marking them while visiting (a page by its address, round 12); no guessing. The switch view cleans up the page or article the user is on. Both read the page itself (round 9).
 
 **Priority (decided 2026-12-12).** Effort goes where no easy route exists.
 
@@ -81,11 +81,11 @@ The numbers name the routes; since round 9 they are not an order. The page (rout
 
 - Firefox only. Manifest V3 extension.
 - Generic extractor first, no per-site code. Small per-site hints only where module 0 measures a failure.
-- How new posts arrive: try three ways and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. (c) A "build today's edition" button (round 7b): real tabs in a separate minimised window. **Replaced in round 8:** the newspaper is built on demand or by a daily job that opens the marked pages in tabs (see M2).
+- How new posts arrive: try three ways and compare. (a) Capture as you browse: the extension reads the page when you visit it. (b) Scheduled refresh: the extension loads each followed page in a hidden tab and reads it there. (c) A "build today's edition" button (round 7b): real tabs in a separate minimised window. **Replaced in rounds 8 and 13:** the newspaper is built only on demand, opening the followed pages in tabs (see M2).
 - Standard feeds are parsed with the browser's own XML and JSON parsers. No feed library unless that takes more than 100 lines.
 - Reader UI: plain HTML and CSS, no UI library.
 - Storage: one small JSON in the extension's local storage (round 8, replaces IndexedDB). No SQLite (it would need a ~1 MB WebAssembly dependency).
-- Editions are stored finished, kept up to 7 days and pruned automatically (round 8, replaces the 30-day auto-prune and the star that kept a post past it).
+- Editions are stored finished, those of the last 7 days kept, older ones pruned automatically (round 8, replaces the 30-day auto-prune and the star that kept a post past it).
 - YouTube: read your channel list once from youtube.com/feed/channels with the extractor, then follow each channel's RSS (M3; not revisited since round 9 made the page come first and the newspaper's sources the user's own choice).
 - New repo `barefeed`. Reuse barebrowse's page-side modules (`ax-snapshot.js`, the repeated-sibling rules in `data.js`, `prune.js`, Readability via `readable.js`, `blocklist.js`) by import, not by copy. barebrowse may need a small export of its page-side modules; that change is the user's call when M2 starts.
 - Reader mode draws on top, not instead: a full-screen layer over the untouched page. The site's scripts see no change, closing the layer gives the page back. The page underneath still loads untouched; the M1 layer blocks no requests (blocking moves to M2, see M1 step 3).
@@ -118,7 +118,7 @@ Fails on a site → that site gets per-site hints, or is dropped. Fails on all t
 - Streaming video (HLS, DASH) in the card: still plus link only.
 - Notifications. Sharing.
 - TikTok (later, as an extractor source; no reason to move it up).
-- Generative layouts, A2UI (see Later). The simple newspaper layout is in scope (round 8, M2 and M4). Styling beyond the plain layer waits for it (the article card's reader typography is the one exception, round 7c). The font of post cards is decided with the newspaper layout (2026-12-21).
+- Generative layouts, A2UI (see Later). The newspaper layout is in scope (M2 and M4; its look is set by round 13). Styling beyond the plain layer waits for it (the article card's reader typography is the one exception, round 7c). The font of post cards is decided with the newspaper layout (2026-12-21).
 - Sensitive or spoiler covers (decided 2026-12-21).
 - Reading Bluesky and Mastodon through their protocol in the preview (M3). The preview reads them as pages, which works; the M1 caption says "Open protocol detected … (not read in preview)" (replaced in round 8 by the pill).
 
@@ -261,16 +261,32 @@ The check on every follow stays. A page that reads fine in front of the user can
 #### Then: the newspaper (reading side in M4)
 
 **Decided (user, rounds 8 and 9):**
-- Made from the pages the user follows (round 12); no guessing. Built on demand or by a daily job, dated by day, kept up to 7 days.
-- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled. It runs only while Firefox is open; no offline building.
+- Made from the pages the user follows (round 12); no guessing. When it is built and how long it is kept: see round 13.
+- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while Firefox is open; no offline building.
 - Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
 - Size is one setting, the number of pages: starts at 6, up to 50; the real maximum is measured (building, storing and drawing without slowness).
-- A simple classic newspaper layout: articles printed as full articles; short feed posts fill small spaces, classified-ad style; what does not fit continues on the next page.
-- An edition is collated once, stored finished, and only displayed after that: opening it again never reads the sites or builds the layout again. Editions are pruned automatically after 7 days.
+- Articles are printed as full articles; what does not fit continues on the next page. The look is round 13's (it replaces the simple layout with posts classified-ad style).
+- An edition is collated once, stored finished, and only displayed after that: opening it again never reads the sites or builds the layout again. Older editions are pruned automatically.
 
 **Proposed:** tabs are opened a few at a time. Finished editions are stored apart from the small per-site JSON, so that JSON stays small; a changed number of pages applies from the next edition.
 
-Carried from round 6, not revisited since: an edition is dated by capture (not the posts' own times), holds only posts new since the last one, and shows a source that failed (with its stats) instead of skipping it.
+Carried from round 6, not revisited since: an edition is dated by capture (not the posts' own times) and shows a source that failed (with its stats) instead of skipping it. (Its "only new posts" is restated in round 13.)
+
+**Decided (user, round 13, 2026-12-26 and 27):**
+- **On demand only:** a Generate button in the extension. No timer and no daily job (simpler, no CPU use in the background).
+- Every press makes a new paper. The papers of the last 7 days are kept. The Vol. number counts every paper generated.
+- A paper never repeats a story from an earlier paper. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages; only when they have no more is the paper shorter.
+- **On screen:** one upright page at a time, about two screens tall, seen whole with one scroll. A flip button with a simple page-turn animation. Responsive.
+- **Look:** a traditional newspaper in Times Roman, an article in the middle with posts around and above it, a source pill on each story. Colour pictures, and a button that turns the paper black and white.
+- The sample in `poc/paper/` is the look to match (approved 2026-12-27), with its blackletter "Barefeed" logo and the two boxes beside it.
+- **Line under the logo:** Vol. | weekday and date | pages | posts | articles | View last 7 days' issues.
+- **Links:** a post opens its original (Reddit, X); an article link opens in barefeed's article view, not on the website.
+
+**Proposed by the orchestrator, NOT yet accepted (round 13):**
+- The last sheet is shorter when the stories end early.
+- Below about 860px: one column, where a page takes more than one scroll.
+- The paper is composed once in the user's Firefox and stored finished.
+- Build order: (1) go/no-go: collect real new stories and full articles from the followed pages and lay them out like the sample, measuring the time and whether 6 pages fill; (2) storing papers, 7 days, volume number, no repeats; (3) the newspaper page in the extension with flip, black and white, links and past issues.
 
 #### Also noted for M2, not in the build order
 
@@ -284,11 +300,11 @@ RSS 0.9x/1.0/2.0, Atom and JSON Feed parsing. Feed autodiscovery on the current 
 
 ### M4 — Reader and newspaper
 
-One chronological scroll: source, author, time, text, images in full, link to the original. Filter by source, unread only, mute words, star. Round 8 replaces round 6's two views and later journal: the newspaper (see M2) is the second product, dated by day, up to 7 days back. Whether this scroll is still wanted beside it is not decided.
+One chronological scroll: source, author, time, text, images in full, link to the original. Filter by source, unread only, mute words, star. Round 8 replaces round 6's two views and later journal: the newspaper (see M2) is the second product, with the last 7 days' papers to look back on (round 13). Whether this scroll is still wanted beside it is not decided.
 
 ### Later (not scheduled)
 
-- Newspaper extras beyond round 8's simple layout: front page, sections sorted mechanically, flip pages. A generative UI (possibly A2UI) could render it.
+- Newspaper extras beyond round 13's layout: front page, sections sorted mechanically (flip pages moved into scope in round 13). A generative UI (possibly A2UI) could render it.
 - AI-assisted capture for pages the mechanical extractor cannot read.
 
 ## Open questions
@@ -297,12 +313,12 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - ~~Reddit home New = subscriptions only?~~ Answered by M0: yes, on the Following tab (findings, "2026-12-08: M0 in-browser runs on the chronological views, layered feed detection").
 - Image link expiry on X and LinkedIn (not yet measured: needs a day-old run; carry into M2).
 - How the product keeps feeds on their chronological view (sites reset it) and whether it may click view controls itself (M2 answers).
-- ~~Refresh interval~~ Answered: once a day (round 6, also lowers ban risk); round 8: a daily job or on demand.
-- Ban risk of the daily job's tabs on X and LinkedIn, even once a day (M2 answers).
+- ~~Refresh interval~~ Answered: once a day (round 6, also lowers ban risk); round 8: a daily job or on demand; round 13: on demand only.
+- Ban risk on X and LinkedIn of the tabs each Generate opens, pressed as often as the user likes (M2 answers).
 - Exact shape of barebrowse's page-side export (decided when M2 starts).
 - Login, bans and rate limits on Instagram, Facebook and Threads (M1b measures).
 - ~~How Reddit's HLS video could play without a library~~ Answered round 7c: Reddit's video plays from the progressive mp4 the page lists (findings, "2026-12-23: M1 live checks in real Firefox"); HLS and DASH stay still plus link.
-- Post cards' font (sans as now, or serif like the article card for a newspaper look): decided with the newspaper layout.
+- Post cards' font (sans as now, or serif like the article card): the newspaper is in Times Roman (round 13); the switch view's cards are still open.
 - Known gaps (round 7c, accepted): the Al Jazeera Arabic date and pictures wrapped in a link, in article cards (findings, "2026-12-23: M1 live checks in real Firefox").
 - ~~Recalibrating the full judge~~ Replaced in round 8: no scoring contest.
 - ~~How well login sites read in tabs the user is not looking at~~ Answered by M2's tab test: Reddit and X gave the front tab's post count in a background tab and in an own window; X had far fewer pictures in the background, and YouTube gave no posts there (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs").
@@ -313,6 +329,9 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - ~~What goes into the paper when there is more than fits~~ Answered round 9 (pages, not websites, since round 12): the followed pages in turn, the next story from the top of each, until the pages are full.
 - ~~What the stats page shows~~ Answered round 11: see M2, pill, JSON and stats.
 - ~~Whether + can bring up Firefox's permission question from the overlay, and how long capturing 5, 10 and 20 pages takes~~ Answered by the mark test (2026-12-26): it cannot, so +, then Allow on barefeed's own page; 20 pages took 189 s at three at a time; the suggested number stays 20.
-- The real maximum number of newspaper pages, where editions are stored, whether pictures are stored with the edition (links may expire within the 7 days, see the image link expiry entry above) and what that costs in space (measure).
+- The real maximum number of newspaper pages, and where editions are stored (measure).
+- Whether pictures are stored with the edition or linked (links may expire within the 7 days, see the image link expiry entry above) and what storing costs in space (measure).
+- How long a Generate takes when many articles are opened (measure).
+- A cap on how much is loaded from the followed pages to fill a paper.
 - ~~How the newspaper gets an article's full text when the listing holds only a summary~~ Answered round 9: it opens each article it needs in a tab.
 - AT Protocol standardisation (informational, not blocking): it does not cover the app APIs route 2 uses; watch for changes (findings, "2026-12-08: facts checked before the PRD").
