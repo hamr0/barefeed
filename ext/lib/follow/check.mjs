@@ -1,8 +1,9 @@
-// The check behind + (and later the newspaper): barefeed opens one address by itself, reads it and closes it again.
-// One page in, one result out. A reading that is not good enough is taken again for a while: a page may still be filling in.
+// The tabs barefeed opens by itself, for the check behind + and for the newspaper: open one address, read it, close it again.
+// A reading that is not good enough is taken again for a while: a page may still be filling in.
 // Runs in the background; needs the host permission of the address. It stores nothing.
-//   createChecker(browser, times?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), sweep() }
+//   createChecker(browser, times?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), visit(url, way, options), sweep() }
 //   check -> { ok: true, way: 'tab' | 'window' } or { ok: false, reason: one plain sentence }
+//   visit -> { reason: '' or one plain sentence, got: the last reading that could be had, or null }
 import { FLOOR, THREAD_WHY } from '../extract/quality.mjs';
 
 export const TIMES = {
@@ -14,6 +15,7 @@ export const TIMES = {
   blind: 5000,                 // loaded, but no address we may see: it went to another site
   poll: 250,
 };
+const MORE_CAP = 15000;      // one Load more inside a page, unless the caller says otherwise
 // the user's own reading a moment ago had pictures on this share of posts or more, and this one has under half of that
 const PICTURES_FRONT = 0.3, PICTURES_KEPT = 0.5;
 
@@ -28,15 +30,17 @@ const named = (name) => Object.assign(new Error(name), { name });
 
 // ---- run inside the tab: each function is sent as source, so it can use nothing from this file ----
 function prepare() { globalThis.__bfNoAuto = true; }
-function startReading(minPosts) {
+function startReading(want, cap) {
   const box = (globalThis.__bfCheck = { done: false });
   (async () => {
     if (globalThis.__barefeedLayer) globalThis.__barefeedLayer.close();   // an earlier try in this same page
     await globalThis.__barefeed.run({ autoFill: false, settleMs: 500, quiet: true });
     const layer = globalThis.__barefeedLayer;
     let got = layer.reading();
-    if (got.posts && got.posts < minPosts && !got.single) { await layer.loadMore({ want: minPosts - got.posts, cap: 15000 }); got = layer.reading(); }
-    box.got = got;
+    if (got.posts && got.posts < want && !got.single) { await layer.loadMore({ want: want - got.posts, cap }); got = layer.reading(); }
+    // the posts as plain data, for the newspaper
+    const list = (layer.state?.posts || []).map((p) => ({ author: p.author || null, text: p.text || '', blocks: p.blocks || null, images: p.images || [], videos: (p.videos || []).map((v) => ({ poster: v.poster || null })), link: p.link || null, link_kind: p.link_kind || null, discussion: p.discussion || null, headlines: p.headlines || 0, titleLine: p.titleLine ?? null, article: !!p.article }));
+    box.got = { ...got, list };
   })().catch(() => {}).finally(() => { box.done = true; });
 }
 const collect = () => globalThis.__bfCheck || null;   // null = the page loaded anew and the reader went with it
@@ -99,7 +103,7 @@ export function createChecker(browser, times = TIMES) {
     while (Date.now() - t0 < times.load) {
       tab = await within(browser.tabs.get(id), times.step, signal);
       const url = URL.parse(tab.url || '');
-      if (url && /^https?:$/.test(url.protocol) && url.hostname !== host) throw named('Elsewhere');
+      if (host && url && /^https?:$/.test(url.protocol) && url.hostname !== host) throw named('Elsewhere');
       if (tab.status === 'complete') {
         if (url && /^https?:$/.test(url.protocol)) return;
         if (!tab.url) { blind ||= Date.now(); if (Date.now() - blind >= times.blind) throw named('Elsewhere'); }
@@ -110,11 +114,11 @@ export function createChecker(browser, times = TIMES) {
   }
 
   // one reading of what the tab shows now; null = it could not be had (the page moved on, is busy, or refused the script)
-  async function readOnce(id, signal) {
+  async function readOnce(id, want, cap, signal) {
     try {
       await inTab(id, { func: prepare }, signal);
       await inTab(id, { files: ['dist/barefeed.js'] }, signal);
-      await inTab(id, { func: startReading, args: [FLOOR.minPosts] }, signal);
+      await inTab(id, { func: startReading, args: [want, cap] }, signal);
       const t0 = Date.now();
       while (Date.now() - t0 < times.read) {
         await sleep(times.poll, signal);
@@ -129,33 +133,40 @@ export function createChecker(browser, times = TIMES) {
     }
   }
 
-  // one address, one way: open, read (again while the reading is not good enough), close whatever happens. The last reading that
-  // could be had gives the reason. Lost pictures are not a reason to read again: they are judged after, in check().
-  async function rung(url, way, { homeWindowId, signal }) {
+  // One address, one way: open, read (again while the reading is not `good`), close whatever happens.
+  // sameSite: the tab has to stay on the address's host. want: posts to load up to. waitMs: how long it is read again.
+  async function visit(url, way, { homeWindowId, signal, sameSite = true, want = FLOOR.minPosts, cap = MORE_CAP, good = (got) => !verdict(got), waitMs = times.wait[way] } = {}) {
     let id;
     try {
       if (signal?.aborted) throw named('Stopped');
       id = await open(url, way, homeWindowId);
-      const host = new URL(url).hostname;
+      const host = sameSite ? new URL(url).hostname : null;
       await loaded(id, host, signal);
-      const until = Date.now() + times.wait[way];
+      const until = Date.now() + waitMs;
       let got = null;
       for (;;) {
-        got = (await readOnce(id, signal)) || got;
-        if (!verdict(got) || Date.now() >= until) break;
+        got = (await readOnce(id, want, cap, signal)) || got;
+        if (good(got) || Date.now() >= until) break;
         await sleep(times.retry, signal);
         await loaded(id, host, signal);
       }
-      return { reason: verdict(got), pictures: got ? got.pictures : 0 };
+      return { reason: verdict(got), got };
     } catch (e) {
       if (signal?.aborted) throw named('Stopped');
-      return { reason: e?.name === 'Elsewhere' ? WHY.elsewhere : WHY.open };
+      return { reason: e?.name === 'Elsewhere' ? WHY.elsewhere : WHY.open, got: null };
     } finally {
       if (id != null) await close(id);
     }
   }
 
+  // the check's one step up the ladder. Lost pictures are not a reason to read again: they are judged after, in check().
+  async function rung(url, way, options) {
+    const { reason, got } = await visit(url, way, options);
+    return { reason, pictures: got ? got.pictures : 0 };
+  }
+
   return {
+    visit,
     // A hidden background tab first, then a window of its own. Throws "Stopped" when the signal ends it (all closed by then).
     async check(url, { homeWindowId, pictures = 0, signal, onWindow } = {}) {
       const hidden = await rung(url, 'tab', { homeWindowId, signal });

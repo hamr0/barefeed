@@ -1,6 +1,6 @@
 # barefeed preview (Firefox)
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. The only things stored, both in this browser, are a small set of counts (see The Dashboard) and the list of pages you follow (see Following pages), and nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, and, when you follow a page, one visit by barefeed to that page to check it.
+A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. What is stored stays in this browser: a small set of counts (see The Dashboard), the list of pages you follow (see Following pages) and the newspapers of the last 7 days (see The newspaper). Nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, when you follow a page one visit by barefeed to that page to check it, and, when you press Generate, the followed pages, their articles and their pictures.
 
 ## Build
 
@@ -23,7 +23,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Use
 
 1. Open a page and press **Read**: the barefeed button in the address bar, or Alt+Shift+U. Firefox may ask for no permission; it only touches the tab you used it on. A second press closes the reading. On a page it cannot read, the toolbar button shows "N/A" and both buttons say why in their tooltip. Firefox hides the address bar button in windows 600 px wide or narrower; the popup and the shortcut stay.
-   The **b** button on the toolbar opens a small menu: **Read this page** (greyed out where the page cannot be read) and **Dashboard**, with the version at the foot.
+   The **b** button on the toolbar opens a small menu: **Read this page** (greyed out where the page cannot be read), **Newspaper** (opens the latest paper; with none yet, the Dashboard) and **Dashboard**, with the version at the foot.
 2. The layer covers the page: a small bar on top (the pill, loading progress, + to follow the page, Dashboard, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
 3. Esc, the Close button, or pressing Read again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
@@ -50,13 +50,28 @@ To test the approval (use pages on sites you have not allowed before):
 2. Follow a page on another site: no button, no question, **Added**.
 3. Unfollow everything, then follow one again: no question.
 
+## The newspaper
+
+1. Follow a few pages, open the Dashboard, pick the number of pages (1 to 50, starts at 6) and press **Generate**. Firefox asks for the permission for all sites if it is not there.
+2. barefeed opens the followed pages by itself (at most 3 tabs at once, muted, closed again), opens each article for its full text, sets the pages and stores the paper. The Dashboard shows a bar; you can close it and come back. **Stop** closes what was opened and stores nothing. A run that Firefox or a reload of the add-on cut short is said to have not finished.
+3. **Open newspaper** shows it: flip with the buttons or the arrow keys, black and white, and the last 7 days' issues. A post opens its original; an article, or the link a post carries, opens in barefeed's article view.
+4. Every press makes a new paper and no story is printed twice; a page whose top is used up is read further down (to 400 posts). When barefeed cannot get more from the followed pages the paper is shorter and says so; a feed that loads as you scroll may stop early in the hidden tab, which is not drawn. A page that failed is named at the foot of the last page.
+
+- Stories are taken in turn from the top of each followed page. A followed page whose stories are headlines on its own site, the first two of which read as long articles, is a page of articles. Articles take about half a page or less, posts the rest, and an article runs on over as many pages as it needs. One that does not fit in the pages left waits for the next paper; one longer than the whole paper is printed as its headline and link.
+- A post over 700 characters is cut with "…".
+- After 40 minutes barefeed stops collecting and sets the paper with what it has.
+- While a paper is made the background script keeps itself awake (Firefox would stop it after 30 seconds).
+- Code: `lib/paper/` (story.mjs what a post becomes, choose.mjs which story next, layout.mjs and pieces.mjs the pages, run.mjs the run, store.mjs the store), `paper/` the page, `dashboard/paper.js` the panel.
+
 ## The pill
 
 By default only the pill says how the page was read: **Page**, **RSS** or **Article**. It is marked as a warning (a "!" and a double rule), with a short reason, when the reading is in doubt ("Page · posts merged together", "RSS · page could not be read well", "Page · site feed didn't load", "Nothing could be read"). Press it to show or hide the details, the caption and stats strip below: paste those when something goes wrong. The bar shows "loading… 23/50" while posts load, and "no more posts found" after a press of "Load 50 more" that brought nothing.
 
 ## The Dashboard
 
-"Dashboard" in the popup or in the bar (or the add-on's Options) opens one page in the newspaper's look. Across the top: the version, the month (earlier months can be picked once there are any), and the month's totals: volumes generated (0 until newspapers are stored), posts read, articles read, ads hidden, sites. Then two columns, one on a narrow screen: the pages you follow, with Unfollow; and, for each site with something hidden (and at least 10 posts and hidden items), the share of posts, ads, and reposts and suggestions, then how often each site was read, from what, and whether readings failed. "Clear counts" removes the counts after asking, never the followed pages.
+"Dashboard" in the popup or in the bar (or the add-on's Options) opens one page in the newspaper's look. Across the top: the version, the month (earlier months can be picked once there are any), and the month's totals: volumes generated (newspapers made that month), posts read, articles read, ads hidden, sites. Above them, the latest paper: Open, Generate and the number of pages. Then two columns, one on a narrow screen: the pages you follow, with Unfollow; and, for each site with something hidden (and at least 10 posts and hidden items), the share of posts, ads, and reposts and suggestions, then how often each site was read, from what, and whether readings failed. "Clear counts" removes the counts after asking, volumes generated included, never the followed pages, the newspapers or the Vol. number.
+
+**Stored newspapers** (`lib/paper/store.mjs`, run by `bg.js`). Each finished paper is kept in `storage.local` for 7 times 24 hours and removed when the background starts or the next one is saved. It holds picture addresses, not pictures. So that no story is printed twice, a short hash of each printed story's address and words is kept, at most 100,000.
 
 - Kept in `storage.local` under the one key `stats`: a version number and, per month and per site (host without "www."), numbers only. Never post text, titles, names, addresses or paths. Nothing from private windows. Months older than 12 are dropped. Only the background script (`bg.js`) writes it.
 - A reading is one press of the button. "Load more" adds to the same reading. Switching between page and feed view adds nothing.

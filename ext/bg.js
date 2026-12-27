@@ -2,9 +2,14 @@
 // tab and the script does the rest. Both injections stay on that tab: activeTab only covers it, and a run that wanders off it
 // fails with "Missing activeTab permission". A second read closes the layer (the script toggles itself).
 // It also keeps the counts the Dashboard shows (storage.local, key "stats") and the list of followed pages (key "follows"),
-// and is the only thing that writes them. Following a page runs the check (lib/follow/check.mjs), which opens it in a tab.
+// and is the only thing that writes them; the finished newspapers are lib/paper/store.mjs, run from here. Following a page runs
+// the check (lib/follow/check.mjs), which opens it in a tab. Making a newspaper is lib/paper/run.mjs, also run from here.
 // No cookies here.
 import { createChecker } from './lib/follow/check.mjs';
+import { createPapers } from './lib/paper/store.mjs';
+import { monthOf, oldestMonth } from './lib/months.mjs';
+import { createRunner } from './lib/paper/run.mjs';
+import { createLayout } from './lib/paper/layout.mjs';
 
 // the one way a page is read, for every button
 async function read(tabId) {
@@ -27,9 +32,8 @@ browser.pageAction.onClicked.addListener((tab) => read(tab.id));
 
 // { v: 1, months: { "2026-12": { "<host without www>": { readings, posts, articles, ads, other, failed, rescued,
 //   how: { labelled, dom, feed, article } } } } }. Counts only: never text, titles, names, addresses or paths.
-const KEY = 'stats', VERSION = 1, MONTHS_KEPT = 12;
+const KEY = 'stats', VERSION = 1;
 const HOW = ['labelled', 'dom', 'feed', 'article'];
-const monthOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const num = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 
 // one write at a time, so two tabs finishing together lose nothing; a storage failure loses that write and nothing else
@@ -49,7 +53,7 @@ async function add(host, m) {
     if (m.rescued) s.rescued++;
     if (HOW.includes(m.how)) s.how[m.how] = (s.how[m.how] || 0) + 1;
   }
-  const oldest = monthOf(new Date(now.getFullYear(), now.getMonth() - (MONTHS_KEPT - 1), 1));
+  const oldest = oldestMonth(now);
   for (const month of Object.keys(data.months)) if (month < oldest) delete data.months[month];
   await browser.storage.local.set({ [KEY]: data });
 }
@@ -99,10 +103,30 @@ const release = () => inTurn(async () => {
   if (spare.length) await browser.permissions.remove({ origins: spare });
 });
 
+// newspapers over 7 days old are removed when the background starts, and on every save
+const papers = createPapers(browser.storage.local);
+papers.prune().catch((e) => console.warn('barefeed: old newspapers not removed', e));
+
 // what an earlier run may have left: its tabs, and a one-site permission no followed page needs
 const checker = createChecker(browser);
 const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not closed', e)).then(release);
 browser.runtime.onStartup.addListener(() => {});   // wakes the background when Firefox starts, so the line above runs
+
+// newspapers are made here, one at a time, whether or not the Dashboard stays open (lib/paper/run.mjs)
+const runner = createRunner({ browser, checker, papers, createLayout, ready: swept });
+
+// An article, or the link a post carries, from the paper: a tab of the user's on that address, read as a press of Read would.
+// It is not muted: sweep() closes muted tabs, and this one is the user's to keep.
+async function openRead(url, from) {
+  let tab = await browser.tabs.create({ url, windowId: from.windowId, index: from.index + 1, openerTabId: from.id });
+  for (let waited = 0; waited < 30000; waited += 250) {
+    if (tab.status === 'complete' && /^https?:/i.test(tab.url || '')) break;
+    await new Promise((ok) => setTimeout(ok, 250));
+    tab = await browser.tabs.get(tab.id).catch(() => null);
+    if (!tab) return;   // closed before it had loaded
+  }
+  await read(tab.id);
+}
 
 // The add-on's own "Follow this page?" tab (following/follow.js) holds a port open while it checks. The port going away
 // (the page closed) stops the check, closes what it opened and adds nothing.
@@ -150,8 +174,21 @@ browser.runtime.onMessage.addListener((m, sender) => {
   if (m?.type === 'bf-read' && ours(sender)) { read(m.tabId); return undefined; }   // the popup closes without waiting
   // the Dashboard is the options page: Firefox brings an open one to the front
   if (m?.type === 'bf-open-stats' || (m?.type === 'bf-open-following' && tabAddress(sender))) return browser.runtime.openOptionsPage();
+  // the newspaper is for our own pages only, and nothing is made from a private window
+  if (m?.type === 'bf-paper-start' && ours(sender)) return sender.tab?.incognito ? Promise.resolve(false) : runner.start({ pages: m.pages, windowId: sender.tab?.windowId });
+  if (m?.type === 'bf-paper-stop' && ours(sender)) { runner.stop(); return undefined; }
+  // the Dashboard asking is enough to wake this script, which marks a run that was cut short (lib/paper/run.mjs)
+  if (m?.type === 'bf-paper-wake' && ours(sender)) return Promise.resolve(true);
+  if (m?.type === 'bf-read-link' && ours(sender) && sender.tab) {
+    const url = webAddress(m.url);
+    if (url) openRead(url.href, sender.tab);
+    return undefined;
+  }
   // clearing is for our own pages only
-  if (m?.type === 'bf-clear' && ours(sender)) return inTurn(() => browser.storage.local.remove(KEY));
+  if (m?.type === 'bf-clear' && ours(sender)) {
+    const volumes = papers.clearCounts().catch((e) => console.warn('barefeed: not saved', e));
+    return Promise.all([inTurn(() => browser.storage.local.remove(KEY)), volumes]);
+  }
   // the overlay may only ask whether its own tab's address is followed, and ask for our pages to be opened
   if (m?.type === 'bf-follow-state') {
     const url = tabAddress(sender);

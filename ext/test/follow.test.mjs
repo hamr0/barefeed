@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChecker, lostPictures, verdict } from '../lib/follow/check.mjs';
 import { runExtPage, skipChromium } from './page.mjs';
+import { createPapers } from '../lib/paper/store.mjs';
+import { monthOf, oldestMonth } from '../lib/months.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(EXT, ...p), 'utf8');
@@ -192,7 +194,7 @@ const ALL = ['http://*/*', 'https://*/*'];
 const BG = read('bg.js').replace(/^import .*$/gm, '');
 function background(o) {
   const b = fakeBrowser(o), warned = [];
-  new Function('browser', 'console', 'createChecker', BG)(b, { warn: (...a) => warned.push(a) }, (x) => createChecker(x, FAST));
+  new Function('browser', 'console', 'createChecker', 'createPapers', 'monthOf', 'oldestMonth', 'createRunner', 'createLayout', BG)(b, { warn: (...a) => warned.push(a) }, (x) => createChecker(x, FAST), createPapers, monthOf, oldestMonth, () => ({}), null);
   return { ...b, warned };
 }
 const web = (url, extra) => ({ url, tab: { id: 3, windowId: 1, index: 2, url, ...extra } });

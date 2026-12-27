@@ -362,6 +362,7 @@ export const urnToLink = (urn, origin) => readFields('helpers').urnToLink(urn, o
 export const dateOf = (v) => readFields('helpers').dateOf(v);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
 export const inProfile = (path) => readFields('helpers').inProfile(path);
+export const isProfilePage = (href, hrefs) => readFields('helpers').isProfilePage(href, hrefs);
 export const authorPages = (links) => readFields('helpers').authorPages(links);
 export const isComment = (e) => readFields('helpers').isComment(e);
 // Expression for executeScript / evaluate: IN_PAGE + '(' + JSON.stringify(reqs) + ',' + JSON.stringify({ base }) + ')'

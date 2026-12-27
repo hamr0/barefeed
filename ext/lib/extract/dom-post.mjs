@@ -3,10 +3,11 @@
 // (and the discussion link), the author, the time, and the text.
 //
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
-import { splitPictures, videosOf, UNIT, TIME_LINE } from './fields.mjs';
+import { splitPictures, videosOf, UNIT, TIME_LINE, absDay } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
-import { inProfile, authorPages } from './page-fields.mjs';
+import { inProfile, isProfilePage, authorPages } from './page-fields.mjs';
 import { compose, linesOf } from './rich.mjs';
+import { squash } from './article.mjs';
 
 // ---------- links ----------
 // a user or channel link points at or under the site's own profile page (path + query on the same host, never the query of an
@@ -33,13 +34,23 @@ export function pickLink(anchors, origin) {
 }
 
 // Discussion link: only when the main link goes elsewhere (an article), and the page has its own page for the conversation:
-// the "N comments" / "discuss" link, else the link on the age ("2 hours ago") that points at the site's own item page.
-export function pickDiscussion(anchors, origin, main) {
+// the "N comments" / "discuss" link, else the link on the age ("2 hours ago", "3h", "Jul 2", or words around a <time>, which the
+// facts' dates hold) that points at the site's own item page.
+// TIME_LINE and absDay read times among a post's words; as the words of a link they need to be surer. A reading time ("12 min
+// read") is no age, and a day of a month names a month, not a word that only starts like one ("Market 5").
+const MONTH_NAME = /^(jan(uar[iy])?|feb(ruar[iy])?|mar(ch)?|mrt|maart|apr(il)?|may|mei|june?|juni|july?|juli|aug(ust|ustus)?|sep(t(ember)?)?|o[ck]t(ober)?|nov(ember)?|dec(ember)?)$/i;
+const isAge = (t) => (TIME_LINE.test(t) && !/\bread\b/i.test(t)) || (!!absDay(t) && MONTH_NAME.test(t.replace(/[\d.\s]/g, '')));
+
+export function pickDiscussion(anchors, origin, main, dates = []) {
   if (!main || sameOrigin(main, origin)) return null;
-  const own = anchors.filter((a) => sameOrigin(a.href, origin) && a.href !== main && !isUserLink(a.href, origin));
+  const here = anchors.filter((a) => sameOrigin(a.href, origin) && a.href !== main);
+  const own = here.filter((a) => !isUserLink(a.href, origin));
   const c = own.find((a) => DISCUSS.test(a.text) || /^\d[\d.,]*\s*(?:comments?|replies|reacties)$/i.test(a.text));
   if (c) return c.href;
-  const age = own.find((a) => relativeTime(a.text) || iso(a.title));
+  const timed = new Set(dates.filter((d) => d.datetime && d.text).map((d) => d.text));
+  // a post's own address may lie under its author's page (/@ann/123): for the age, only that page itself is left out
+  const hrefs = anchors.map((a) => a.href);
+  const age = here.filter((a) => !isProfilePage(a.href, hrefs)).find((a) => relativeTime(a.text) || isAge(a.text) || timed.has(a.text) || iso(a.title));
   return age ? age.href : null;
 }
 
@@ -96,7 +107,7 @@ function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
 export function buildDomPost(site, f, facts, origin, owner = null) {
   const link = pickLink(facts.anchors, origin) || f.link || null;
   const author = pickAuthor(facts.anchors, origin) || owner || null;
-  const discussion = pickDiscussion(facts.anchors, origin, link);
+  const discussion = pickDiscussion(facts.anchors, origin, link, facts.dates);
   const { time, time_text } = pickTime(f.time, facts.dates, facts.segs);
   const { images, stills } = splitPictures(f.images, f.posters);
   // other links in the item (tags, domain, comment count, channel names) are metadata, not post text
@@ -105,6 +116,12 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null, headlines: f.headlines };
   if (blocks.length) Object.assign(post, { blocks, chars });
   if (discussion) post.discussion = discussion;
+  // a link to another site is the post's title link only where its words are a whole line of the post (a link list's story);
+  // a link written inside a sentence is not. '' = no such line. The paper takes its headline from this.
+  if (link && !sameOrigin(link, origin)) {
+    const words = new Set(facts.anchors.filter((a) => a.href === link).map((a) => squash(a.text)));
+    post.titleLine = text.split('\n').find((l) => words.has(squash(l))) || '';
+  }
   if (f.comment) post.comment = true;
   if (facts.dates.some((d) => HAS_DATE.test(d.title))) post.dated = true;   // the row says when, in words no time is read from
   return post;

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runExtPage, skipChromium } from './page.mjs';
+import { createPapers } from '../lib/paper/store.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(EXT, p), 'utf8');
@@ -25,7 +26,7 @@ function background(result = () => [{ result: undefined }]) {
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { log.options++; } },
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
   };
-  new Function('browser', 'createChecker', BG)(browser, () => ({ sweep: async () => {} }));
+  new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), createPapers, () => ({}), null);
   return { log, click: async (tab) => { await click(tab); }, send: async (m, sender) => { await message(m, sender); await settle(); } };
 }
 const popupSender = { url: 'moz-extension://abc/popup/popup.html' };
@@ -76,7 +77,7 @@ test('the old stats and Following pages are gone, and nothing links to them', ()
   for (const f of ours) assert.doesNotMatch(read(f), /stats\/|stats\.(html|js)|following\.(html|js)/, f);
   for (const f of ours.filter((f) => f.endsWith('.html'))) {
     for (const [, href] of read(f).matchAll(/(?:href|src)="([^"]+)"/g)) {
-      if (!href.includes('paper-test')) assert.ok(fs.existsSync(path.join(EXT, path.dirname(f), href)), `${f} -> ${href}`);
+      assert.ok(fs.existsSync(path.join(EXT, path.dirname(f), href)), `${f} -> ${href}`);
     }
   }
 });
@@ -96,22 +97,20 @@ const popup = ({ url = 'https://a.example/x', probe = 'ok' } = {}, steps = '', o
   out.rows = text('button, a').map((t) => t.replace(/\\s+/g, ' ')); out.version = text('.version')[0]; out.title = text('h1')[0];
   ${steps}
   out.log = log;`, { width: 260, ...opts });
-// the popup as it is committed without the throwaway newspaper
-const noPaper = (h) => h.split('\n').filter((l) => !l.includes('paper-test')).join('\n');
 
 test('popup: Read first with the focus, then Dashboard; the version from the manifest; it closes after a choice', { skip: skipChromium }, () => {
-  const o = popup({}, `read.click(); await tick();`, { edit: noPaper });
-  assert.deepEqual([o.title, o.rows, o.version, o.disabled, o.focus], ['Barefeed', ['Read this page', 'Dashboard ›'], 'v0.2', false, 'Read this page']);
+  const o = popup({}, `read.click(); await tick();`);
+  assert.deepEqual([o.title, o.rows, o.version, o.disabled, o.focus], ['Barefeed', ['Read this page', 'Newspaper ›', 'Dashboard ›'], 'v0.2', false, 'Read this page']);
   assert.deepEqual(o.log, [['probe', 7], { type: 'bf-read', tabId: 7 }, 'close']);
   assert.ok(o.wide <= 260, `scroll width ${o.wide}`);
-  const d = popup({}, `d.getElementById('dashboard').click(); await tick();`, { edit: noPaper });
+  const d = popup({}, `d.getElementById('dashboard').click(); await tick();`);
   assert.deepEqual(d.log.slice(1), ['options', 'close']);
 });
 
 test('popup: Read is greyed out where the page cannot be read, and the keyboard goes to the next row', { skip: skipChromium }, () => {
   for (const at of [{ url: 'about:addons' }, { url: 'file:///x.html' }, { probe: 'throw' }, { probe: 'none' }, { probe: 'error' }]) {
-    const o = popup(at, `read.click(); await tick();`, { edit: noPaper });
-    assert.deepEqual([o.disabled, o.focus], [true, 'Dashboard ›'], JSON.stringify(at));
+    const o = popup(at, `read.click(); await tick();`);
+    assert.deepEqual([o.disabled, o.focus], [true, 'Newspaper ›'], JSON.stringify(at));
     assert.ok(!o.log.some((x) => x.type === 'bf-read'), JSON.stringify(at));
   }
 });
@@ -130,9 +129,7 @@ test('popup: a focus() Firefox ignores because the popup is not laid out yet is 
   assert.deepEqual([late.before, late.painted, late.focused, late.asked], [['', 1], 3, 'read', 0]);
 });
 
-test('popup: the newspaper is one separate line, and its row opens a tab', { skip: skipChromium || !read('popup/popup.html').includes('paper-test') }, () => {
-  assert.equal(read('popup/popup.html').split('\n').filter((l) => l.includes('paper-test')).length, 1);
+test('popup: the Newspaper row opens the paper page, which shows the latest paper', { skip: skipChromium }, () => {
   const o = popup({}, `d.querySelector('a.row').click(); await tick();`);
-  assert.deepEqual(o.rows, ['Read this page', 'Newspaper ›', 'Dashboard ›']);
-  assert.deepEqual(o.log.slice(1), [['tab', 'paper-test/paper.html'], 'close']);
+  assert.deepEqual(o.log.slice(1), [['tab', 'paper/paper.html'], 'close']);
 });

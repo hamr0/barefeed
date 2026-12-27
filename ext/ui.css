@@ -64,6 +64,20 @@ h4{font-size:16px}
   .col+.col{padding-right:0;border-left:1px solid var(--hair)}
 }
 
+/* the latest paper on the Dashboard */
+#paper{text-align:center;padding-bottom:12px;border-bottom:1px solid var(--rule)}
+#paper h2{margin-top:12px}
+#paperline,#makingline{font-size:19px;font-weight:bold;padding-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;padding-top:10px}
+#making .acts p{padding-top:0}
+a.button.main{display:inline-block;font-size:18px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;border:1px solid var(--rule);outline:1px solid var(--rule);outline-offset:2px;padding:9px 26px}
+a.button.main:hover{background:var(--ink);color:var(--paper)}
+.progress{display:flex;gap:12px;align-items:center;max-width:620px;margin:10px auto 4px}
+#bar{flex:1;height:18px;border:1px solid var(--rule);padding:2px}
+#bar span{display:block;height:100%;width:0;background:var(--ink);print-color-adjust:exact;transition:width .4s}
+#percent{font-weight:bold;min-width:3.2em;text-align:right}
+@media(prefers-reduced-motion:reduce){#bar span{transition:none}}
+
 /* the popup */
 .popup body{width:260px}
 .popup main{padding:8px 14px 8px}

@@ -1,0 +1,225 @@
+// Making a newspaper (lib/paper/run.mjs, and its wiring in bg.js) against a fake browser, fake tabs and a fake layout, with the
+// real store, on a made-up clock. All stories are invented.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRunner } from '../lib/paper/run.mjs';
+import { createPapers } from '../lib/paper/store.mjs';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// as in follow.test.mjs: time moves 1 ms only when all work due has run, so nothing here depends on the machine
+const timed = (name, run) => test(name, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
+  let done = false;
+  const result = run().finally(() => { done = true; });
+  result.catch(() => {});
+  while (!done) {
+    await new Promise(setImmediate);
+    if (Date.now() >= 1_000_000 + 120000) throw new Error('the test did not end on its clock');
+    t.mock.timers.tick(1);
+  }
+  await result;
+});
+
+const post = (site, n, o = {}) => ({ author: 'A Writer', text: `Invented story number ${n} of the ${site} page, long enough to be known by`, images: [], videos: [], link: `https://${site}.example/s/${n}`, link_kind: 'post', headlines: 0, blocks: null, ...o });
+const whole = (site, n) => ({ article: true, author: 'A Reporter', link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [], blocks: [{ tag: 'h1', text: `Invented title ${n}` }, { tag: 'p', text: 'words '.repeat(400) }] });
+
+// sites = { name: how many posts its page has, or a fail sentence }; `articles` names the sites whose headlines are articles
+function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3 } = {}) {
+  const log = { opened: 0, open: 0, most: 0, visits: [], made: [], layouts: [], closed: 0 };
+  const follows = { v: 1, pages: Object.keys(sites).map((s) => ({ url: `https://${s}.example/`, name: s, way: 'tab' })) };
+  const data = { follows, ...store };
+  let quota = false;
+  const browser = {
+    storage: { local: {
+      async get(k) { return k in data ? { [k]: structuredClone(data[k]) } : {}; },
+      async set(o) { if (quota && Object.keys(o).some((k) => k.startsWith('paper:'))) throw new Error('quota'); if (o.making) log.made.push(structuredClone(o.making)); Object.assign(data, structuredClone(o)); },
+      async remove(k) { for (const x of [].concat(k)) delete data[x]; },
+    } },
+    permissions: { contains: async () => granted },
+    windows: { get: async (id) => ({ id }), getAll: async () => [{ id: 3 }] },
+    runtime: { getURL: (p) => 'moz-extension://abc/' + p, getPlatformInfo: async () => { log.beats = (log.beats || 0) + 1; } },
+  };
+  const checker = {
+    async visit(url, how, { signal, want = 4 } = {}) {
+      const site = new URL(url).hostname.split('.')[0], n = url.match(/\/s\/(\d+)/)?.[1];
+      log.visits.push({ site, how, want, article: !!n });
+      log.open++; log.most = Math.max(log.most, log.open);
+      try {
+        for (let i = 0; i < delay; i++) { await sleep(1); if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'Stopped' }); }
+        if (n) return articles.includes(site) ? { reason: 'article', got: { single: true, list: [whole(site, n)] } } : { reason: '', got: { single: false, list: [] } };
+        if (typeof sites[site] === 'string' || (way[site] && way[site] !== how)) return { reason: typeof sites[site] === 'string' ? sites[site] : 'No posts.', got: null };
+        const list = Array.from({ length: Math.min(want, sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
+        return { reason: '', got: { list } };
+      } finally { log.open--; }
+    },
+  };
+  // a page takes nine posts; an article takes the room of three
+  const createLayout = async ({ maxPages }) => {
+    const waiting = [], pages = [], stories = new Map();
+    log.layouts.push(maxPages);
+    const size = (s) => (s.kind === 'article' ? 3 : 1);
+    return {
+      pages,
+      stock: () => ({ posts: waiting.filter((s) => s.kind === 'post').length * 1000, arts: waiting.filter((s) => s.kind === 'article').length * 3000 }),
+      enough() { const s = this.stock(); return s.posts >= 9000 || (!s.posts && s.arts >= 18000); },
+      room: () => 1e9,
+      fits: () => 'yes',
+      add: (s) => { waiting.push(s); stories.set(s.id, s); },
+      page() {
+        if (pages.length >= maxPages || !waiting.length) return null;
+        const pieces = [];
+        for (let room = 9; waiting.length && room >= size(waiting[0]);) { const s = waiting.shift(); room -= size(s); pieces.push({ id: s.id }); }
+        pages.push({ pieces });
+        return pages.at(-1);
+      },
+      finish: () => true,
+      result: () => { const printed = pages.flatMap((p) => p.pieces.map((x) => stories.get(x.id))); return { sheet: {}, pages: [...pages], stories: Object.fromEntries(printed.map((s) => [s.id, s])), posts: printed.filter((s) => s.kind === 'post').length, articles: printed.filter((s) => s.kind === 'article').length }; },
+      close: () => { log.closed++; },
+    };
+  };
+  const papers = createPapers(browser.storage.local);
+  const runner = () => createRunner({ browser, checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) });
+  return { browser, data, log, papers, runner, full: () => { quota = true; } };
+}
+const make = async (w, pages = 2, runner = w.runner()) => { await runner.start({ pages, windowId: 1 }); await runner.idle(); return w.data.making; };
+const paperOf = (w, vol) => w.data[`paper:${vol}`].paper;
+const links = (w, vol) => Object.values(paperOf(w, vol).stories).map((s) => s.url);
+const rising = (made) => made.every((m, i) => !i || m.percent >= made[i - 1].percent || m.state !== 'running');
+
+timed('a paper: stored whole, progress only rises and is 100 only once stored, the layout closed', async () => {
+  const w = world();
+  const got = await make(w);
+  assert.deepEqual([got.state, got.percent, got.vol], ['done', 100, 1]);
+  assert.ok(rising(w.log.made), JSON.stringify(w.log.made.map((m) => m.percent)));
+  assert.deepEqual(w.log.made.filter((m) => m.percent === 100).map((m) => m.state), ['done']);
+  assert.ok(w.log.made.filter((m) => m.state === 'running').every((m) => m.percent <= 97));
+  const paper = paperOf(w, 1);
+  assert.deepEqual([paper.pages.length, paper.posts, paper.articles, paper.note, paper.asked], [2, 18, 0, [], undefined]);
+  assert.deepEqual(links(w, 1).slice(0, 4), ['https://a.example/s/1', 'https://b.example/s/1', 'https://a.example/s/2', 'https://b.example/s/2']);
+  assert.deepEqual([w.log.open, w.log.closed], [0, 1]);
+  assert.ok(w.log.most <= 3);
+});
+
+timed('the next paper repeats nothing, and loads further down to fill itself', async () => {
+  const w = world();
+  await make(w);
+  const second = await make(w);
+  assert.equal(second.vol, 2);
+  assert.equal(paperOf(w, 2).posts, 18);
+  assert.deepEqual(links(w, 2).filter((l) => links(w, 1).includes(l)), []);
+});
+
+timed('when the followed pages have no more, the paper is shorter and says so; with nothing new at all, none is made', async () => {
+  const w = world({ sites: { a: 12 } });
+  await make(w, 6);
+  assert.deepEqual([paperOf(w, 1).pages.length, paperOf(w, 1).asked, paperOf(w, 1).posts], [2, 6, 12]);
+  const again = await make(w, 6);
+  assert.deepEqual([again.state, again.reason], ['failed', 'barefeed found nothing on the pages you follow that an earlier paper has not printed.']);
+  assert.equal(await w.papers.nextVol(), 2);
+});
+
+timed('a followed page that fails is tried the other way, then named in the paper', async () => {
+  const w = world({ sites: { a: 40, b: 'The page showed no posts.', c: 40 }, way: { c: 'window' } });
+  await make(w);
+  assert.deepEqual(paperOf(w, 1).note, [{ name: 'b', reason: 'The page showed no posts.' }]);
+  assert.deepEqual(w.log.visits.filter((v) => v.site === 'b').map((v) => v.how), ['tab', 'window']);
+  assert.ok(links(w, 1).some((l) => l.includes('c.example')));
+});
+
+timed('a page of articles: each story is opened and printed in full', async () => {
+  const w = world({ sites: { news: 20 }, articles: ['news'] });
+  await make(w, 1);
+  const paper = paperOf(w, 1);
+  assert.deepEqual([paper.posts, paper.articles], [0, 3]);
+  assert.equal(Object.values(paper.stories)[0].title, 'Invented title 1');
+  assert.ok(w.log.visits.some((v) => v.article));
+});
+
+timed('stop: every tab closed, nothing stored', async () => {
+  const w = world({ delay: 40 }), runner = w.runner();
+  await runner.start({ pages: 6, windowId: 1 });
+  await sleep(20);
+  assert.ok(w.log.open > 0);
+  runner.stop();
+  await runner.idle();
+  assert.deepEqual([w.data.making.state, w.log.open], ['stopped', 0]);
+  assert.ok(!Object.keys(w.data).some((k) => k.startsWith('paper') && k !== 'paper-pages'), Object.keys(w.data).join());
+});
+
+timed('one at a time: a second Generate while one is made does nothing', async () => {
+  const w = world(), runner = w.runner();
+  assert.equal(await runner.start({ pages: 1, windowId: 1 }), true);
+  assert.equal(await runner.start({ pages: 1, windowId: 1 }), false);
+  await runner.idle();
+  assert.equal(await w.papers.nextVol(), 2);
+});
+
+timed('a run cut short (add-on reloaded, Firefox closed) is marked so at the next start', async () => {
+  const w = world({ store: { making: { v: 1, state: 'running', vol: 4, percent: 40, doing: 'Reading a' } } });
+  const runner = w.runner();
+  await runner.idle();
+  assert.deepEqual([w.data.making.state, w.data.making.vol, w.data.making.doing], ['interrupted', 4, '']);
+});
+
+timed('the plain reasons: no permission, nothing followed, no page readable, not stored', async () => {
+  const refused = await make(world({ granted: false }));
+  assert.deepEqual([refused.state, refused.reason], ['failed', 'Firefox did not give the permission, so barefeed cannot open the pages.']);
+  assert.match((await make(world({ sites: {} }))).reason, /^You follow no page yet/);
+  assert.equal((await make(world({ sites: { a: 'The page showed no posts.' } }))).reason, 'No page you follow could be read. The page showed no posts.');
+  const w = world();
+  w.full();
+  assert.deepEqual([(await make(w)).state, w.data.making.reason], ['failed', 'The newspaper was not saved: the browser could not store it.']);
+});
+
+timed('the size asked for is kept between 1 and 50 pages; a long run keeps the background awake', async () => {
+  for (const [asked, got] of [[0, 6], [999, 50], [3, 3], [null, 6], ['', 6]]) {
+    const w = world({ sites: { a: 5 } });
+    await make(w, asked);
+    assert.deepEqual(w.log.layouts, [got], String(asked));
+  }
+  const w = world({ delay: 25000 });
+  await make(w, 1);
+  assert.ok(w.log.beats >= 2, String(w.log.beats));
+});
+
+// ---- bg.js: who may ask, and the link that opens in barefeed's article view ----
+const BG = fs.readFileSync(new URL('../bg.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
+function background() {
+  const log = { started: [], stopped: 0, tabs: [], injected: [], muted: 0 };
+  let message;
+  const browser = {
+    pageAction: { onClicked: { addListener() {} } },
+    scripting: { executeScript: async (o) => { if (o.files) log.injected.push([o.target.tabId, ...o.files]); return [{}]; } },
+    permissions: { getAll: async () => ({ origins: [] }) },
+    runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p },
+    tabs: { create: async (o) => { log.tabs.push(o); return { id: 30, status: 'loading', url: 'about:blank' }; }, get: async () => ({ id: 30, status: 'complete', url: log.tabs[0].url }), update: async () => { log.muted++; } },
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+  };
+  const runner = () => ({ start: async (o) => { log.started.push(o); return true; }, stop: () => { log.stopped++; } });
+  new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), createPapers, runner, null);
+  return { log, send: async (m, sender) => message(m, sender) };
+}
+const own = (extra) => ({ url: 'moz-extension://abc/dashboard/dashboard.html', tab: { id: 8, windowId: 2, index: 1, ...extra } });
+
+test('bg: Generate and Stop are for our own pages, never from a private window', async () => {
+  const bg = background();
+  assert.equal(await bg.send({ type: 'bf-paper-start', pages: 6 }, own()), true);
+  assert.equal(await bg.send({ type: 'bf-paper-start', pages: 6 }, own({ incognito: true })), false);
+  await bg.send({ type: 'bf-paper-start', pages: 6 }, { url: 'https://a.example/', tab: { id: 1 } });
+  await bg.send({ type: 'bf-paper-stop' }, { url: 'https://a.example/', tab: { id: 1 } });
+  await bg.send({ type: 'bf-paper-stop' }, own());
+  assert.deepEqual([bg.log.started, bg.log.stopped], [[{ pages: 6, windowId: 2 }], 1]);
+});
+
+timed('bg: a link of the paper opens a tab of the user’s on it and reads it, without a click; not muted', async () => {
+  const bg = background();
+  await bg.send({ type: 'bf-read-link', url: 'https://u:p@far.example/story' }, own());
+  await sleep(600);
+  assert.deepEqual(bg.log.tabs, [{ url: 'https://far.example/story', windowId: 2, index: 2, openerTabId: 8 }]);
+  assert.deepEqual([bg.log.injected, bg.log.muted], [[[30, 'dist/barefeed.js']], 0]);
+  await bg.send({ type: 'bf-read-link', url: 'javascript:alert(1)' }, own());
+  await bg.send({ type: 'bf-read-link', url: 'https://far.example/' }, { url: 'https://a.example/', tab: { id: 1 } });
+  await sleep(600);
+  assert.equal(bg.log.tabs.length, 1);
+});

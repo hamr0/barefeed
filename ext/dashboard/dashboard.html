@@ -16,6 +16,23 @@
 <span><span id="monthname"></span><select id="month" aria-label="Month" hidden></select></span>
 </div>
 </header>
+<section id="paper" aria-labelledby="paperhead">
+<h2 id="paperhead">Latest paper</h2>
+<div id="paperidle">
+<p id="paperline"></p>
+<div class="acts">
+<a class="button main" id="paperopen" href="../paper/paper.html" hidden>Open newspaper</a>
+<button type="button" id="generate">Generate</button>
+<label>Pages <select id="pages"></select></label>
+</div>
+<p class="note" id="papersay" role="status"></p>
+</div>
+<div id="making" hidden>
+<div class="acts"><p id="makingline"></p><button type="button" id="stop">Stop</button></div>
+<div class="progress"><div id="bar" role="progressbar" aria-labelledby="makingline" aria-valuemin="0" aria-valuemax="100"><span></span></div><span id="percent"></span></div>
+<p class="note" id="doing"></p>
+</div>
+</section>
 <dl class="totals" id="totals"></dl>
 <div class="columns">
 <section class="col" aria-labelledby="followhead">
@@ -29,5 +46,6 @@
 </main>
 <script src="../version.js"></script>
 <script src="dashboard.js"></script>
+<script type="module" src="paper.js"></script>
 </body>
 </html>

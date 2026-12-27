@@ -819,3 +819,42 @@ Confirmed live by the user on 2026-12-26 (commit fffc9c6), no per-page detail gi
 - Firefox and Chromium break lines differently, so an edition must be composed in the browser that shows it.
 
 **Not verified.** Browser zoom, touch, real stories (all were invented).
+
+## 2026-12-27: storing newspapers built (ext/lib/paper/store.mjs)
+
+**Choice.** `storage.local`, not IndexedDB: one `set()` of paper, list and printed stories is one transaction (Firefox 162, `ExtensionStorageIDB.set` aborts on the first failed put), no new permission, same fake in tests as the counts. Raw IndexedDB was faster but the difference does not matter next to a build of minutes.
+
+**Measured** (headless Firefox 162, fresh profile, invented text, medians of 5; machine under load). 6 pages (65 stories): 133 kB as JSON, save 38 ms, list 1 ms, read 3 ms. 50 pages (541 stories): 1.11 MB, save 228 ms, read 32 ms. With the printed list full (100,000 hashes): save 529 ms and 698 ms, lookup of one paper's stories 118 to 138 ms. Raw IndexedDB put/read: 2/3 ms and 16/15 ms.
+
+**Not measured.** Picture files (only addresses are stored). The real `storage.local` limit. Chrome.
+
+## 2026-12-27: test paper from real pages (newspaper go/no-go step 1)
+
+**Question (go/no-go).** Can the followed pages, read by barefeed itself, fill a paper that looks like the approved sample? **Go.** The user's verdict: "looks great".
+
+**The user's run, signed in** (live Firefox, a throwaway generator): 206.6 s, 6 pages, 109 posts, 5 articles, 30 tabs, blank share per page 1.4 / 0 / 1.1 / 3.1 / 0.7 / 10.2 %, no source failed. Posts by source: X 30, two Reddit pages 33 and 5, dev.to 19, Bluesky 42, Hacker News 30, Lemmy 40.
+
+**Found.** 11 of 18 dev.to articles were over the test's 7,500 character limit (the built newspaper prints articles in full). The 5 "posts" were comments, most likely from a followed single Reddit post; that led to the fix that a single post's page shows the post, never its comments.
+
+## 2026-12-27: the newspaper built (ext/lib/paper, ext/paper)
+
+**Measured** in headless Firefox 162 with a fresh profile. Invented sites unless said; the machine is shared, so times vary.
+
+| Run | Result |
+|---|---|
+| 6 pages, 5 followed pages (one blank) | 92 to 124 s; 6 pages, 126 posts, 6 articles; no page over 1.8 % blank; at most 3 of barefeed's tabs |
+| Dashboard closed, slow sites | 211 s, background running at all 20 samples, 12 of 12 pages |
+| Add-on reloaded midway | no tab left, nothing half stored, said as not finished |
+| 50 pages asked, 6 followed pages | 158 s; 42 pages, 483 posts, 37 articles, 0.59 MB as JSON; a page turn 10 to 21 ms; longest wait without the bar moving 24 s; worst page 19.9 % blank |
+| Public, signed out: BBC, Hacker News, Bluesky, Ars Technica | 118 s; 6 pages, 100 posts, 4 articles; blank 1 / 0.5 / 2.8 / 0.3 / 1.6 / 9.9 %; no source failed |
+| Public, signed out: NPR, Mastodon explore, The Guardian, DEV | 158 s; 4 of 6 pages, 34 posts, 1 article; blank 7.5 / 23.1 / 12.2 / 40.9 %; NPR ("posts merged together") and Mastodon (1 post) failed |
+
+**The background survives** a run: a background page stops after about 30 s without events, also with only `storage.local` writes; `runtime.getPlatformInfo()` every 10 s keeps it.
+
+**Layout in the background page** measures as a visible page does: 600 paragraphs and headlines, no difference at normal and HiDPI scale, at most 0.02 px in all at 1.25 and 1.33 zoom.
+
+**Found and open.**
+- **A feed that loads as it is scrolled stops early in a hidden tab**, which is not drawn. The same invented feed: hidden tab 30 to 70 posts, then "nothing new"; front tab 30 to 200 in 5 s. This is why 50 pages came out as 42: every such feed stopped at 90 posts. It limits how far a second paper of the day can go. Loading further down in a window would take the focus; not done.
+- **Few, tall posts leave holes.** The runner gathers by area, so a page can be set while only posts too tall for its gaps wait (23 % on the thin public set). Better: set the page, and gather more while it is over 10 % blank.
+- DEV's posts loaded further down come as one block of several cards' dates and tags; The Guardian's front reads as whole sections. Both are the page reader's.
+- Discussion links by the post's age (the DOM route): on 64 saved pages, 1559 posts, one link added (a post's permalink), none removed or changed.

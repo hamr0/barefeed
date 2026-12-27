@@ -1,0 +1,122 @@
+/* The newspaper: newsprint, ink and rules, one typeface for everything but the nameplate. The layout measures with these rules
+   too (lib/paper/layout.mjs loads this file into the background's document), so a piece has the same size there as here. */
+@font-face{font-family:"Masthead";src:url(../font/Chomsky.otf)}
+:root{color-scheme:light;--paper:#e9e5d8;--ink:#191712;--soft:#48443a;--rule:#2d2a22;--hair:#948d7c;--desk:#35322c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--desk);color:var(--ink);font-family:"Times New Roman",Times,"Liberation Serif",serif;padding:8px 8px 64px}
+[hidden]{display:none!important}
+#stage{position:relative;margin:0 auto;overflow-x:clip;perspective:4200px;perspective-origin:0 30%}
+.sheetlike{font-family:"Times New Roman",Times,"Liberation Serif",serif;font-size:14px;line-height:18px;text-rendering:optimizeLegibility;font-kerning:normal}
+.sheet,.flow{background:var(--paper);background-image:radial-gradient(ellipse at 50% 30%,rgba(255,253,244,.55),rgba(255,253,244,0) 70%),linear-gradient(90deg,rgba(90,75,40,.09),transparent 4%,transparent 96%,rgba(90,75,40,.09))}
+.sheet{position:absolute;left:0;top:0;width:1280px;height:1400px;overflow:hidden;transform:scale(var(--s,1));transform-origin:0 0}
+.sheet.leaf{z-index:2;box-shadow:12px 0 40px rgba(0,0,0,.45);backface-visibility:hidden}
+.flow{padding:12px 12px 20px;max-width:860px;margin:0 auto;transform-origin:0 0;overflow-wrap:anywhere}
+.flow.leaf{position:absolute;left:0;top:0;right:0;z-index:2;backface-visibility:hidden}
+body.bw .sheet,body.bw .flow{filter:grayscale(1)}
+#measure{position:absolute;left:0;top:0;visibility:hidden;width:1280px}
+
+/* nameplate */
+.mast{position:absolute;left:30px;right:30px;top:12px;height:194px;display:grid;grid-template-columns:200px 1fr 200px;grid-template-rows:142px 40px;align-items:center;text-align:center}
+.mast .logo{font:400 138px/142px "Masthead",serif;letter-spacing:.005em;white-space:nowrap}
+.ear{border:1px solid var(--rule);outline:1px solid var(--rule);outline-offset:3px;font-style:italic;font-size:14px;line-height:18px;padding:12px 6px;margin:0 4px}
+.dateline{grid-column:1/-1;height:36px;display:flex;justify-content:space-between;align-items:center;border-top:4px solid var(--rule);border-bottom:1px solid var(--rule);box-shadow:0 3px 0 -1px var(--paper),0 4px 0 -1px var(--rule);font-size:15px;font-weight:bold;padding:0 2px}
+.dateline span+span,.dateline .issues{border-left:1px solid var(--rule);padding-left:22px;flex:none}
+.dateline .issues{font:italic 15px/18px "Times New Roman",Times,"Liberation Serif",serif;color:inherit;background:none;border-width:0 0 0 1px;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.running{position:absolute;left:30px;right:30px;top:8px;height:40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:4px double var(--rule);font-weight:bold;font-size:14px}
+.running .logo{font:400 34px/36px "Masthead",serif}
+.running span:last-child{text-align:right}
+.foot{position:absolute;left:30px;right:30px;bottom:10px;border-top:1px solid var(--rule);padding-top:5px;text-align:center;font-style:italic;font-size:12px}
+.foot .short{font-size:14px;padding-bottom:4px}
+.endnote{padding-bottom:6px;font-size:13px}
+.endnote b{font-style:normal;text-transform:uppercase;letter-spacing:.06em}
+
+/* pieces */
+.pc{overflow-wrap:break-word;cursor:pointer}
+.sheet .pc,#measure .pc{position:absolute}
+#measure .pc{left:0;top:0}
+.colrule{position:absolute;width:1px;background:var(--hair)}
+.pc.rule{height:4px;border-top:2px solid var(--rule);border-bottom:1px solid var(--rule);cursor:default}
+.pc p,.pc blockquote{text-align:justify;hyphens:auto;overflow-wrap:anywhere}
+.pc p{text-indent:1.1em}
+.pc p.opening,.pc p.more{text-indent:0}
+.pc.text{display:flow-root}
+.pc.text p.opening::first-letter{float:left;font-size:49px;line-height:36px;padding:1px 4px 0 0;font-weight:bold}
+.pc.cut>:last-child,.pc.cut>:nth-last-child(2):has(+.jump){text-align-last:justify}
+.pc h4{font-size:14px;line-height:18px;text-align:center;font-weight:bold;font-variant:small-caps;letter-spacing:.03em;padding:6px 0 3px}
+.pc blockquote{font-style:italic;padding:3px 9px}
+.pc p.li{text-indent:-.9em;padding-left:.9em;text-align:left}
+.pc p.li::before{content:"• "}
+.pc p.link,.pc p.note{text-indent:0;text-align:left;font-style:italic}
+.pc p.link::before{content:"☞ ";font-style:normal}
+.pc pre{font:12px/16px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:3px 0}
+.pc a{color:inherit;text-underline-offset:2px}
+.pc h2 a,.pc h3 a{text-decoration:none}
+.pc h2 a:hover,.pc h3 a:hover{text-decoration:underline}
+.pc p.jump{text-indent:0;text-align:right!important;text-align-last:right!important;font-style:italic;font-weight:bold;line-height:20px;white-space:nowrap}
+.pc .pill{display:inline-block;font:normal bold 10px/13px "Times New Roman",Times,"Liberation Serif",serif;letter-spacing:.04em;border:1px solid currentColor;border-radius:8px;padding:0 6px;color:#3d3a30;vertical-align:1px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-indent:0;text-decoration:none}
+.pc .pill[data-src="reddit"]{color:#9a3206}.pc .pill[data-src="x"]{color:#15130f}.pc .pill[data-src="bbc"]{color:#8c0f12}
+.pc .pill[data-src="mastodon"]{color:#453a9e}.pc .pill[data-src="bluesky"]{color:#0b58a8}.pc .pill[data-src="hacker news"]{color:#8a4b00}
+.pc .pill[data-src="lobsters"]{color:#7d1f1f}.pc .pill[data-src="youtube"]{color:#a5101a}.pc .pill[data-src="linkedin"]{color:#0a4f7d}
+.pc .pill[data-src="github"]{color:#2e3b2e}.pc .pill[data-src="the guardian"]{color:#0b3d6b}.pc .pill[data-src="nos"]{color:#94330f}.pc .pill[data-src="lemmy"]{color:#1d5c38}
+
+/* posts */
+.pc.post{display:flow-root;padding:5px 0 10px}
+.pc.post::after{content:"";position:absolute;left:22%;right:22%;bottom:3px;border-bottom:1px solid var(--rule)}
+.pc.post p.who{text-indent:0;text-align:left;font-size:12px;line-height:16px;padding-bottom:3px;color:var(--soft)}
+.pc.post h3{font-size:18px;line-height:20px;text-align:center;padding:1px 0 4px;text-wrap:balance}
+.pc.post.classified{text-align:center}
+.pc.post.classified p{text-align:center;text-indent:0;text-wrap:balance}
+.pc.post.classified p.who{text-align:center}
+.pc.post.classified p:not(.who)::first-line{font-variant:small-caps;font-size:15px}
+figure .pic{display:block;width:100%;object-fit:cover;border:1px solid var(--rule);padding:1px}
+figure .ornament{display:flex;align-items:center;justify-content:center;outline:1px solid var(--rule);outline-offset:-5px;background:repeating-linear-gradient(45deg,transparent 0 6px,rgba(45,42,34,.08) 6px 7px);font-size:34px;color:var(--soft);overflow:hidden}
+
+/* article headlines */
+.pc.head{text-align:center;display:flow-root;padding-bottom:6px}
+.pc.head::after{content:"";position:absolute;left:42%;right:42%;bottom:0;border-bottom:1px solid var(--rule)}
+.pc.head h2{font-weight:bold;text-wrap:balance;overflow-wrap:anywhere;font-size:24px;line-height:26px}
+.pc.head.n3 h2{font-size:34px;line-height:36px}
+.pc.head.n4 h2,.pc.head.n5 h2,.pc.head.n6 h2{font-size:46px;line-height:48px}
+.pc.head.second h2{font-size:32px;line-height:34px}
+.pc.head.second.n1 h2,.pc.head.second.n2 h2{font-size:24px;line-height:26px}
+.pc.head.caps h2{text-transform:uppercase;letter-spacing:.012em}
+.pc.head.italic h2{font-style:italic}
+.pc.head p.byline{text-align:center;text-indent:0;font-size:12px;line-height:16px;padding-top:5px}
+.pc.head.cont h2{font-size:20px;line-height:23px;font-style:italic;border-top:1px solid var(--rule);padding-top:3px}
+
+/* controls, outside the paper */
+.controls{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;align-items:center;background:#211f1a;color:#e9e5d8;padding:5px 8px;border:1px solid #6d6759;z-index:5;white-space:nowrap;font-size:14px;width:max-content;max-width:calc(100vw - 8px)}
+.controls a{color:inherit;padding:0 4px}
+.controls button,#issues button{font:inherit;background:none;color:inherit;border:1px solid #8d877a;padding:3px 9px;cursor:pointer}
+.controls button:disabled{opacity:.35;cursor:default}
+.controls button:hover:not(:disabled){background:#3a372f}
+:focus-visible{outline:2px solid #b8860b;outline-offset:1px}
+#issues{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;background:var(--paper);border:1px solid var(--rule);outline:4px double var(--rule);outline-offset:3px;padding:14px 16px;width:min(420px,calc(100vw - 24px));max-height:80vh;overflow:auto;text-align:center}
+#issues h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+#issues ul{list-style:none;padding:8px 0}
+#issues li{padding:3px 0}
+#issues li button{width:100%;white-space:pre-wrap}
+#issues button{border-color:var(--rule)}
+#issues button[aria-current]{font-weight:bold;background:rgba(45,42,34,.1)}
+#toast{position:fixed;left:8px;right:8px;bottom:60px;margin:0 auto;width:fit-content;max-width:calc(100vw - 16px);background:var(--paper);border:1px solid var(--rule);padding:6px 12px;font-style:italic;z-index:6;overflow-wrap:anywhere}
+
+/* narrow screens: reading order */
+.flow .mast,.flow .running,.flow .foot{position:static;height:auto}
+.flow .mast{grid-template-columns:1fr;grid-template-rows:auto auto}
+.flow .mast .ear{display:none}
+.flow .mast .logo{font-size:min(19vw,120px);line-height:1.15}
+.flow .dateline{height:auto;flex-wrap:wrap;justify-content:center;gap:2px 0;padding:5px 0;font-size:13px}
+.flow .dateline span+span,.flow .dateline .issues{padding-left:8px;margin-left:8px}
+.flow .running{margin-bottom:6px;font-size:12px}
+.flow .foot{margin-top:14px}
+.flow .cols{margin-top:12px;column-gap:22px;column-rule:1px solid var(--hair);font-size:16px;line-height:21px}
+.flow section{padding-bottom:6px}
+.flow section.one{break-inside:avoid}
+.flow section.long{border-bottom:4px double var(--rule);margin-bottom:8px}
+.flow .pc{position:relative;width:auto!important}
+.flow .pc h4{line-height:21px;font-size:16px}
+.flow figure .pic{height:auto!important;max-height:420px}
+.flow figure .ornament{height:90px!important}
+.flow .pc.head h2{font-size:30px;line-height:32px}
+@media (min-width:600px){.flow .cols{column-count:2}}
+@media (max-width:520px){.controls{font-size:12px;gap:4px}.controls button{padding:3px 6px}#where{font-size:11px}}

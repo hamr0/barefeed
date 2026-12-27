@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runExtPage, skipChromium } from './page.mjs';
 import { splitNonPosts } from '../lib/extract/normalize.mjs';
+import { createPapers } from '../lib/paper/store.mjs';
+import { monthOf, oldestMonth } from '../lib/months.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // bg.js is a module: its one import is handed in by hand, so each test can run a fresh copy against its own fake browser.
@@ -31,7 +33,8 @@ function background({ store = {}, now, broken } = {}) {
   };
   const clock = { now: now || new Date(2026, 11, 26) };
   const FakeDate = class extends Date { constructor(...a) { super(...(a.length ? a : [clock.now.getTime()])); } };
-  new Function('browser', 'Date', 'console', 'createChecker', BG)(browser, FakeDate, { warn: (...a) => warned.push(a) }, noCheck);
+  new Function('browser', 'Date', 'console', 'createChecker', 'createPapers', 'monthOf', 'oldestMonth', 'createRunner', 'createLayout', BG)(
+    browser, FakeDate, { warn: (...a) => warned.push(a) }, noCheck, (area) => createPapers(area, () => new FakeDate()), monthOf, oldestMonth, () => ({}), null);
   const send = (msg, sender) => Promise.resolve(listener(msg, sender));
   return { store, send, clock, opened, warned };
 }
@@ -114,6 +117,23 @@ test('counts: clear is taken from our own pages only; "Dashboard" opens the opti
   assert.equal(bg.opened.length, 1);
 });
 
+test('counts: Clear zeros the volumes of the months too; papers, Vol., printed stories and followed pages stay', async () => {
+  const own = { url: 'moz-extension://abc/dashboard/dashboard.html', tab: { url: 'moz-extension://abc/dashboard/dashboard.html' } };
+  const follows = { v: 1, pages: [{ url: 'https://a.example/', name: 'A', added: '2026-12-01T00:00:00.000Z', way: 'tab' }] };
+  const papers = { v: 1, vol: 4, made: { '2026-12': 4 }, kept: [{ vol: 4, date: new Date(2026, 11, 25).toISOString(), pages: 6, posts: 40, articles: 3 }] };
+  const printed = { v: 1, keys: ['0123456789abcdef'] }, paper = { v: 1, paper: { vol: 4 } };
+  const bg = background({ store: structuredClone({ follows, papers, printed, 'paper:4': paper, stats: { v: 1, months: {} } }) });
+  await bg.send({ type: 'bf-clear' }, own);
+  assert.deepEqual(bg.store, { follows, papers: { ...papers, made: {} }, printed, 'paper:4': paper });
+});
+
+test('papers: an old one is removed when the background starts', async () => {
+  const old = { vol: 1, date: new Date(2026, 11, 1).toISOString(), pages: 1, posts: 1, articles: 0 };
+  const bg = background({ store: { papers: { v: 1, vol: 1, made: {}, kept: [old] }, 'paper:1': { v: 1, paper: {} } } });
+  for (let i = 0; i < 20 && bg.store.papers.kept.length; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([bg.store.papers.kept, 'paper:1' in bg.store, bg.store.papers.vol], [[], false, 1]);
+});
+
 test('manifest: storage and the Dashboard in a tab, nothing more', () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
   assert.deepEqual(m.permissions, ['activeTab', 'scripting', 'storage']);
@@ -134,9 +154,11 @@ const MONTHS = {
   '2026-11': { 'old.example': s({ readings: 3, posts: 30 }) },
 };
 // the Dashboard with these counts stored and no page followed
-function page(data, steps, { width = 800, confirmAnswer = true } = {}) {
+function page(data, steps, { width = 800, confirmAnswer = true, papers = null } = {}) {
   return runExtPage('dashboard/dashboard.html', `let data = ${JSON.stringify(data).replace(/</g, '\\u003c')};
-    w.browser = { storage: { local: { get: async (k) => (k === 'stats' && data ? { stats: data } : {}) }, onChanged: { addListener() {} } }, runtime: { sendMessage: async (m) => { sent.push(m); if (m.type === 'bf-clear') data = null; } } };
+    let papers = ${JSON.stringify(papers)};
+    const stored = { stats: () => data, papers: () => papers };
+    w.browser = { storage: { local: { get: async (k) => (stored[k]?.() ? { [k]: stored[k]() } : {}) }, onChanged: { addListener() {} } }, runtime: { sendMessage: async (m) => { sent.push(m); if (m.type === 'bf-clear') { data = null; if (papers) papers = { ...papers, made: {} }; } } } };
     w.confirm = () => ${confirmAnswer};`, steps, { width });
 }
 const facts = `out.month = d.getElementById('monthname').hidden ? d.getElementById('month').selectedOptions[0].textContent : text('#monthname')[0];
@@ -178,6 +200,20 @@ test('Dashboard: no month list with one month; Clear asks first; empty state', {
   const empty = page(null, facts);
   assert.match(empty.body, /Nothing counted yet/);
   assert.deepEqual([empty.pick, empty.clear, empty.h2, empty.totals.length], [false, false, [], 5]);
+});
+
+test('Dashboard: volumes generated is the stored count of the month picked, a month with papers only included', { skip: skipChromium }, () => {
+  const papers = { v: 1, vol: 9, made: { '2026-12': 3, '2026-10': 2 }, kept: [] };
+  const o = page({ v: 1, months: { '2026-12': MONTHS['2026-12'], '2026-11': MONTHS['2026-11'] } }, `${facts}
+    const pick = async (m) => { d.getElementById('month').value = m; d.getElementById('month').dispatchEvent(new w.Event('change')); await tick(); return text('.totals dd'); };
+    out.months = [...d.getElementById('month').options].map((o) => o.value);
+    out.nov = await pick('2026-11'); out.oct = await pick('2026-10'); out.octBody = d.getElementById('counts').textContent;
+    d.getElementById('clear').click(); await tick(); out.after = text('.totals dd'); out.clearShown = shown('clear');`, { papers });
+  assert.equal(o.totals[0], 'volumes generated3');
+  assert.deepEqual(o.months, ['2026-12', '2026-11', '2026-10']);
+  assert.deepEqual([o.nov[0], o.oct], ['0', ['2', '0', '0', '0', '0']]);
+  assert.match(o.octBody, /Nothing counted yet/);
+  assert.deepEqual([o.after[0], o.clearShown], ['0', false]);
 });
 
 test('Dashboard: at 320 px nothing scrolls sideways, long site names included', { skip: skipChromium }, () => {
