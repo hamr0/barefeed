@@ -12,6 +12,7 @@ import { readFields } from './page-fields.mjs';
 
 // -> candidates, best first: { container (element), path, ids, items, layout, how, K, off, score, withLink, withTime, withImage, groups: [[element]] }
 //   opts.only = { ids, how } : look at that container only (a feed learned on an earlier read), with the same grouping.
+//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links (page-fields.mjs, handed in by readShape).
 export function findShape(document, opts = {}) {
   const MIN = opts.min || 4, DEPTH = opts.depth || 3, TOP = opts.top || 5, RUNS = opts.runs || [1, 2, 3];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'SVG', 'PATH', 'BR', 'HR']);
@@ -237,15 +238,52 @@ export function findShape(document, opts = {}) {
     for (const els of us) { const k = sig(els[0]); shapes.set(k, (shapes.get(k) || 0) + 1); }
     return Math.max(0, ...shapes.values()) >= 2 ? us : [];
   }
+  // An item that declares its stories by their headlines (two or more headlines linking to different addresses) is cut at the
+  // highest boxes that hold one of them each. It stays one story where a headline lies bare beside other things, here or in any
+  // box below (it heads a part of a running text), where the item is an <article> with a headline of its own, and where only one
+  // box holds a headline of the highest rank (a title and the parts under it).
+  const ART = 'article,[role="article"]';
+  function storiesOf(el) {
+    const heads = opts.heads ? opts.heads(el) : [];
+    if (!heads.length) return [];
+    const within = (n) => heads.filter((x) => n.contains(x.h));
+    const bare = (n, mine) => !n.matches('li,' + ART) && !n.querySelector('img,picture,video') && textOfNode(n) === textOfNode(mine[0].h);
+    const addr = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map((a) => String(a.href).replace(/#.*$/, '')));
+    const cut = (n) => {   // -> [{ to, nodes }]: the stories in n, or n alone when it is one; null when n is a running text
+      const mine = within(n), one = [{ to: mine[0].to, nodes: [n] }];
+      if (new Set(mine.map((x) => x.to)).size < 2 || (n.matches(ART) && mine.some((x) => x.h.closest(ART) === n))) return one;
+      const all = kids(n), boxes = all.filter((c) => within(c).length);
+      if (boxes.some((c) => bare(c, within(c)))) return null;
+      const parts = boxes.map(cut);
+      if (parts.includes(null)) return null;
+      const rank = Math.min(...mine.map((x) => x.level));
+      if (boxes.length > 1 && boxes.filter((c) => within(c).some((x) => x.level === rank)).length < 2) return one;
+      const units = parts.flat();
+      // a box with no headline that leads to one story only is that story's (its picture, its "read more")
+      for (const c of all) {
+        if (boxes.includes(c)) continue;
+        const to = addr(c), own = units.filter((u) => to.has(u.to));
+        if (new Set(own.map((u) => u.to)).size === 1) own[0].nodes.push(c);
+      }
+      return units;
+    };
+    const by = new Map();   // the same story twice (a picture box and a headline box) is one
+    for (const u of cut(el) || []) by.set(u.to, (by.get(u.to) || []).concat(u.nodes));
+    return [...by.values()].map((nodes) => nodes.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)));
+  }
   const UNIT_TEXT = 20, SPLIT_SHARE = 0.1, SPLIT_SIZE = 2;
   function split(c) {
-    // only items far longer than a typical single card are looked at: a story card that is several cards is much longer than its
-    // siblings. The reference is the lower quartile, not the median: on a page of sections (2 to 10 stories each) the median item is
+    // an item's headlines say it outright; without them, only items far longer than a typical single card are looked at: a story
+    // card that is several cards is much longer than its siblings. The reference is the lower quartile, not the median: on a page of sections (2 to 10 stories each) the median item is
     // already a section, and nothing is far longer than that.
     const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 2] || 1;
-    const parts = c.groups.map((g, i) => (g.length === 1 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    const told = c.groups.map((g) => (g.length === 1 ? storiesOf(g[0]) : []));
+    const guessed = c.groups.map((g, i) => (g.length === 1 && told[i].length < 2 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    // the guess by length is trusted only where enough items look compound
+    const long = guessed.filter((u) => u.length >= 2).length >= c.n * SPLIT_SHARE;
+    const parts = told.map((u, i) => (u.length >= 2 ? u : long ? guessed[i] : []));
     const compound = parts.filter((u) => u.length >= 2).length;
-    if (compound < c.n * SPLIT_SHARE) return c;
+    if (!compound) return c;
     const groups = c.groups.flatMap((g, i) => (parts[i].length >= 2 ? parts[i] : [g]));
     const items = groups.map(item);
     return { ...c, items, n: items.length, groups, withLink: items.filter((i) => i.hasLink).length, split: compound };
@@ -301,8 +339,9 @@ export function findShape(document, opts = {}) {
 //        items: [{ key, fields }] (unseen only, fields = readFields result with facts), owner }
 export function readShape(find, read, opts = {}) {
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  let cands = opts.learned ? find(document, { only: opts.learned }) : [];
-  if (!cands.length) cands = find(document, {});
+  const heads = read('helpers', { base: opts.base }).storyHeads;
+  let cands = opts.learned ? find(document, { only: opts.learned, heads }) : [];
+  if (!cands.length) cands = find(document, { heads });
   const top = cands[0];
   const meta = (sel) => { const m = document.querySelector(sel); return m ? squash(m.getAttribute('content')) : ''; };
   // a profile page (og:type "profile": a YouTube channel) has one owner: its name is the author of items that show none

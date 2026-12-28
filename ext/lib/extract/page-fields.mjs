@@ -53,15 +53,29 @@ export function readFields(reqs, opts = {}) {
     || /(?:^|[-_])comment(?:[-_](?:item|tree|list|thread|section|wrapper))?$/i.test(e.getAttribute('data-testid') || '')
     || /^(?:comments?|replies)$/i.test(e.getAttribute('aria-label') || '')
     || [e.id, ...e.classList].some((n) => COMMENT_NAME.test(n))) && !e.querySelector('h1');
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment };   // pure helpers
+  const base = opts.base || (typeof location === 'undefined' ? '' : location.href);
+  const abs = (u) => { try { return new URL(u, base).href; } catch { return null; } };
+
+  // ---- headlines: the block's story headings. A short heading is a label over a story ("Asia", "Inland"), not a headline (the
+  // same 20 characters the finder asks of a sub-item's text).
+  const HEADLINE_MIN = 20;
+  const level = (h) => (/^H[1-6]$/.test(h.tagName) ? +h.tagName[1] : +h.getAttribute('aria-level') || 2);
+  const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
+  const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+  const headsOf = (el) => [...el.querySelectorAll(HEADINGS)].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
+  // the address of a heading that is a link of its own (inside one, or holding one over all its words)
+  const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
+
+  // the headlines that are links, each with its address: a story finder's evidence of several stories in one block
+  const storyHeads = (el) => headsOf(el).map((h) => ({ h, to: linkOf(h), level: level(h) })).filter((x) => x.to);
+
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads };   // pure helpers (storyHeads reads elements)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
     return f(document);
   };
-  const base = opts.base || location.href;
   const origin = (() => { try { return new URL(base).origin; } catch { return location.origin; } })();
-  const abs = (u) => { try { return new URL(u, base).href; } catch { return null; } };
 
   // ---- pictures ----
   // As the HTML standard splits a srcset: an address runs to white space and may hold commas (image CDNs); a candidate ends at the
@@ -224,20 +238,10 @@ export function readFields(reqs, opts = {}) {
     return { author, authorHref: aa ? abs(aa.getAttribute('href')) : null };
   };
 
-  // ---- headlines: the block's story headings. A short heading is a label over a story ("Asia", "Inland"), not a headline (the
-  // same 20 characters the finder asks of a sub-item's text).
-  const HEADLINE_MIN = 20;
-  const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
-  const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
-  const headsOf = (el) => [...el.querySelectorAll(HEADINGS)].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
-  // the address of a heading that is a link of its own (inside one, or holding one over all its words)
-  const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
-
   // How many separate stories the block holds. Another one is a heading that is a link of its own, or a heading
   // at the level of the block's linked title. A heading inside a text body is neither: where the page declares the title's block
   // one composition (<article>), an unlinked heading in it heads a section of that text.
   const countHeadlines = (el) => {
-    const level = (h) => (/^H[1-6]$/.test(h.tagName) ? +h.tagName[1] : +h.getAttribute('aria-level') || 2);
     const heads = headsOf(el);
     if (!heads.length) return 0;
     const titled = !!linkOf(heads[0]), links = new Set(), peers = new Set();

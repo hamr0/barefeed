@@ -129,3 +129,44 @@ test('a list in its own scroll box, mostly below the fold of it, is still the li
   assert.match(r.container, /ul#feed/);
   assert.equal(r.found, 12);
 });
+
+// ---- several stories in one item, told apart by their headlines ----
+// Invented news front: many one-story cards, and a few packages. A package is far too rare here to be guessed from its length.
+const headline = (n) => `<a href="/story/${n}">Invented headline number ${n} about the harbour</a>`;
+const single = (n) => `<div class="wrap"><article><h2>${headline(n)}</h2><p><a href="/story/${n}">A short line about story ${n}.</a></p></article></div>`;
+const front = (packages) => page(`<main><div id="list">${Array.from({ length: 30 }, (_, i) => single(i)).join('')}${packages}</div></main>`);
+const storiesOfItems = (r) => r.items.map((i) => i.fields.headlines);
+const links = (r) => r.items.flatMap((i) => i.fields.facts.anchors.map((a) => a.href));
+
+test('a package of several stories, each an article with its own linked headline, is cut into them', { skip: skipChromium }, () => {
+  const promo = (n) => `<div><article><a href="/topic/x">Topic</a><h2>${headline(n)}</h2><figure><img src="/p/${n}.jpg" width="300" height="200"></figure></article></div>`;
+  const r = read(front(`<div class="area"><h3>A name for the whole section of the page</h3><div>${promo(100)}${promo(101)}</div><div>${promo(102)}</div></div>`));
+  assert.equal(r.found, 33);
+  assert.deepEqual(storiesOfItems(r), Array(33).fill(1));
+  for (const n of [100, 101, 102]) assert.ok(links(r).includes(`https://site.test/story/${n}`), `story ${n} kept`);
+});
+
+test('teasers under one section heading, with no article marks, are cut into one card each, pictures kept', { skip: skipChromium }, () => {
+  const teaser = (n) => `<div class="teaser"><div><img src="/t/${n}.jpg" width="300" height="200"></div><a href="/story/${n}"><h3><span>Harbour</span> <span>Invented headline number ${n} about the harbour</span></h3><p>A short text.</p></a></div>`;
+  const r = read(front(`<div class="group"><div><h2>Weather</h2></div>${teaser(200)}${teaser(201)}${teaser(202)}</div>`));
+  assert.equal(r.found, 33);
+  assert.deepEqual(r.items.slice(30).map((i) => i.fields.images), [200, 201, 202].map((n) => [`https://site.test/t/${n}.jpg`]));
+});
+
+test('one long post with several linked headings stays one post', { skip: skipChromium }, () => {
+  const sub = (n, k) => `<h2><a href="/release/${n}-${k}">What changed in part ${k} of release ${n}</a></h2><p>A sentence about it, long enough to count.</p>`;
+  const title = (n) => `<h2><a href="/post/${n}">Invented release notes number ${n} of the tool</a></h2>`;
+  const posts = [
+    // bare headings in the flow of the text
+    (n) => `<div class="post">${title(n)}<p>Opening words.</p>${sub(n, 1)}${sub(n, 2)}</div>`,
+    (n) => `<div class="post"><div><span>by someone</span>${title(n)}</div><div><p>Opening words.</p>${sub(n, 1)}${sub(n, 2)}</div></div>`,
+    // one article that boxes its own parts
+    (n) => `<div class="post"><article>${title(n)}<section>${sub(n, 1)}</section><section>${sub(n, 2)}</section></article></div>`,
+    // a title above boxed parts of a lower rank
+    (n) => `<div class="post"><header><span>by someone</span>${title(n)}</header><div><section>${sub(n, 1).replace(/h2/g, 'h3')}</section><section>${sub(n, 2).replace(/h2/g, 'h3')}</section></div></div>`,
+  ];
+  for (const post of posts) {
+    const r = read(page(`<div id="list">${Array.from({ length: 8 }, (_, i) => post(i)).join('')}</div>`));
+    assert.equal(r.found, 8, post(0));
+  }
+});
