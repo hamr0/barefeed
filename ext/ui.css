@@ -78,6 +78,7 @@ a.button.main:hover{background:var(--ink);color:var(--paper)}
 #earlier{padding-top:8px;font-size:14px}
 #earlierlist>span{display:inline-block;margin-left:8px;white-space:nowrap}   /* a paper and its Delete stay together */
 #paperdelete,#earlier button{font-size:14px;color:var(--soft);border-color:transparent;padding:2px 5px}   /* Delete is quiet until pointed at */
+#paperdelete:hover,#earlier button:hover{background:none;color:var(--ink);border-color:var(--hair)}   /* light, unlike the other buttons; the ids outweigh button:hover */
 #bar{flex:1;height:18px;border:1px solid var(--rule);padding:2px}
 #bar span{display:block;height:100%;width:0;background:var(--ink);print-color-adjust:exact;transition:width .4s}
 #percent{font-weight:bold;min-width:3.2em;text-align:right}
