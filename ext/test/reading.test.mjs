@@ -162,6 +162,15 @@ test('article code with one element per line keeps its lines', { skip }, () => {
   ]) assert.deepEqual(codeOf(readArticlePage(code)), [want], what);
 });
 
+// a body cut into chunks by ad slots is gathered from a second copy of the page: the code blocks' lines must be written into that one too
+test('article cut into chunks by ad slots: a <br> in its code block is still a line break', { skip }, () => {
+  const chunk = (k, extra = '') => `<div><div><div>${Array.from({ length: k ? 3 : 8 }, (_, i) => `<p>${sentence(k, i)}</p>`).join('')}${extra}</div></div></div>`;
+  const chunks = [chunk(0), chunk(1, '<pre>one<br>two</pre>'), chunk(2)].join('<div class="ad"></div>');
+  const o = read(doc('<meta property="og:type" content="article">', `<main><h1>Invented page</h1><article><div>${chunks}</div></article></main>`), { base: 'https://news.test/2026/harbour' });
+  assert.ok(leaves(o.posts[0].blocks).some((b) => (b.text || '').startsWith('Invented sentence 2-0')), 'the later chunks are gathered');
+  assert.deepEqual(codeOf(o), ['one\ntwo']);
+});
+
 test('a code listing’s line-number gutter is not read as code of its own; a table of numbers stays', { skip }, () => {
   const listing = (numbers) => `<table><tr><td class="gutter">${numbers}</td><td class="code"><pre>let a\nlet b\nlet c</pre></td></tr></table>`;
   for (const [what, numbers] of [['numbers in a pre', '<pre>1\n2\n3</pre>'], ['numbers in divs', '<div>7</div><div>8</div><div>9</div>']]) {

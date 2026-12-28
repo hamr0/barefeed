@@ -5,7 +5,7 @@ export const POST_MAX = 700;          // a longer post is cut at a word, with "â
 export const ARTICLES = { headed: 0.5, shortText: 600, probes: 2, longer: 3, full: 1500, fullLonger: 1.5 };
 const TITLE_MAX = 220, WORD_MAX = 40, CODE_LINES = 12, SHORT_LINE = 40;
 
-export const safeUrl = (u) => { const x = URL.parse(String(u || '')); return x && /^https?:$/.test(x.protocol) ? x.href : null; };
+export const webUrl = (u) => { const x = URL.parse(String(u || '')); return x && /^https?:$/.test(x.protocol) ? x.href : null; };
 const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const flat = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const hostOf = (u) => new URL(u).hostname.replace(/^www\./, '');
@@ -119,7 +119,7 @@ function cardFoot(blocks) {
   return out.slice(0, end);
 }
 const soleLink = (b) => !!b && b.runs?.length === 1 && typeof b.runs[0] === 'object' && b.runs[0].k === 'a';
-const ownAway = (post, pageHost) => !!post.discussion || (post.link_kind === 'post' && away(safeUrl(post.link), pageHost));
+const ownAway = (post, pageHost) => !!post.discussion || (post.link_kind === 'post' && away(webUrl(post.link), pageHost));
 
 // A written-out address, whole or cut short with "â€¦": is it this one?
 const bare = (s) => s.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
@@ -153,7 +153,7 @@ export function headline(post, pageHost) {
   const guessed = post.headlines > 0 || (post.titleLine == null && ownAway(post, pageHost));
   if (i < 0 && blocks[0] === all[0] && guessed && blocks[0] && lineText(blocks[0]).length >= 15) i = 0;
   const title = i < 0 ? '' : lineText(blocks[i]);
-  const own = safeUrl(post.link);
+  const own = webUrl(post.link);
   if (!title || title.length > TITLE_MAX || (own && isAddress(title, own))) return { title: '', rest: blocks };
   return { title: clean(title), rest: blocks.filter((_, n) => n !== i) };
 }
@@ -162,10 +162,10 @@ export function headline(post, pageHost) {
 // address when that is on another site (a link list; the original is then its discussion), else the first link in its text that
 // leaves the site.
 export function linksOf(post, pageHost) {
-  const own = safeUrl(post.link), talk = safeUrl(post.discussion);
+  const own = webUrl(post.link), talk = webUrl(post.discussion);
   if (post.link_kind === 'post' && away(own, pageHost)) return { url: talk || own, carried: own };
   let carried = null;
-  const walk = (runs) => { for (const r of runs || []) { if (typeof r === 'string') continue; if (!carried && r.k === 'a') { const u = safeUrl(r.href); if (u && away(u, pageHost) && !/\.(jpe?g|png|gif|webp|mp4|webm)$/i.test(new URL(u).pathname)) carried = u; } walk(r.c); } };
+  const walk = (runs) => { for (const r of runs || []) { if (typeof r === 'string') continue; if (!carried && r.k === 'a') { const u = webUrl(r.href); if (u && away(u, pageHost) && !/\.(jpe?g|png|gif|webp|mp4|webm)$/i.test(new URL(u).pathname)) carried = u; } walk(r.c); } };
   const blocks = (list) => { for (const b of list || []) { walk(b.runs); for (const item of b.items || []) blocks(item); blocks(b.quote); } };
   blocks(post.blocks);
   return { url: talk || own, carried };
@@ -174,7 +174,7 @@ export function linksOf(post, pageHost) {
 // ---- which followed pages are pages of articles ----
 // a story of this page: its own address, on the followed page's own site. A link to another site is a post about it.
 export function opensAsArticle(post, pageUrl) {
-  const url = post.link_kind === 'post' && safeUrl(post.link);
+  const url = post.link_kind === 'post' && webUrl(post.link);
   return !!url && url.split('#')[0] !== String(pageUrl).split('#')[0] && !away(url, new URL(pageUrl).hostname);
 }
 const listed = (post) => squash(post.text).length;
@@ -193,14 +193,14 @@ export const isArticlePage = (pairs) => pairs.length >= ARTICLES.probes && pairs
 // pics: the pictures that might do, best first (a lazy-load stand-in by its file name is passed over); the runner keeps the first
 // that loads. article = the article read behind the post, or null for the post itself.
 export function toStory(post, { id, source, pageHost, article = null }) {
-  const video = post.videos?.find((v) => safeUrl(v.poster));
-  const pics = [...new Set([...(article?.images || []), ...(post.images || []), video?.poster].map(safeUrl).filter((u) => u && !/placeholder|blank\.|spacer|transparent\./i.test(u)))].slice(0, 3);
+  const video = post.videos?.find((v) => webUrl(v.poster));
+  const pics = [...new Set([...(article?.images || []), ...(post.images || []), video?.poster].map(webUrl).filter((u) => u && !/placeholder|blank\.|spacer|transparent\./i.test(u)))].slice(0, 3);
   const by = clean((article || post).author || post.author || '').slice(0, 80);
   const { url, carried } = linksOf(post, pageHost);
   const base = { id, source: String(source).slice(0, 40), by, url, pics };
   if (article) {
     const [title, ...rest] = plainBlocks(article);
-    return { ...base, kind: 'article', open: safeUrl(post.link), title: title.text.slice(0, TITLE_MAX), blocks: tidy(rest, { article: true, author: by }) };
+    return { ...base, kind: 'article', open: webUrl(post.link), title: title.text.slice(0, TITLE_MAX), blocks: tidy(rest, { article: true, author: by }) };
   }
   const { title, rest } = headline(post, pageHost);
   const said = tidy(plainBlocks({ blocks: title ? cardFoot(rest) : rest }), { author: by, title });

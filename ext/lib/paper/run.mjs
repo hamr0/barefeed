@@ -5,7 +5,7 @@
 //   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), idle() }
 //     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
-import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, safeUrl } from './story.mjs';
+import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, webUrl } from './story.mjs';
 import { FLOOR } from '../extract/quality.mjs';
 
 export const PAGES = { from: 6, most: 50 };
@@ -145,7 +145,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const posts = probesOf(source.sample, source.url);
       if (posts) {
         const pairs = [];
-        for (const post of posts) pairs.push({ post, article: await article(source, safeUrl(post.link)) });
+        for (const post of posts) pairs.push({ post, article: await article(source, webUrl(post.link)) });
         source.articles = isArticlePage(pairs);
       }
       await step(READ_END - 5 + (++probed / chooser.sources.length) * 5);
@@ -160,7 +160,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       async function story({ source, post }, n) {
         const about = { source: source.name, pageHost: source.host };
         if (source.articles && opensAsArticle(post, source.url)) {
-          const url = safeUrl(post.link);
+          const url = webUrl(post.link);
           if (articles.has(url) || layout.room() >= ROOM) {
             const full = await article(source, url);
             if (isFull(full, post)) {

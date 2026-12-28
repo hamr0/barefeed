@@ -5,7 +5,7 @@
 //     follows = [{ url, name, way }]; read(source, want) -> { reason, posts }; printed(posts) -> [true if printed before]
 //     next() -> { source, post }, or null when no followed page has more
 import { namesOf } from './store.mjs';
-import { safeUrl } from './story.mjs';
+import { webUrl } from './story.mjs';
 
 export const WANTS = [25, 50, 100, 200, 400];   // posts a followed page is read down to, one step further each time it runs dry
 export const AT_ONCE = 3;
@@ -20,7 +20,7 @@ export async function pool(items, n, job) {
 }
 
 export function createChooser({ follows, read, printed }) {
-  const sources = follows.filter((f) => safeUrl(f.url)).map((f) => ({
+  const sources = follows.filter((f) => webUrl(f.url)).map((f) => ({
     url: f.url, host: new URL(f.url).hostname, name: String(f.name || new URL(f.url).hostname), way: f.way === 'window' ? 'window' : 'tab',
     queue: [], sample: [], step: 0, had: 0, done: false, failure: '',
   }));

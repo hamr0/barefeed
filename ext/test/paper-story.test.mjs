@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDomPost } from '../lib/extract/dom-post.mjs';
-import { plainBlocks, tidy, isFurniture, headline, linksOf, toStory, isEmpty, probesOf, isArticlePage, isFull, opensAsArticle, safeUrl, siteOf, POST_MAX } from '../lib/paper/story.mjs';
+import { plainBlocks, tidy, isFurniture, headline, linksOf, toStory, isEmpty, probesOf, isArticlePage, isFull, opensAsArticle, webUrl, siteOf, POST_MAX } from '../lib/paper/story.mjs';
 
 const PAGE = 'https://news.example/front';
 const p = (text) => ({ t: 'p', text });
@@ -126,8 +126,8 @@ test('a card with a title, tags and a comment button: the title is the headline,
 });
 
 test('addresses: only http and https are kept, of the post, its links and its pictures', () => {
-  assert.equal(safeUrl('javascript:alert(1)'), null);
-  assert.equal(safeUrl('data:text/html,x'), null);
+  assert.equal(webUrl('javascript:alert(1)'), null);
+  assert.equal(webUrl('data:text/html,x'), null);
   const s = toStory(post(1, { link: 'javascript:alert(1)', images: ['data:image/png;base64,AA', 'https://i.example/grey-placeholder.png', 'https://i.example/real.jpg'],
     blocks: [{ tag: 'p', runs: [link('javascript:alert(2)', 'press me')], text: 'press me and read on about it' }] }), about);
   assert.equal(s.url, null);

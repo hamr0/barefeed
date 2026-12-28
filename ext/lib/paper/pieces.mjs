@@ -1,6 +1,6 @@
 // How one placed piece of the paper looks. The layout measures with it and the paper page draws with it, so the two cannot
 // disagree. Story text is untrusted: only ever set as text; an address is used only when it is http or https.
-import { safeUrl } from './story.mjs';
+import { webUrl } from './story.mjs';
 
 export const wordsOf = (block) => (block.t === 'link' ? [block.text] : block.text.split(' '));   // a link line is never split
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -9,7 +9,7 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 export function linkTo(url, content, { read = false } = {}) {
   const a = el('a');
   a.append(content);
-  const web = safeUrl(url);
+  const web = webUrl(url);
   if (web) { a.href = web; a.target = '_blank'; a.rel = 'noopener noreferrer'; if (read) a.dataset.read = web; }
   return a;
 }
@@ -48,13 +48,13 @@ function figure(story, height, pictures) {
   if (pictures) {
     img.alt = '';
     img.referrerPolicy = 'no-referrer';
-    const src = safeUrl(story.pic.src);
+    const src = webUrl(story.pic.src);
     if (src) img.src = src;
   }
   f.append(img);
   return f;
 }
-function headline(tag, story, text) {
+function headlineEl(tag, story, text) {
   const h = el(tag);
   h.dir = 'auto';
   if (!story.title) { h.textContent = text; return h; }
@@ -74,14 +74,14 @@ export function pieceEl(story, piece, { pictures = true } = {}) {
   if (piece.kind === 'post') {
     if (!story.title && !story.pic && story.blocks.length === 1 && wordsOf(story.blocks[0]).length <= 18) e.classList.add('classified');
     e.append(byline('who', story, story.by));
-    if (story.title) e.append(headline('h3', story, story.title));
+    if (story.title) e.append(headlineEl('h3', story, story.title));
     if (story.pic) e.append(figure(story, piece.picH, pictures));
     e.append(...blockNodes(story, allFrags(story)));
   } else if (piece.kind === 'head') {
     e.classList.add(...piece.style.split(' '), 'n' + piece.span);
     const name = story.title || story.by || story.source;
     if (piece.from) { const h = el('h2', 'again', name); h.dir = 'auto'; e.append(h, byline('byline', story, `Continued from page ${piece.from}`)); }
-    else e.append(headline('h2', story, name), byline('byline', story, story.by));
+    else e.append(headlineEl('h2', story, name), byline('byline', story, story.by));
   } else if (piece.kind === 'apic') {
     e.append(figure(story, piece.picH, pictures));
   } else if (piece.kind === 'text') {

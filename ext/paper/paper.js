@@ -3,10 +3,10 @@
 // An article, or the link a post carries, opens in barefeed's article view (bg.js does it); a post opens its original.
 import { createPapers } from '../lib/paper/store.mjs';
 import { el, pieceEl, linkTo } from '../lib/paper/pieces.mjs';
-import { safeUrl } from '../lib/paper/story.mjs';
+import { webUrl } from '../lib/paper/story.mjs';
+import { ALL_SITES } from '../lib/paper/run.mjs';
 
 const NARROW = 860;
-const ALL_SITES = ['http://*/*', 'https://*/*'];
 const papers = createPapers(browser.storage.local);
 const $ = (s) => document.querySelector(s);
 const state = { paper: null, page: 0, narrow: false, settle: null };
@@ -171,8 +171,8 @@ function onClick(e) {
   }
   const story = state.paper?.stories[e.target.closest('.pc')?.dataset.id];
   if (!story || String(getSelection())) return;   // text being selected is not a click
-  if (story.kind === 'article' && safeUrl(story.open)) readInBarefeed(story.open);
-  else if (safeUrl(story.url)) linkTo(story.url, '').click();
+  if (story.kind === 'article' && webUrl(story.open)) readInBarefeed(story.open);
+  else if (webUrl(story.url)) linkTo(story.url, '').click();
 }
 
 // a picture that no longer loads leaves an ornament of its size, never a hole or a broken picture
