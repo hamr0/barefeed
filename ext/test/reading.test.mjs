@@ -201,3 +201,22 @@ test('a labelled feed whose posts show only a headline link has links: the page 
     for (const p of o.posts) assert.ok(p.link.startsWith('https://news.test/n/'), p.link);
   }
 });
+
+test('a counter’s word goes with its number and a time line with a note is no text; sentences with such words stay', { skip }, async () => {
+  const flex = 'style="display:flex;gap:4px"';
+  const card = (i) => `<h3><a href="/n/${i}">Invented headline number ${i} about a story</a></h3>${para(i)}<p>3 hrs ago I went to the harbour and counted ${i} boats.</p><div>2h ago by editor</div><div><a href="/n/${i}#comments" ${flex}>4${i}<span>&nbsp;comments</span></a> <a href="/n/${i}" ${flex}><span>8${i}<span>&nbsp;reactions</span></span></a></div>`;
+  for (const [what, posts] of [['labelled', await labelled(feed(card))], ['whole layer', read(list(card)).posts]]) {
+    assert.equal(posts.length, 8, what);
+    posts.forEach((p, i) => {
+      assert.doesNotMatch(p.text, /^(?:comments|reactions|2h ago by editor)$/m, `${what} ${p.text}`);
+      assert.match(p.text, new RegExp(`3 hrs ago I went to the harbour and counted ${i} boats\\.`), what);
+    });
+  }
+});
+
+test('a project with a very short name is still the card’s link, not its owner; a count under the owner is not', () => {
+  const a = (path, text) => ({ href: `https://code.test${path}`, text, heading: false });
+  const card = [a('/a-rather-long-owner-name', 'a-rather-long-owner-name'), a('/a-rather-long-owner-name/ed', 'ed'), a('/a-rather-long-owner-name/ed/stars', '3')];
+  assert.equal(pickLink(card, 'https://code.test'), 'https://code.test/a-rather-long-owner-name/ed');
+  assert.equal(pickLink([card[0], card[2]], 'https://code.test'), 'https://code.test/a-rather-long-owner-name');
+});

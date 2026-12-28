@@ -63,14 +63,19 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     return lines.has(lineOf(s)) && !!at(s, 'p', 'h', 'li', 'quote', 'pre') && (s.t.length < 2 || /^[\d.,]+[kKM]?$/.test(s.t));
   };
   // A counter set in two elements ("88" and "reactions") reaches the line filters as two pieces: the number goes and the word
-  // stays. So the whole line is asked too (the screen-reader copy aside), and a line that is only a counter goes, word and all.
-  const rows = new Map();   // piece -> the pieces of its line
+  // stays. So the whole line is asked too, and the whole link (a button-like link may set the two on lines of their own), the
+  // screen-reader copy aside; one that is only a counter goes, word and all. A link in running text is part of its sentence.
+  const rows = new Map(), links = new Map();   // piece -> the pieces of its line; link id -> the pieces of that link
   let row = null, rowKey;
   for (const s of segs) {
     if (!row || s.br || lineOf(s) !== rowKey) { row = []; rowKey = lineOf(s); }
-    if (!s.sr) { row.push(s); rows.set(s, row); }
+    if (s.sr) continue;
+    row.push(s); rows.set(s, row);
+    const a = at(s, 'a');
+    if (a && !at(s, 'p', 'quote')) links.set(a.id, [...(links.get(a.id) || []), s]);
   }
-  const counter = (s) => { const r = rows.get(s); return !!r && r.length > 1 && isCounter(r.map((x, i) => (i && x.sp ? ' ' : '') + x.t).join('')); };
+  const onlyCounter = (r) => !!r && r.length > 1 && isCounter(r.map((x, i) => (i && (x.sp || lineOf(x) !== lineOf(r[i - 1])) ? ' ' : '') + x.t).join(''));
+  const counter = (s) => onlyCounter(rows.get(s)) || onlyCounter(links.get(at(s, 'a')?.id));
   const take = segs.filter((s) => (kept.has(s) || inSentence(s)) && !counter(s));
   const visible = new Set(take.filter((s) => !s.sr).map((s) => s.t)), said = new Set();
   let prev = '';   // the text of the piece before

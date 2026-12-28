@@ -44,3 +44,19 @@ test('card blocks: a counter set in two elements goes as a whole; a sentence tha
   const kept = new Set(segs.filter((s) => !/^\d+$/.test(s.t) || s.path[0].id === 3));
   assert.equal(linesOf(compose(segs, kept, (t) => /^\d+$/.test(t))), 'A post about something\n5 comments were enough to decide it.');
 });
+
+test('card blocks: a link that is only a counter goes, though the number and the word are on lines of their own', () => {
+  const box = { id: 1, block: true }, a = (id) => ({ id, k: 'a', href: `https://example.test/${id}`, block: true });
+  const own = (id) => ({ id, block: true });
+  const segs = [
+    { t: 'A post about something', path: [own(9)] },
+    { t: '49', path: [box, a(2)] }, { t: 'comments', path: [box, a(2), own(3)] },
+    { t: 'Comments', path: [box, a(4)] }, { t: 'on the harbour plan', path: [box, a(4), own(5)] },
+    { t: 'comments', path: [box, a(6)] },   // no number beside it: not known to be a counter's label
+    // in running text the link is part of its sentence
+    { t: 'The thread drew', path: [{ id: 7, k: 'p', block: true }] }, { t: '88', sp: true, path: [{ id: 7, k: 'p', block: true }, a(8)] },
+    { t: 'comments', sp: true, br: true, path: [{ id: 7, k: 'p', block: true }, a(8)] },
+  ];
+  const kept = new Set(segs.filter((s) => !/^\d+$/.test(s.t) || s.path[0].k === 'p'));
+  assert.equal(linesOf(compose(segs, kept, (t) => /^\d+$/.test(t))), 'A post about something\nComments\non the harbour plan\ncomments\nThe thread drew\n88\ncomments');
+});

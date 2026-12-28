@@ -23,6 +23,8 @@ const DISCUSS = /^(?:\d[\d.,]*\s*)?(?:comments?|discuss|replies|reply|reacties|d
 export const mayBeTitle = (a, origin) => a.text.length > 3 && !NOT_MAIN.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
 
 const bare = (href) => { try { const u = new URL(href); return !u.search && u.pathname.split('/').filter(Boolean).length === 1; } catch { return false; } };
+// a link that reads as the address it leads to ("vim" -> /owner/vim): it names that thing, however short the name
+const readsAsAddress = (a) => { try { return a.text.toLowerCase() === new URL(a.href).pathname.replace(/\/+$/, '').split('/').pop().toLowerCase(); } catch { return false; } };
 
 // Main link: the title link. A watch link first; else a link inside a heading; else the one with the most text.
 // Never a user link, a counter, a tag or a login redirect.
@@ -33,10 +35,14 @@ export function pickLink(anchors, origin) {
   const head = ok.filter((a) => a.heading);
   const pool = head.length ? head : ok;
   const best = pool.slice().sort((x, y) => y.text.length - x.text.length)[0];
-  // a bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item
-  if (best) return ((bare(best.href) && pool.find((a) => holds(best.href, [a.href]))) || best).href;
-  const any = anchors.find((a) => !isUserLink(a.href, origin));   // nothing with a readable title: a thumbnail link, say
-  return any ? any.href : null;
+  // nothing with a readable title: a thumbnail link, say
+  const chosen = best || anchors.find((a) => !isUserLink(a.href, origin));
+  if (!chosen) return null;
+  if (!bare(chosen.href)) return chosen.href;
+  // a bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item;
+  // a name too short to count as a title still shows itself by reading as its address
+  const held = (a) => holds(chosen.href, [a.href]);
+  return (pool.find(held) || anchors.find((a) => held(a) && readsAsAddress(a)) || chosen).href;
 }
 
 // Discussion link: only when the main link goes elsewhere (an article), and the page has its own page for the conversation:
@@ -45,7 +51,7 @@ export function pickLink(anchors, origin) {
 // TIME_LINE and absDay read times among a post's words; as the words of a link they need to be surer. A reading time ("12 min
 // read") is no age, and a day of a month names a month, not a word that only starts like one ("Market 5").
 const MONTH_NAME = /^(jan(uar[iy])?|feb(ruar[iy])?|mar(ch)?|mrt|maart|apr(il)?|may|mei|june?|juni|july?|juli|aug(ust|ustus)?|sep(t(ember)?)?|o[ck]t(ober)?|nov(ember)?|dec(ember)?)$/i;
-const isAge = (t) => (TIME_LINE.test(t) && !/\bread\b/i.test(t)) || (!!absDay(t) && MONTH_NAME.test(t.replace(/[\d.\s]/g, '')));
+const isAge = (t) => (TIME_LINE.test(t) && !/\b(?:read|lezen|leestijd)\b/i.test(t)) || (!!absDay(t) && MONTH_NAME.test(t.replace(/[\d.\s]/g, '')));
 
 export function pickDiscussion(anchors, origin, main, dates = []) {
   if (!main || sameOrigin(main, origin)) return null;

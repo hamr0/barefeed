@@ -50,9 +50,12 @@ export function videosOf(stills, files, link) {
 // ---------- relative time ----------
 // The short units ("19m", "21 hr.", "3 uur"), for every rule that reads a time written this way.
 export const REL_UNITS = 's|mins?|m|hrs?|h|uur|u|d|w|mo|y';
-// A line that IS a time or reading time: number and unit, then at most "ago" / "geleden" / "read", then the end or a separator
-// ("3h • Edited"). Words going on after it make a sentence ("3 hrs a day of practice").
-export const TIME_LINE = new RegExp(`^\\d+\\s*(${REL_UNITS})\\b\\.?(\\s+(ago|geleden|read))?\\s*($|[•·|])`, 'i');
+// A line that IS a time or reading time: number and unit, then at most "ago" / "geleden" (and "by" one name) or the words of a
+// reading time, then the end, a separator ("3h • Edited"), a star or an edit note ("(edited)", "- updated"). Any other words
+// going on after it make a sentence ("3 hrs ago I went to the harbour", "3 hrs a day of practice").
+const AFTER_TIME = String.raw`(?:\s+(?:ago|geleden)(?:\s+(?:by|door)\s+[^\s.,!?]+$)?|\s+(?:read(?:\s+more)?|lezen|leestijd))?`;
+const TIME_END = String.raw`\s*(?:$|[•·|]|\*+$|(?:[(,\-–—]\s*)?(?:edited|updated|bewerkt|aangepast)\)?\s*\*?$)`;
+export const TIME_LINE = new RegExp(String.raw`^\d+\s*(${REL_UNITS})\b\.?` + AFTER_TIME + TIME_END, 'i');
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
 // seconds in each unit, short or written out; which of them a rule accepts is up to its pattern
 export const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000, second: 1, sec: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
