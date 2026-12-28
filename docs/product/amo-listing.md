@@ -16,7 +16,7 @@ Barefeed shows what you follow without the noise around it. It runs in your own 
 
 **Read one page.** Press the Barefeed button in the address bar (or Alt+Shift+U). The page is redrawn as a plain column of posts, or as one article. Posts marked Promoted, Sponsored or Ad are left out, and so are reposts and "someone liked this" items, as far as Barefeed can recognise them. Press Esc to get the page back.
 
-**Make a newspaper.** Follow pages with the + button, then press Generate. Barefeed takes the stories from the top of each, in turn, and lays them out as a newspaper of 1 to 50 pages. It is made only when you press the button, and a story printed once is not printed again.
+**Make a newspaper.** Follow pages with the + button, then press Generate. Barefeed takes the stories from the top of each, in turn, and lays them out as a newspaper of 1 to 50 pages. It is made only when you press the button, and a story printed once is not normally printed again.
 
 **What Barefeed does by itself**
 
@@ -33,7 +33,7 @@ To a site, a page Barefeed opens looks like a visit by you. It does not post, li
 * The text of your last 7 newspapers, with the addresses of their pictures. You can delete each one.
 * The pages you follow.
 * Counts per site name for the last 12 months (posts read, ads hidden and so on), shown on the Dashboard. You can clear them.
-* A short fingerprint of each printed story, so it is not printed twice.
+* A short fingerprint of each printed story, so it is not normally printed again.
 
 **Limits**
 

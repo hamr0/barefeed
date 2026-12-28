@@ -35,6 +35,17 @@ test('no story twice in a paper: the same address or words from two pages is one
   assert.deepEqual(await names(chooser), ['a1', 'b2']);
 });
 
+test('the entries of one page and two threads with one opening are each their own story', async () => {
+  const open = 'The invented weekly thread of the harbour club, where members say what they are building and reading, and ask the others for help. Please be kind. This week: ';
+  const posts = [
+    { ...post('a', 1), link: 'https://a.example/log#v2' }, { ...post('a', 2), link: 'https://a.example/log#v3' },
+    { ...post('a', 3), text: `${open}tide tables` }, { ...post('a', 4), text: `${open}rope knots` },
+  ];
+  const chooser = createChooser({ follows: follow('a'), printed: async (p) => p.map(() => false), read: async () => ({ reason: '', posts }) });
+  await chooser.start();
+  assert.equal((await names(chooser)).length, 4);
+});
+
 test('no story of an earlier paper: the page is read further down until it brings something new, and no more', async () => {
   const { chooser, reads } = make({ a: 80 }, { before: range('a', 60) });
   await chooser.start();

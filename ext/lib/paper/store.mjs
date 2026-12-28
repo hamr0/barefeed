@@ -10,18 +10,23 @@ export const PRINTED_MAX = 100000;             // about 1.6 MB; past it the olde
 const VERSION = 1, INDEX = 'papers', PRINTED = 'printed';
 const paperKey = (vol) => `paper:${vol}`;
 
-// What a story is known by: its own address, its words, or (short, with no address) its author, words and picture.
+// What a story is known by: its own address, its words, or (short, with no address) its author, words and picture. A post that
+// matches any one of them was printed. An #anchor is part of the address (the entries of a changelog or a live blog), except
+// the ones that lead to a page's comments or its top. With an address, the words are all of them: a weekly post can open the same
+// way every time. With none, only the first 120: further down stand the age and the counts, which change from reading to reading.
+const SAME_PAGE = /^#(comments?|replies|respond|disqus_thread|top)$/i;
 export function namesOf({ link, link_kind, text, author, images, videos }) {
   const names = [];
   const url = link_kind === 'post' && URL.parse(link || '');
   if (url) {
     for (const k of Array.from(url.searchParams, ([name]) => name)) if (/^(utm_|ref$|at_|cmpid|fbclid|smid)/i.test(k)) url.searchParams.delete(k);
-    const route = /^#[!/]/.test(url.hash) ? url.hash : '';   // a page that routes by #: the path is there
-    names.push(`link ${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}${route}`);
+    const anchor = SAME_PAGE.test(url.hash) ? '' : url.hash;
+    names.push(`link ${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}${anchor}`);
   }
-  const words = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').slice(0, 120);
+  const words = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const known = url ? words : words.slice(0, 120);
   const picture = images?.[0] || videos?.[0]?.poster || '';
-  if (words.length >= 25) names.push(`words ${words}`);
+  if (words.length >= 25) names.push(`words ${known}`);
   else if (!url && (words || picture)) names.push(`short ${author || ''} ${words} ${picture}`);
   return names;
 }

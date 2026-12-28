@@ -23,7 +23,6 @@ function background({ store = {}, now, broken } = {}) {
   const late = () => new Promise((r) => setTimeout(r, 5));
   const browser = {
     pageAction: { onClicked: { addListener() {} } }, scripting: {},
-    permissions: { getAll: async () => ({ origins: [] }) },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { opened.push(1); } },
     storage: { local: {
       async get(k) { await late(); if (broken && broken.get) throw new Error('storage get failed'); return k in store ? { [k]: structuredClone(store[k]) } : {}; },

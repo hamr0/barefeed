@@ -1,5 +1,5 @@
 // "Follow <site>?": opened by the + in the overlay. Allow asks Firefox once for all sites (no button when it is already
-// given, or when this site alone was allowed earlier); bg.js then opens the page, reads it, and adds it when the reading is good.
+// given); bg.js then opens the page, reads it, and adds it when the reading is good.
 // While this page is open its port keeps the background awake; closing it stops the check.
 // Everything is set through textContent. Wrapped, so a test can run it more than once in one page.
 (() => {
@@ -31,7 +31,7 @@
   port.onMessage.addListener(async (m) => {
     if (m.type === 'ready') {
       if (m.followed) return done(`Following ${name}`, 'You already follow this page.');
-      if (await browser.permissions.contains({ origins: [`${url.protocol}//${url.hostname}/*`] })) return check();
+      if (await browser.permissions.contains({ origins: ALL_SITES })) return check();
       say('To check it, barefeed opens this page by itself. Firefox asks you once, for all sites, and barefeed only opens pages you follow or are adding.');
       $('allow').hidden = false;
     }

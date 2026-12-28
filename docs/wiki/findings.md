@@ -945,3 +945,7 @@ Rules changed:
 Guard: all saved development pages (sealed set not opened) plus the 18 pages above, 117 pages at 1600 and 1100 px. The only changed readings are 7 of the DEV pages (6 post to article, 1 list of 18 to article); no other page changed kind, count, text length or check.
 
 Left: a reply that quotes a sentence of 30 characters or more of the article still sends a thread with comment marks to the post card (not seen on these pages).
+
+## 2026-12-28: what makes two posts the same story (ext/lib/paper/store.mjs)
+
+A post matches an earlier one by its address or by its words. An `#anchor` is part of the address (the entries of a changelog or live blog), except `#comment(s)`, `#replies`, `#respond`, `#disqus_thread` and `#top`. With an address, all the words count; with none, only the first 120 letters and digits, because further down stand ages and counts (9 of 15 saved Stack Overflow posts with no address of their own). Still wrong: identical full text (or, with no address, an identical start) makes two stories one; one story at two addresses with differently cut excerpts, or with and without an address, or at another anchor with other words, is printed twice.

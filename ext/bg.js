@@ -80,8 +80,6 @@ const ours = (sender) => !!sender.url?.startsWith(browser.runtime.getURL(''));
 // unread: { date, reason } while the last newspaper run that tried the page could not read it
 const FOLLOWS = 'follows';
 const nameOf = (name, url) => String(name || '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, 60) || url.hostname;
-// one page's site. barefeed once asked Firefox for these one by one; it now asks once for all sites (following/follow.js)
-const originOf = (url) => `${url.protocol}//${url.hostname}/*`;
 async function followed() {
   const got = (await browser.storage.local.get(FOLLOWS))[FOLLOWS];
   return got && got.v === VERSION && Array.isArray(got.pages) ? got.pages : [];
@@ -102,21 +100,11 @@ async function noteRead(was, reason) {
   await save(pages.map((p) => (p === page ? { ...rest, ...(reason ? { unread: { date: new Date().toISOString(), reason } } : {}) } : p)));
 }
 
-// Only for one-site permissions given before that: each is taken back when no followed page and no running check needs it.
-// The all-sites permission is never removed here (the pattern below does not match it).
-const checking = new Map();   // port -> origin of its running check
-const release = () => inTurn(async () => {
-  const needed = new Set([...checking.values(), ...(await followed()).map((p) => originOf(new URL(p.url)))]);
-  const { origins } = await browser.permissions.getAll();
-  const spare = origins.filter((o) => /^https?:\/\/[^*/]+\/\*$/.test(o) && !needed.has(o));
-  if (spare.length) await browser.permissions.remove({ origins: spare });
-});
-
 const papers = createPapers(browser.storage.local);
 
-// what an earlier run may have left: its tabs, and a one-site permission no followed page needs
+// the tabs an earlier run may have left
 const checker = createChecker(browser);
-const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not closed', e)).then(release);
+const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not closed', e));
 browser.runtime.onStartup.addListener(() => {});   // wakes the background when Firefox starts, so the line above runs
 
 // newspapers are made here, one at a time, whether or not the Dashboard stays open (lib/paper/run.mjs)
@@ -152,7 +140,6 @@ browser.runtime.onConnect.addListener((port) => {
     if (m.type === 'hello') return say({ type: 'ready', followed: (await followed()).some((p) => p.url === url.href) });
     if (m.type !== 'check' || started) return undefined;
     started = true;
-    checking.set(port, originOf(url));
     let result;
     try {
       result = await checker.check(url.href, { homeWindowId: tab.windowId, pictures: Number(m.pictures) || 0, signal: stop.signal, onWindow: () => say({ type: 'window' }) });
@@ -164,8 +151,6 @@ browser.runtime.onConnect.addListener((port) => {
       result = { ok: false, reason: 'The check did not finish.' };
       if (!stop.signal.aborted) console.warn('barefeed: check failed', e);
     }
-    checking.delete(port);
-    await release();
     return say({ type: 'done', ...result });
   });
   return undefined;
@@ -208,6 +193,6 @@ browser.runtime.onMessage.addListener((m, sender) => {
     if (!url) return undefined;
     return beside(sender.tab, `following/follow.html?${new URLSearchParams({ url: url.href, name: nameOf(m.name, url), pictures: String(Number(m.pictures) || 0) })}`);
   }
-  if (m?.type === 'bf-unfollow' && ours(sender)) return inTurn(() => unfollow(m.url)).then(release);
+  if (m?.type === 'bf-unfollow' && ours(sender)) return inTurn(() => unfollow(m.url));
   return undefined;
 });

@@ -22,7 +22,6 @@ function background(result = () => [{ result: undefined }]) {
     pageAction: { onClicked: { addListener: (f) => { click = f; } }, setTitle: (o) => log.failed.push(['pageAction', o.tabId, o.title]) },
     action: { setBadgeText: (o) => log.failed.push(['badge', o.tabId, o.text]), setBadgeBackgroundColor() {}, setTitle: (o) => log.failed.push(['action', o.tabId, o.title]) },
     scripting: { executeScript: async (o) => { if (!o.files) return [{}]; log.injected.push([o.target.tabId, ...o.files]); return result(); } },
-    permissions: { getAll: async () => ({ origins: [] }) },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { log.options++; } },
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
   };

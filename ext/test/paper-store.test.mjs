@@ -194,6 +194,33 @@ test('printed: by its address (tracking and www aside), by its words, or for a p
   ]), [true, true, true, false, false, false, false]);
 });
 
+// pairs of posts: is the second the same story as the first, printed already?
+const page = 'https://news.example/changelog';
+const long = 'The invented weekly thread of the harbour club: say here what you are building, what you have read and what you would like the others to look at. ';
+const at = (link, text) => story(0, { link, text });
+const PAIRS = [
+  ['one address, tracking, www and #top aside, another title', at(`${page}`, 'The invented quay report says it opens next year'), at('https://www.news.example/changelog/?utm_source=x#top', 'Quay to open next year, the invented report says'), true],
+  ['a page and its comments', at(page, 'The invented quay report says it opens next year'), at(`${page}#comments`, 'The invented quay report says it opens next year'), true],
+  ['a page and its comments, a short title', at(page, 'Quay reopens'), at(`${page}#comments`, '14 comments'), true],
+  ['two entries of one page', at(`${page}#v2`, 'Version two of the invented tool can print a map of the quay'), at(`${page}#v3`, 'Version three of the invented tool can print a tide table'), false],
+  ['two short entries of one page', at(`${page}#v2`, 'Adds maps'), at(`${page}#v3`, 'Adds tides'), false],
+  ['one entry read again, edited', at(`${page}#v2`, 'Adds maps'), at(`${page}#v2`, 'Adds maps and charts'), true],
+  ['an entry and its page, the same words', at(`${page}#v2`, 'Version two of the invented tool can print a map of the quay'), at(page, 'Version two of the invented tool can print a map of the quay'), true],
+  ['two weekly threads that open the same way', at('https://forum.example/t/1', `${long}This week: tide tables.`), at('https://forum.example/t/2', `${long}This week: rope knots.`), false],
+  ['one story at two addresses', at('https://forum.example/t/1', `${long}This week: tide tables.`), at('https://feeds.example/r/abc', `${long}This week: tide tables.`), true],
+  ['no address of its own, read again with a later age at its foot', { ...at(null, `${long}asked 3 hours ago`), link_kind: 'author' }, { ...at(null, `${long}asked 5 hours ago`), link_kind: 'author' }, true],
+  ['two pages of a page that routes by #', at('https://app.example/#/p/1', 'One'), at('https://app.example/#/p/2', 'Two'), false],
+];
+test('printed: what makes two posts the same story', async () => {
+  const wrong = [];
+  for (const [name, first, second, same] of PAIRS) {
+    const { papers } = setup();
+    await papers.save(paper(), [first]);
+    if ((await papers.printed([second]))[0] !== same) wrong.push(`${name}: should be ${same ? 'one story' : 'two'}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('printed: only hashes are kept, at most PRINTED_MAX of them, the oldest dropped first', async () => {
   const { area, papers } = setup();
   await papers.save(paper(1, { stories: {} }), [story(1, { author: 'Somebody Invented' })]);

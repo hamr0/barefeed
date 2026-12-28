@@ -41,7 +41,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 
 - Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added, which way worked (`tab` or `window`) and, while the last newspaper run could not read it, the date and reason. Only `bg.js` writes it. Clear counts on the Dashboard leaves it alone.
 - The permission for all sites stays: after Unfollow, after a failed or stopped check, and after a reload. You can take it back in Firefox's add-on settings; + then asks again.
-- A permission for one site, given to an earlier version, still works for that site. It is given back when no followed page on that site is left.
+- A permission for one site that you gave by hand is left as it is. Following still asks for all sites.
 - Tabs left over by an earlier run (the add-on was reloaded midway) are closed at the next start. barefeed knows them by the mute it puts on them, so a tab of yours is never closed.
 
 To test the approval (use pages on sites you have not allowed before):

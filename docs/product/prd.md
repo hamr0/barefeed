@@ -279,7 +279,7 @@ Carried from round 6, not revisited since: an edition is dated by capture (not t
 - Every press makes a new paper. The last 7 newspapers are kept. The Vol. number counts every paper generated.
 - **On the Dashboard:** the latest paper on one line (Open, Generate, pages, Delete), and under it a line of the earlier papers, each with its own Delete. Delete asks first; the Vol. is not used again and the stories stay printed.
 - **A followed page that could not be read** in the last run says so in the followed list, with the date and reason, until a run reads it.
-- A paper never repeats a story from an earlier paper. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages; only when they have no more is the paper shorter.
+- A paper never repeats a story from an earlier paper; when in doubt whether two posts are the same story, a rare repeat is preferred to losing a story for good. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages; only when they have no more is the paper shorter.
 - **On screen:** one upright page at a time, about two screens tall, seen whole with one scroll. A flip button with a simple page-turn animation. Responsive.
 - **Look:** a traditional newspaper in Times Roman, an article in the middle with posts around and above it, a source pill on each story. Colour pictures, and a button that turns the paper black and white.
 - The sample in `poc/paper/` is the look to match (approved 2026-12-27), with its blackletter "Barefeed" logo and the two boxes beside it.
