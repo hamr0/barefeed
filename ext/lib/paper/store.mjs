@@ -5,7 +5,7 @@
 // A save is one set() call, which Firefox runs as one transaction: all of it is stored, or none.
 import { monthOf, oldestMonth } from '../months.mjs';
 
-export const KEPT_MS = 7 * 24 * 3600 * 1000;   // how long a paper is kept: 7 times 24 hours from when it was saved
+export const KEPT = 7;                         // how many papers are kept: the newest ones, however old
 export const PRINTED_MAX = 100000;             // about 1.6 MB; past it the oldest are forgotten and could be printed again
 const VERSION = 1, INDEX = 'papers', PRINTED = 'printed';
 const paperKey = (vol) => `paper:${vol}`;
@@ -48,36 +48,34 @@ export function createPapers(area, now = () => new Date()) {
   }
   const index = () => read(INDEX, { v: VERSION, vol: 0, made: {}, kept: [] });
   const printedKeys = async () => (await read(PRINTED, { v: VERSION, keys: [] })).keys;
-  const fresh = (entry) => now() - Date.parse(entry.date) < KEPT_MS;
 
-  // Removes the papers that are too old and gives the index without them, for the caller to store. The files go first: if the
-  // index is not stored after it, they are still listed there as old, never shown, and dropped next time. Removing also works
-  // when storage is full.
-  async function dropOld(data) {
-    const old = data.kept.filter((e) => !fresh(e));
-    if (old.length) await area.remove(old.map((e) => paperKey(e.vol)));
-    return { ...data, kept: data.kept.filter((e) => !old.includes(e)) };
-  }
+  // Removes the files of the papers the stored index no longer lists. Only ever after that index was stored, so a listed paper
+  // always has its file. A failure leaves files that are never shown, and the next save or delete takes them.
+  const sweep = ({ vol, kept }) => {
+    const listed = new Set(kept.map((e) => e.vol));
+    return area.remove(Array.from({ length: vol }, (_, i) => i + 1).filter((n) => !listed.has(n)).map(paperKey)).catch((e) => console.warn('barefeed: old newspapers not removed', e));
+  };
 
   // paper = a composed newspaper { pages, posts, articles, ... }; stories = the posts printed in it, as the readers give them.
   const save = (paper, stories) => inTurn(async () => {
     if (!paper?.pages?.length || !count(paper.posts) || !count(paper.articles) || !Array.isArray(stories)) throw new Error('This is not a finished newspaper.');
-    const before = await index(), printed = await printedKeys();
+    const data = await index(), printed = await printedKeys();
     const added = new Set((await Promise.all(stories.map(hashesOf))).flat());
-    const data = await dropOld(before);
     const at = now(), vol = data.vol + 1, date = at.toISOString();
     const made = { ...data.made, [monthOf(at)]: (data.made[monthOf(at)] || 0) + 1 };
     for (const month of Object.keys(made)) if (month < oldestMonth(at)) delete made[month];
     const entry = { vol, date, pages: paper.pages.length, posts: paper.posts, articles: paper.articles };
+    const kept = [...data.kept, entry].slice(-KEPT);
     try {
       await area.set({
-        [INDEX]: { v: VERSION, vol, made, kept: [...data.kept, entry] },
+        [INDEX]: { v: VERSION, vol, made, kept },
         [PRINTED]: { v: VERSION, keys: [...printed.filter((k) => !added.has(k)), ...added].slice(-PRINTED_MAX) },
         [paperKey(vol)]: { v: VERSION, paper: { ...paper, vol, date } },
       });
     } catch (cause) {
       throw new Error('The newspaper was not saved: the browser could not store it.', { cause });
     }
+    await sweep({ vol, kept });
     return { vol, date };
   });
 
@@ -85,7 +83,7 @@ export function createPapers(area, now = () => new Date()) {
   const nextVol = async () => (await index()).vol + 1;
 
   // newest first
-  const list = async () => (await index()).kept.filter(fresh).reverse();
+  const list = async () => (await index()).kept.slice(-KEPT).reverse();
 
   async function get(vol) {
     if (!(await list()).some((e) => e.vol === vol)) return null;
@@ -98,10 +96,13 @@ export function createPapers(area, now = () => new Date()) {
     return Promise.all(stories.map(async (s) => (await hashesOf(s)).some((k) => known.has(k))));
   }
 
-  const prune = () => inTurn(async () => {
+  // the Dashboard's Delete: the paper goes; its Vol. is not used again, and its stories stay printed
+  const remove = (vol) => inTurn(async () => {
     const data = await index();
-    if (data.kept.every(fresh)) return;
-    await area.set({ [INDEX]: await dropOld(data) });
+    const kept = data.kept.filter((e) => e.vol !== vol);
+    if (kept.length === data.kept.length) return;
+    await area.set({ [INDEX]: { ...data, kept } });
+    await sweep({ vol: data.vol, kept });
   });
 
   // the Dashboard's Clear: the volumes made per month, nothing else
@@ -110,5 +111,5 @@ export function createPapers(area, now = () => new Date()) {
     if (Object.keys(data.made).length) await area.set({ [INDEX]: { ...data, made: {} } });
   });
 
-  return { save, list, get, printed, nextVol, prune, clearCounts };
+  return { save, list, get, printed, nextVol, remove, clearCounts };
 }

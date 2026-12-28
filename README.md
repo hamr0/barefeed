@@ -35,7 +35,7 @@ This is the design of the finished extension. The preview does the page reading 
 - **The feed as backup.** A site's feed (RSS, Atom, JSON Feed) is used when its page cannot be read.
 - **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Posts are sorted by post time; the newspaper takes stories from your websites in turn.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. The newspaper prints articles in full. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
-- **Stays in your browser.** What barefeed remembers is one small local file (JSON). Newspaper editions are kept for up to 7 days.
+- **Stays in your browser.** What barefeed remembers is one small local file (JSON). The last 7 newspapers are kept.
 
 ## What it will not do
 

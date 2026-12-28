@@ -127,10 +127,14 @@ test('counts: Clear zeros the volumes of the months too; papers, Vol., printed s
   assert.deepEqual(bg.store, { follows, papers: { ...papers, made: {} }, printed, 'paper:4': paper });
 });
 
-test('papers: an old one is removed when the background starts', async () => {
-  const old = { vol: 1, date: new Date(2026, 11, 1).toISOString(), pages: 1, posts: 1, articles: 0 };
+test('papers: an old one stays when the background starts; Delete is taken from our own pages only', async () => {
+  const own = { url: 'moz-extension://abc/dashboard/dashboard.html', tab: { url: 'moz-extension://abc/dashboard/dashboard.html' } };
+  const old = { vol: 1, date: new Date(2026, 9, 1).toISOString(), pages: 1, posts: 1, articles: 0 };
   const bg = background({ store: { papers: { v: 1, vol: 1, made: {}, kept: [old] }, 'paper:1': { v: 1, paper: {} } } });
-  for (let i = 0; i < 20 && bg.store.papers.kept.length; i++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 30));
+  await bg.send({ type: 'bf-paper-delete', vol: 1 }, tab('https://a.example/'));
+  assert.deepEqual([bg.store.papers.kept, 'paper:1' in bg.store], [[old], true]);
+  await bg.send({ type: 'bf-paper-delete', vol: 1 }, own);
   assert.deepEqual([bg.store.papers.kept, 'paper:1' in bg.store, bg.store.papers.vol], [[], false, 1]);
 });
 

@@ -21,7 +21,7 @@ const lines = (cls, a, b) => { const p = el('p', cls); p.append(a, el('br'), b);
 
 function header(paper, n) {
   if (n) { const h = el('header', 'running'); h.append(el('span', '', longDate(paper.date)), el('span', 'logo', 'Barefeed'), el('span', '', `Page ${n + 1}`)); return h; }
-  const h = el('header', 'mast'), line = el('div', 'dateline'), issues = el('button', 'issues', 'View last 7 days’ issues');
+  const h = el('header', 'mast'), line = el('div', 'dateline'), issues = el('button', 'issues', 'View last 7 newspapers');
   issues.type = 'button';
   issues.addEventListener('click', showIssues);
   line.append(el('span', '', `Vol. ${paper.vol}`), el('span', '', longDate(paper.date)), el('span', '', plural(paper.pages.length, 'page')), el('span', '', plural(paper.posts, 'post')), el('span', '', plural(paper.articles, 'article')), issues);

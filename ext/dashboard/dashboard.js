@@ -54,6 +54,8 @@
     const li = el('li', 'followed'), text = el('div'), a = el('a', 'address', p.url.replace(/^https:\/\//i, '').replace(/\/$/, '')), stop = el('button', '', 'Unfollow');
     if (/^https?:/i.test(p.url)) { a.href = p.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     text.append(el('h3', '', p.name), a);
+    // the last newspaper run could not read it (bg.js writes this, and takes it away once a run reads the page)
+    if (p.unread) text.appendChild(el('p', 'note', `Could not be read on ${new Date(p.unread.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}: ${p.unread.reason}`));
     stop.type = 'button';
     stop.setAttribute('aria-label', `Unfollow ${p.name}: ${p.url}`);
     stop.addEventListener('click', async () => { await browser.runtime.sendMessage({ type: 'bf-unfollow', url: p.url }); render(); });

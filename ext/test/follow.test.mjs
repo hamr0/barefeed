@@ -368,6 +368,15 @@ test('Dashboard list: entries as text with link and Unfollow, focus kept; the no
   assert.equal(empty.buttons, 0);
 });
 
+test('Dashboard list: a page the last run could not read says when and why, as text; others say nothing', { skip: skipChromium }, () => {
+  const stub = `const data = { v: 1, pages: [{ url: 'https://a.example/', name: 'A', unread: { date: '2026-12-28T12:00:00.000Z', reason: '<img src=x> ' + 'averylongreason'.repeat(12) } }, { url: 'https://b.example/', name: 'B' }] };
+    w.browser = { storage: { local: { get: async (k) => (k === 'follows' ? { follows: data } : {}) }, onChanged: { addListener() {} } }, runtime: {} };`;
+  const o = page('dashboard', stub, `out.notes = [...d.querySelectorAll('#follows li')].map((li) => [...li.querySelectorAll('.note')].map((n) => n.textContent));`, { width: 320 });
+  assert.match(o.notes[0][0], /^Could not be read on 28 December: <img src=x> averylong/);
+  assert.deepEqual([o.notes[0].length, o.notes[1], o.imgs], [1, [], 0]);
+  assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
+});
+
 // `granted` = the patterns Firefox holds; a wildcard one covers its scheme
 const followStub = ({ granted = [], grant = true, followedAlready = false } = {}) => `let onMessage, onDisconnect; const asked = [], granted = ${lit(granted)};
   w.browser = { permissions: { contains: async ({ origins }) => origins.every((o) => granted.includes(o) || granted.includes(o.replace(/\\/\\/[^/]+\\//, '//*/'))), request: async (o) => { asked.push(o); return ${grant}; } },

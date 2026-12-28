@@ -2,7 +2,8 @@
 // paper. The only writer of "making" (storage.local), which the Dashboard draws:
 //   { v: 1, state: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted', vol, percent, doing, reason }
 // Tabs are the checker's (lib/follow/check.mjs), the choosing is choose.mjs, the pages are layout.mjs, the store is store.mjs.
-//   createRunner({ browser, checker, papers, createLayout, look, ready }) -> { start({ pages, windowId }), stop(), idle() }
+//   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), idle() }
+//     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
 import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, safeUrl } from './story.mjs';
 import { FLOOR } from '../extract/quality.mjs';
@@ -48,7 +49,7 @@ export async function lookAt(src, signal) {
   return near >= 1024 * 0.93 || bitmap.width < PICTURE_MIN ? null : { ratio: bitmap.height / bitmap.width };
 }
 
-export function createRunner({ browser, checker, papers, createLayout, look = lookAt, ready = Promise.resolve() }) {
+export function createRunner({ browser, checker, papers, createLayout, report = () => {}, look = lookAt, ready = Promise.resolve() }) {
   let writing = Promise.resolve(), shown = { v: VERSION };
   const tell = (change) => {
     shown = { ...shown, ...change };
@@ -102,6 +103,8 @@ export function createRunner({ browser, checker, papers, createLayout, look = lo
         const other = await visit(source.url, way, options);
         if (!other.reason) { r = other; source.way = way; }
       }
+      // loading further down is not reported: the page was read before it
+      if (!source.had) await report(list.find((f) => f.url === source.url), r.reason);
       return r.reason ? { reason: r.reason, posts: [] } : { reason: '', posts: r.got.list };
     }
 

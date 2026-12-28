@@ -25,7 +25,7 @@ const post = (site, n, o = {}) => ({ author: 'A Writer', text: `Invented story n
 const whole = (site, n) => ({ article: true, author: 'A Reporter', link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [], blocks: [{ tag: 'h1', text: `Invented title ${n}` }, { tag: 'p', text: 'words '.repeat(400) }] });
 
 // sites = { name: how many posts its page has, or a fail sentence }; `articles` names the sites whose headlines are articles
-function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3 } = {}) {
+function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3, slow = {}, breaks = [] } = {}) {
   const log = { opened: 0, open: 0, most: 0, visits: [], made: [], layouts: [], closed: 0 };
   const follows = { v: 1, pages: Object.keys(sites).map((s) => ({ url: `https://${s}.example/`, name: s, way: 'tab' })) };
   const data = { follows, ...store };
@@ -46,9 +46,10 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
       log.visits.push({ site, how, want, article: !!n });
       log.open++; log.most = Math.max(log.most, log.open);
       try {
-        for (let i = 0; i < delay; i++) { await sleep(1); if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'Stopped' }); }
+        for (let i = 0; i < (slow[`${site} ${how}`] ?? delay); i++) { await sleep(1); if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'Stopped' }); }
         if (n) return articles.includes(site) ? { reason: 'article', got: { single: true, list: [whole(site, n)] } } : { reason: '', got: { single: false, list: [] } };
         if (typeof sites[site] === 'string' || (way[site] && way[site] !== how)) return { reason: typeof sites[site] === 'string' ? sites[site] : 'No posts.', got: null };
+        if (breaks.includes(site) && want > 25) return { reason: 'No further.', got: null };
         const list = Array.from({ length: Math.min(want, sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
         return { reason: '', got: { list } };
       } finally { log.open--; }
@@ -80,7 +81,7 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
   };
   const papers = createPapers(browser.storage.local);
   const runner = () => createRunner({ browser, checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) });
-  return { browser, data, log, papers, runner, full: () => { quota = true; } };
+  return { browser, data, log, papers, runner, parts: { checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) }, full: () => { quota = true; } };
 }
 const make = async (w, pages = 2, runner = w.runner()) => { await runner.start({ pages, windowId: 1 }); await runner.idle(); return w.data.making; };
 const paperOf = (w, vol) => w.data[`paper:${vol}`].paper;
@@ -222,4 +223,78 @@ timed('bg: a link of the paper opens a tab of the user’s on it and reads it, w
   await bg.send({ type: 'bf-read-link', url: 'https://far.example/' }, { url: 'https://a.example/', tab: { id: 1 } });
   await sleep(600);
   assert.equal(bg.log.tabs.length, 1);
+});
+
+// ---- the note on a followed page: the real runner inside bg.js, on the world's storage ----
+function wired(w) {
+  let message, runner;
+  const browser = {
+    ...w.browser,
+    pageAction: { onClicked: { addListener() {} } },
+    permissions: { ...w.browser.permissions, getAll: async () => ({ origins: [] }) },
+    runtime: { ...w.browser.runtime, onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } } },
+  };
+  new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), () => w.parts.papers,
+    (o) => (runner = createRunner({ ...o, ...w.parts })), null);
+  const send = async (m) => message(m, own());
+  return { send, start: (pages = 2) => send({ type: 'bf-paper-start', pages }), idle: () => runner.idle(), stop: () => send({ type: 'bf-paper-stop' }) };
+}
+const entry = (w, name) => w.data.follows.pages.find((p) => p.name === name);
+const noted = (w) => w.data.follows.pages.filter((p) => 'unread' in p).map((p) => p.name);
+
+timed('note: a page that could not be read gets the reason and date; a later run that reads it takes them away', async () => {
+  const sites = { a: 40, b: 'The page showed no posts.' }, w = world({ sites }), bg = wired(w);
+  await bg.start();
+  await bg.idle();
+  assert.deepEqual(noted(w), ['b']);
+  assert.equal(entry(w, 'b').unread.reason, 'The page showed no posts.');
+  assert.ok(Date.parse(entry(w, 'b').unread.date) >= 1_000_000);
+  assert.deepEqual(entry(w, 'a'), { url: 'https://a.example/', name: 'a', way: 'tab' });
+  sites.b = 40;
+  await bg.start();
+  await bg.idle();
+  assert.deepEqual([noted(w), Object.keys(entry(w, 'b'))], [[], ['url', 'name', 'way']]);
+});
+
+timed('note: recorded also when no page could be read and no paper is made', async () => {
+  const w = world({ sites: { a: 'Reason A.', b: 'Reason B.' } }), bg = wired(w);
+  await bg.start();
+  await bg.idle();
+  assert.deepEqual([w.data.making.state, noted(w), entry(w, 'b').unread.reason], ['failed', ['a', 'b'], 'Reason B.']);
+});
+
+timed('note: nothing new, or a failure further down, is not a failure', async () => {
+  const w = world({ sites: { a: 12 } }), bg = wired(w);
+  await bg.start(6);
+  await bg.idle();
+  await bg.start(6);
+  await bg.idle();
+  assert.deepEqual([w.data.making.state, noted(w)], ['failed', []]);
+  const far = world({ sites: { a: 40 }, breaks: ['a'] }), b2 = wired(far);
+  await b2.start(8);
+  await b2.idle();
+  assert.match(far.data['paper:1'].paper.note[0].reason, /further down/);
+  assert.deepEqual(noted(far), []);
+});
+
+timed('note: a page unfollowed during the run stays gone; one followed again is not marked by the old reading', async () => {
+  const w = world({ sites: { a: 'Reason A.', b: 'Reason B.', c: 40 }, delay: 40 }), bg = wired(w);
+  await bg.start();
+  await sleep(10);
+  await bg.send({ type: 'bf-unfollow', url: 'https://a.example/' });
+  w.data.follows.pages = w.data.follows.pages.map((p) => (p.name === 'b' ? { ...p, added: 'later' } : p));
+  await bg.idle();
+  assert.deepEqual([w.data.follows.pages.map((p) => p.name), noted(w)], [['b', 'c'], []]);
+});
+
+timed('note: Stop records the readings that ended; one cut off is left as it was', async () => {
+  // a fails fast; b's first way fails and its second is cut off; c is cut off and had a note
+  const old = { date: '2026-12-01T10:00:00.000Z', reason: 'An earlier reason.' };
+  const w = world({ sites: { a: 'Reason A.', b: 'Reason B.', c: 40 }, slow: { 'b window': 500, 'c tab': 500 } }), bg = wired(w);
+  w.data.follows.pages[2].unread = old;
+  await bg.start();
+  await sleep(100);
+  await bg.stop();
+  await bg.idle();
+  assert.deepEqual([w.data.making.state, noted(w), entry(w, 'c').unread], ['stopped', ['a', 'c'], old]);
 });

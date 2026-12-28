@@ -76,7 +76,8 @@ function hostOf(sender) {
 }
 const ours = (sender) => !!sender.url?.startsWith(browser.runtime.getURL(''));
 
-// ---- followed pages: { v: 1, pages: [{ url, name, added, way }] }. A list the user built: Clear never touches it. ----
+// ---- followed pages: { v: 1, pages: [{ url, name, added, way, unread? }] }. A list the user built: Clear never touches it. ----
+// unread: { date, reason } while the last newspaper run that tried the page could not read it
 const FOLLOWS = 'follows';
 const nameOf = (name, url) => String(name || '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, 60) || url.hostname;
 // one page's site. barefeed once asked Firefox for these one by one; it now asks once for all sites (following/follow.js)
@@ -92,6 +93,14 @@ async function follow(url, name, way) {
   return save(old ? pages.map((p) => (p === old ? entry : p)) : [...pages, entry]);
 }
 const unfollow = async (href) => save((await followed()).filter((p) => p.url !== href));
+// `was` = the entry as a run read it; one unfollowed since, or unfollowed and followed again, is left alone
+async function noteRead(was, reason) {
+  const pages = await followed();
+  const page = pages.find((p) => p.url === was.url && p.added === was.added);
+  if (!page || (!reason && !page.unread)) return;
+  const { unread, ...rest } = page;
+  await save(pages.map((p) => (p === page ? { ...rest, ...(reason ? { unread: { date: new Date().toISOString(), reason } } : {}) } : p)));
+}
 
 // Only for one-site permissions given before that: each is taken back when no followed page and no running check needs it.
 // The all-sites permission is never removed here (the pattern below does not match it).
@@ -103,9 +112,7 @@ const release = () => inTurn(async () => {
   if (spare.length) await browser.permissions.remove({ origins: spare });
 });
 
-// newspapers over 7 days old are removed when the background starts, and on every save
 const papers = createPapers(browser.storage.local);
-papers.prune().catch((e) => console.warn('barefeed: old newspapers not removed', e));
 
 // what an earlier run may have left: its tabs, and a one-site permission no followed page needs
 const checker = createChecker(browser);
@@ -113,7 +120,8 @@ const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not
 browser.runtime.onStartup.addListener(() => {});   // wakes the background when Firefox starts, so the line above runs
 
 // newspapers are made here, one at a time, whether or not the Dashboard stays open (lib/paper/run.mjs)
-const runner = createRunner({ browser, checker, papers, createLayout, ready: swept });
+const report = (was, reason) => inTurn(() => noteRead(was, reason));
+const runner = createRunner({ browser, checker, papers, createLayout, report, ready: swept });
 
 // An article, or the link a post carries, from the paper: a tab of the user's on that address, read as a press of Read would.
 // It is not muted: sweep() closes muted tabs, and this one is the user's to keep.
@@ -177,6 +185,7 @@ browser.runtime.onMessage.addListener((m, sender) => {
   // the newspaper is for our own pages only, and nothing is made from a private window
   if (m?.type === 'bf-paper-start' && ours(sender)) return sender.tab?.incognito ? Promise.resolve(false) : runner.start({ pages: m.pages, windowId: sender.tab?.windowId });
   if (m?.type === 'bf-paper-stop' && ours(sender)) { runner.stop(); return undefined; }
+  if (m?.type === 'bf-paper-delete' && ours(sender)) return papers.remove(m.vol).catch((e) => console.warn('barefeed: not deleted', e));
   // the Dashboard asking is enough to wake this script, which marks a run that was cut short (lib/paper/run.mjs)
   if (m?.type === 'bf-paper-wake' && ours(sender)) return Promise.resolve(true);
   if (m?.type === 'bf-read-link' && ours(sender) && sender.tab) {

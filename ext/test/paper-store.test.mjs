@@ -1,7 +1,7 @@
 // The store of finished newspapers (lib/paper/store.mjs) against a fake storage.local, on a made-up clock.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPapers, KEPT_MS, PRINTED_MAX } from '../lib/paper/store.mjs';
+import { createPapers, KEPT, PRINTED_MAX } from '../lib/paper/store.mjs';
 
 const DAY = 24 * 3600 * 1000;
 const turn = () => new Promise((r) => setImmediate(r));   // storage answers a step later, so unordered writes would collide
@@ -83,7 +83,7 @@ test('data of a version it does not know is never overwritten or removed', async
     assert.deepEqual(area.store, { [key]: later });
   }
   const { area, papers } = setup({ papers: later, 'paper:1': later });
-  for (const job of [() => papers.list(), () => papers.get(1), () => papers.prune(), () => papers.clearCounts()]) await assert.rejects(job(), /newer version/);
+  for (const job of [() => papers.list(), () => papers.get(1), () => papers.remove(1), () => papers.clearCounts()]) await assert.rejects(job(), /newer version/);
   assert.deepEqual(area.store, { papers: later, 'paper:1': later });
   const own = setup();
   await own.papers.save(paper(), []);
@@ -91,59 +91,91 @@ test('data of a version it does not know is never overwritten or removed', async
   await assert.rejects(own.papers.get(1), /newer version/);
 });
 
-test('7 days: a paper stays until it is 7 days old, then it goes; Vol. and printed stories stay', async () => {
-  assert.equal(KEPT_MS, 7 * DAY);
-  const { area, papers, later } = setup();
-  await papers.save(paper(), [story(1)]);
-  later(7 * DAY - 1);
-  await papers.prune();
-  assert.deepEqual((await papers.list()).map((p) => p.vol), [1]);
-  later(1);
-  assert.deepEqual(await papers.list(), [], 'not listed even before it is removed');
-  assert.equal(await papers.get(1), null);
-  await papers.prune();
-  assert.ok(!('paper:1' in area.store));
-  assert.deepEqual(area.store.papers.kept, []);
+const vols = async (papers) => (await papers.list()).map((p) => p.vol);
+const files = (area) => Object.keys(area.store).filter((k) => k.startsWith('paper:')).map((k) => +k.slice(6)).sort((a, b) => a - b);
+async function seven() {
+  const s = setup();
+  for (let i = 1; i <= 7; i++) await s.papers.save(paper(), [story(i)]);
+  return s;
+}
+
+test('kept: the 7 newest; the 8th drops the 1st, its Vol. stays used and its stories printed', async () => {
+  assert.equal(KEPT, 7);
+  const { area, papers } = await seven();
+  assert.deepEqual([await vols(papers), files(area)], [[7, 6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6, 7]]);
+  assert.equal((await papers.save(paper(), [story(8)])).vol, 8);
+  assert.deepEqual([await vols(papers), files(area), await papers.get(1)], [[8, 7, 6, 5, 4, 3, 2], [2, 3, 4, 5, 6, 7, 8], null]);
+  assert.deepEqual(area.store.papers.kept.map((p) => p.vol), [2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(await papers.printed([story(1)]), [true]);
-  assert.equal((await papers.save(paper(), [])).vol, 2);
 });
 
-test('7 days: saving removes the old ones too', async () => {
-  const { area, papers, later } = setup();
+test('kept: age is nothing: papers weeks and months old stay, over saves too', async () => {
+  const { papers, later } = setup();
   await papers.save(paper(), []);
-  later(8 * DAY);
+  later(30 * DAY);
   await papers.save(paper(), []);
-  assert.deepEqual(Object.keys(area.store).filter((k) => k.startsWith('paper:')), ['paper:2']);
-  assert.deepEqual(area.store.papers.kept.map((p) => p.vol), [2]);
+  later(300 * DAY);
+  assert.deepEqual(await vols(papers), [2, 1]);
+  assert.ok(await papers.get(1));
 });
 
-test('7 days: the clock moving back or another time zone never removes a fresh paper', async () => {
-  const zone = process.env.TZ;
-  try {
-    process.env.TZ = 'Pacific/Kiritimati';
-    const { papers, later } = setup();
-    await papers.save(paper(), []);
-    for (const [move, tz] of [[0, 'Pacific/Pago_Pago'], [-400 * DAY, 'Europe/Amsterdam'], [400 * DAY + 6 * DAY, 'Pacific/Pago_Pago']]) {
-      later(move);
-      process.env.TZ = tz;
-      await papers.prune();
-      assert.deepEqual((await papers.list()).map((p) => p.vol), [1], tz);
-    }
-  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+test('kept: a save that cannot be stored keeps all 7', async () => {
+  const { area, papers } = await seven();
+  const before = structuredClone(area.store);
+  area.broken.set = true;
+  await assert.rejects(papers.save(paper(), [story(8)]), /not saved/);
+  delete area.broken.set;
+  assert.deepEqual(area.store, before);
+  assert.ok(await papers.get(1));
 });
 
-test('7 days: a removal that fails leaves no broken paper and is done the next time', async () => {
-  const { area, papers, later } = setup();
+test('kept: a removal that fails leaves the save good and the old paper unseen; the next save takes its file', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { area, papers } = await seven();
+  area.broken.remove = true;
+  assert.equal((await papers.save(paper(), [])).vol, 8);
+  assert.deepEqual([await papers.get(1), files(area).length], [null, 8]);
+  delete area.broken.remove;
   await papers.save(paper(), []);
-  later(8 * DAY);
-  for (const k of ['remove', 'set']) {
-    area.broken[k] = true;
-    await assert.rejects(papers.prune());
-    delete area.broken[k];
-    assert.deepEqual(await papers.list(), []);
-  }
-  await papers.prune();
-  assert.deepEqual([area.store.papers.kept, 'paper:1' in area.store], [[], false]);
+  assert.deepEqual(files(area), [3, 4, 5, 6, 7, 8, 9]);
+});
+
+test('kept: more than 7 left by an earlier version: only the 7 newest are shown, the rest go at the next save', async () => {
+  const kept = Array.from({ length: 10 }, (_, i) => ({ vol: i + 1, date: new Date(2026, 11, 19).toISOString(), pages: 1, posts: 1, articles: 0 }));
+  const { area, papers } = setup({ papers: { v: 1, vol: 10, made: {}, kept }, ...Object.fromEntries(kept.map((p) => [`paper:${p.vol}`, { v: 1, paper: {} }])) });
+  assert.deepEqual([await vols(papers), await papers.get(3)], [[10, 9, 8, 7, 6, 5, 4], null]);
+  await papers.save(paper(), []);
+  assert.deepEqual(files(area), [5, 6, 7, 8, 9, 10, 11]);
+});
+
+test('remove: the paper and its file go, the next is the latest; no Vol. again, the month count and printed stories stay', async () => {
+  const { area, papers } = setup();
+  for (let i = 1; i <= 3; i++) await papers.save(paper(), [story(i)]);
+  const { made } = area.store.papers, printed = structuredClone(area.store.printed);
+  await papers.remove(3);
+  assert.deepEqual([await vols(papers), files(area), await papers.get(3)], [[2, 1], [1, 2], null]);
+  assert.deepEqual([area.store.papers.made, area.store.printed], [made, printed]);
+  assert.deepEqual(await papers.printed([story(3)]), [true]);
+  assert.equal((await papers.save(paper(), [])).vol, 4);
+  await papers.remove(1);
+  assert.deepEqual(await vols(papers), [4, 2]);
+  const before = structuredClone(area.store);
+  for (const none of [1, 99, undefined, '2']) await papers.remove(none);
+  assert.deepEqual(area.store, before);
+  await papers.remove(4);
+  await papers.remove(2);
+  assert.deepEqual([await vols(papers), await papers.nextVol()], [[], 5]);
+});
+
+test('remove: in turn with a save; a failed write removes no file', async () => {
+  const { area, papers } = setup();
+  await papers.save(paper(), []);
+  await Promise.all([papers.save(paper(), []), papers.remove(1), papers.save(paper(), [])]);
+  assert.deepEqual([await vols(papers), files(area)], [[3, 2], [2, 3]]);
+  area.broken.set = true;
+  await assert.rejects(papers.remove(2));
+  delete area.broken.set;
+  assert.deepEqual([await vols(papers), files(area)], [[3, 2], [2, 3]]);
 });
 
 test('printed: by its address (tracking and www aside), by its words, or for a picture alone by the picture', async () => {

@@ -58,16 +58,24 @@ test('paper page: the masthead line, the latest paper, and turning by button and
     out.line = text('.dateline > *'); out.first = where(); out.prev = d.getElementById('prev').disabled;
     await click('#next'); out.second = where(); out.running = text('.running .logo'); out.jumped = text('h2.again');
     press('ArrowRight'); out.stays = where(); press('ArrowLeft'); await tick(); out.back = where();`);
-  assert.deepEqual([o.line[0], o.line[2], o.line[3], o.line[4], o.line[5]], ['Vol. 2', '2 pages', '1 post', '1 article', 'View last 7 days’ issues']);
+  assert.deepEqual([o.line[0], o.line[2], o.line[3], o.line[4], o.line[5]], ['Vol. 2', '2 pages', '1 post', '1 article', 'View last 7 newspapers']);
   assert.deepEqual([o.first, o.prev, o.second, o.stays, o.back], ['Page 1 of 2', true, 'Page 2 of 2', 'Page 2 of 2', 'Page 1 of 2']);
   assert.deepEqual([o.running, o.jumped], [['Barefeed'], ['The invented quay opens']]);
 });
 
-test('paper page: the last 7 days’ issues are listed and one picked opens', { skip: skipChromium }, () => {
+test('paper page: the last 7 newspapers are listed and one picked opens', { skip: skipChromium }, () => {
   const o = page(store([paper(1), paper(2)]), `
-    await click('.issues'); out.shown = shown('issues'); out.list = text('#issues li button').map((t) => t.split('|')[0].trim()); out.current = text('#issues [aria-current]').length;
+    await click('.issues'); out.head = d.getElementById('issueshead').textContent; out.shown = shown('issues'); out.list = text('#issues li button').map((t) => t.split('|')[0].trim()); out.current = text('#issues [aria-current]').length;
     d.querySelectorAll('#issues li button')[1].click(); for (let i = 0; i < 10; i++) await tick(); out.after = shown('issues'); out.vol = text('.dateline > *')[0];`);
-  assert.deepEqual([o.shown, o.list, o.current, o.after, o.vol], [true, ['Vol. 2', 'Vol. 1'], 1, false, 'Vol. 1']);
+  assert.deepEqual([o.head, o.shown, o.list, o.current, o.after, o.vol], ['The last 7 newspapers', true, ['Vol. 2', 'Vol. 1'], 1, false, 'Vol. 1']);
+});
+
+test('paper page: its paper deleted elsewhere, it keeps working; the list no longer has it', { skip: skipChromium }, () => {
+  const o = page(store([paper(1), paper(2)]), `
+    data.papers.kept.pop(); delete data['paper:2'];
+    await click('#next'); out.where = where(); await click('#prev'); await click('.issues'); out.list = text('#issues li button').map((t) => t.split('|')[0].trim());
+    d.querySelector('#issues li button').click(); for (let i = 0; i < 10; i++) await tick(); out.vol = text('.dateline > *')[0];`);
+  assert.deepEqual([o.where, o.list, o.vol], ['Page 2 of 2', ['Vol. 1'], 'Vol. 1']);
 });
 
 test('paper page: the toggle turns it black and white and back', { skip: skipChromium }, () => {
@@ -150,4 +158,64 @@ test('Dashboard: while a paper is made, its Vol., bar, percent, what it is doing
   assert.match(o.cut, /did not finish/);
   assert.ok(o.sent.some((m) => m.type === 'bf-paper-stop') && o.sent.some((m) => m.type === 'bf-paper-wake'));
   assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
+});
+
+// ---- earlier papers and Delete ----
+const dated = (vol) => paper(vol, { date: new Date(2026, 11, 20 + vol, 12).toISOString() });
+const many = (n) => store(Array.from({ length: n }, (_, i) => dated(i + 1)));
+// bg.js stands in: a delete takes the paper out of the stored data and storage says it changed
+const bgDeletes = `const asks = [], answer = { yes: true }; w.confirm = (t) => { asks.push(t); return answer.yes; };
+  w.browser.runtime.sendMessage = async (m) => { sent.push(m); if (m.type === 'bf-paper-delete') { data.papers = { ...data.papers, kept: data.papers.kept.filter((e) => e.vol !== m.vol) }; w.changed(); } return true; };
+  const links = () => [...d.querySelectorAll('#earlier a')].map((a) => a.textContent), settle = async () => { for (let i = 0; i < 8; i++) await tick(); };`;
+
+test('Dashboard: earlier papers below the latest, newest first, each a link to it and a Delete; hidden with none', { skip: skipChromium }, () => {
+  const o = panel(many(7), `${bgDeletes} out.shown = shown('earlier'); out.text = d.getElementById('earlier').textContent; out.links = links(); out.hrefs = [...d.querySelectorAll('#earlier a')].map((a) => a.getAttribute('href'));
+    out.labels = [...d.querySelectorAll('#paperdelete, #earlier button')].map((b) => b.getAttribute('aria-label'));
+    out.below = d.getElementById('earlier').getBoundingClientRect().top >= d.getElementById('paperline').getBoundingClientRect().bottom;
+    const mid = (id) => { const r = d.getElementById(id).getBoundingClientRect(); return r.top + r.height / 2; };
+    out.row = ['paperdelete', 'generate'].every((id) => Math.abs(mid(id) - mid('paperline')) < 4);`, { width: 1000 });
+  assert.match(o.text, /^Earlier papers: Vol\. 6, 26 Dec×/);
+  assert.deepEqual(o.links, [6, 5, 4, 3, 2, 1].map((v) => `Vol. ${v}, ${20 + v} Dec`));
+  assert.deepEqual(o.hrefs, [6, 5, 4, 3, 2, 1].map((v) => `../paper/paper.html#${v}`));
+  assert.deepEqual(o.labels, [7, 6, 5, 4, 3, 2, 1].map((v) => `Delete Vol. ${v}`));
+  assert.deepEqual([o.shown, o.below, o.row], [true, true, true]);
+  assert.ok(o.wide <= 1000, `scroll width ${o.wide}`);
+  for (const data of [{}, many(1)]) assert.equal(panel(data, `out.shown = shown('earlier');`).shown, false);
+});
+
+test('Dashboard: six earlier papers with two-digit Vol. numbers take one row at 1000 px', { skip: skipChromium }, () => {
+  // September has the longest short month
+  const seven = store([11, 12, 13, 14, 15, 16, 17].map((v) => paper(v, { date: new Date(2026, 8, 10 + v, 12).toISOString() })));
+  const o = panel(seven, `const all = [...d.querySelectorAll('#earlier a, #earlier button')].map((e) => e.getBoundingClientRect()); out.n = all.length;
+    out.rows = new Set([...d.querySelectorAll('#earlier a')].map((a) => a.getBoundingClientRect().top)).size;
+    out.height = d.getElementById('earlier').getBoundingClientRect().height; out.one = Math.max(...all.map((r) => r.height));`, { width: 1000 });
+  assert.deepEqual([o.n, o.rows], [12, 1]);
+  assert.ok(o.height < 2 * o.one + 8, `the line is ${o.height} px high`);   // its label is on that row too
+});
+
+test('Dashboard: earlier papers wrap at 320 px, each kept whole, nothing sideways', { skip: skipChromium }, () => {
+  const o = panel(many(7), `out.lines = new Set([...d.querySelectorAll('#earlier a')].map((a) => a.getBoundingClientRect().top)).size;
+    out.whole = [...d.querySelectorAll('#earlierlist > span')].every((s) => s.getClientRects().length === 1);`, { width: 320 });
+  assert.ok(o.lines > 1 && o.whole);
+  assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
+});
+
+test('Dashboard: earlier papers stay while a new one is printed, and a run’s progress does not take the keyboard', { skip: skipChromium }, () => {
+  const o = panel({ ...many(3), making: { v: 1, state: 'running', vol: 4, percent: 10, doing: 'Reading' } }, `${bgDeletes} out.shown = [shown('making'), shown('earlier')]; out.links = links().length;
+    const x = d.querySelector('#earlier button'); x.focus(); data.making = { ...data.making, percent: 20 }; w.changed(); await settle(); out.kept = d.activeElement === x;`);
+  assert.deepEqual([o.shown, o.links, o.kept], [[true, true], 2, true]);
+});
+
+test('Dashboard: Delete asks first; yes removes that paper, after the latest the next is the latest; the keyboard stays', { skip: skipChromium }, () => {
+  const o = panel(many(3), `${bgDeletes} const del = d.getElementById('paperdelete');
+    answer.yes = false; del.click(); await settle(); out.no = [sent.filter((m) => m.type === 'bf-paper-delete').length, line().slice(0, 6)];
+    answer.yes = true; del.focus(); del.click(); await settle(); out.latest = [line().slice(0, 6), links(), d.activeElement === del, del.getAttribute('aria-label')];
+    const x = d.querySelector('#earlier button'); x.focus(); x.click(); await settle(); out.earlier = [links(), shown('earlier'), d.activeElement === del];
+    del.click(); await settle(); out.none = [line(), shown('paperdelete'), shown('paperopen'), d.activeElement.id]; out.asks = asks;`);
+  assert.deepEqual(o.no, [0, 'Vol. 3']);
+  assert.deepEqual(o.latest, ['Vol. 2', ['Vol. 1, 21 Dec'], true, 'Delete Vol. 2']);
+  assert.deepEqual(o.earlier, [[], false, true]);
+  assert.deepEqual(o.none, ['No paper yet.', false, false, 'generate']);
+  assert.deepEqual(o.asks, [3, 3, 1, 2].map((v) => `Delete Vol. ${v}? This cannot be undone.`));
+  assert.deepEqual(o.sent.filter((m) => m.type === 'bf-paper-delete').map((m) => m.vol), [3, 1, 2]);
 });

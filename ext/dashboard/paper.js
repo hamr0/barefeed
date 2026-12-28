@@ -1,6 +1,6 @@
-// The paper on the Dashboard: the latest one, Generate, and while one is being made its bar and Stop. The run itself is
-// the background's (lib/paper/run.mjs, the only writer of "making"), so this page can be closed and opened again. The one thing
-// written here is the number of pages chosen ("paper-pages").
+// The papers on the Dashboard: the latest one, links to the earlier ones, Delete, Generate, and while one is being made its
+// bar and Stop. The run itself is the background's (lib/paper/run.mjs, the only writer of "making"), so this page can be closed
+// and opened again; Delete asks bg.js. The one thing written here is the number of pages chosen ("paper-pages").
 import { createPapers } from '../lib/paper/store.mjs';
 import { PAGES, ALL_SITES } from '../lib/paper/run.mjs';
 
@@ -8,8 +8,8 @@ const WAKE = 5000;   // while a paper is made: asking wakes the background, whic
 const REFUSED = 'Firefox did not give the permission, so barefeed cannot open the pages.';
 const $ = (id) => document.getElementById(id);
 const papers = createPapers(browser.storage.local);
-const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-let beat = null, said = '';
+const day = (iso, month = 'long') => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month });
+let beat = null, said = '', latestVol = 0, drawn = '';
 
 const stored = async (key) => (await browser.storage.local.get(key))[key];
 const wake = () => browser.runtime.sendMessage({ type: 'bf-paper-wake' }).catch(() => {});
@@ -21,9 +21,40 @@ function why(making) {
   return '';
 }
 
+async function remove(vol) {
+  if (!confirm(`Delete Vol. ${vol}? This cannot be undone.`)) return;
+  // the keyboard stays at the same place: the next paper's button, else Generate
+  const buttons = () => [...document.querySelectorAll('#paperdelete, #earlier button')].filter((b) => !b.closest('[hidden]'));
+  const at = buttons().indexOf(document.activeElement);
+  await browser.runtime.sendMessage({ type: 'bf-paper-delete', vol });
+  await draw();
+  if (at >= 0) (buttons()[at] || buttons().at(-1) || $('generate')).focus();
+}
+
+// drawn anew only when the papers changed: a run changes storage all the time, and a new link would lose the keyboard
+function drawEarlier(list) {
+  const key = list.map((p) => p.vol).join();
+  $('earlier').hidden = !list.length;
+  if (key === drawn) return;
+  drawn = key;
+  $('earlierlist').replaceChildren(...list.flatMap((p) => {
+    const item = document.createElement('span'), a = document.createElement('a'), x = document.createElement('button');
+    a.href = `../paper/paper.html#${p.vol}`;
+    a.textContent = `Vol. ${p.vol}, ${day(p.date, 'short')}`;
+    x.type = 'button';
+    x.textContent = '×';
+    x.title = 'Delete';
+    x.setAttribute('aria-label', `Delete Vol. ${p.vol}`);
+    x.addEventListener('click', () => remove(p.vol));
+    item.append(a, x);
+    return [item, ' '];
+  }));
+}
+
 async function draw() {
   const [making, list] = await Promise.all([stored('making'), papers.list().catch(() => [])]);
   const running = making?.v === 1 && making.state === 'running', latest = list[0];
+  drawEarlier(list.slice(1));
   $('paperidle').hidden = running;
   $('making').hidden = !running;
   if (running) {
@@ -39,6 +70,9 @@ async function draw() {
   beat = null;
   $('paperline').textContent = latest ? `Vol. ${latest.vol}  |  ${day(latest.date)}  |  ${latest.pages} page${latest.pages === 1 ? '' : 's'}` : 'No paper yet.';
   $('paperopen').hidden = !latest;
+  latestVol = latest?.vol;
+  $('paperdelete').hidden = !latest;
+  if (latest) $('paperdelete').setAttribute('aria-label', `Delete Vol. ${latest.vol}`);
   $('generate').textContent = latest ? 'Generate a new one' : 'Generate';
   $('generate').className = latest ? '' : 'main';
   $('generate').disabled = false;
@@ -62,6 +96,7 @@ async function setUp() {
   $('pages').replaceChildren(...Array.from({ length: PAGES.most }, (_, i) => { const o = new Option(String(i + 1), String(i + 1)); o.selected = i + 1 === chosen; return o; }));
   $('pages').addEventListener('change', () => browser.storage.local.set({ 'paper-pages': Number($('pages').value) }));
   $('generate').addEventListener('click', generate);
+  $('paperdelete').addEventListener('click', () => remove(latestVol));
   $('stop').addEventListener('click', () => browser.runtime.sendMessage({ type: 'bf-paper-stop' }));
   browser.storage.onChanged.addListener(() => draw());
   await wake();
