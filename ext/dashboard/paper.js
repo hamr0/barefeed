@@ -17,7 +17,7 @@ const wake = () => browser.runtime.sendMessage({ type: 'bf-paper-wake' }).catch(
 function why(making) {
   if (making?.state === 'failed') return `No paper was made. ${making.reason}`;
   if (making?.state === 'stopped') return 'Stopped. Nothing was stored.';
-  if (making?.state === 'interrupted') return 'The last paper did not finish: Firefox or barefeed closed while it was being made.';
+  if (making?.state === 'interrupted') return 'The last paper did not finish: Firefox or barefeed closed while it was printing.';
   return '';
 }
 
@@ -27,7 +27,7 @@ async function draw() {
   $('paperidle').hidden = running;
   $('making').hidden = !running;
   if (running) {
-    $('makingline').textContent = `Making Vol. ${making.vol}`;
+    $('makingline').textContent = `Printing Vol. ${making.vol}`;
     $('bar').setAttribute('aria-valuenow', making.percent);
     $('bar').firstElementChild.style.width = `${making.percent}%`;
     $('percent').textContent = `${making.percent}%`;
@@ -52,7 +52,7 @@ async function generate() {
   if (allowed) {
     $('generate').disabled = true;
     const started = await browser.runtime.sendMessage({ type: 'bf-paper-start', pages: Number($('pages').value) });
-    if (!started) said = 'A paper cannot be made now. One may already be in the making.';
+    if (!started) said = 'A paper cannot be made now. One may already be printing.';
   }
   await draw();
 }

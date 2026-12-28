@@ -222,6 +222,24 @@ test('Dashboard: at 320 px nothing scrolls sideways, long site names included', 
   assert.ok(o.wide <= 320, `scroll width ${o.wide}`);
 });
 
+test('Dashboard: the latest paper is one row at 1000 px, idle and being made; at 360 px nothing sticks out', { skip: skipChromium }, () => {
+  // paper.js is a module and not run here: the two states are set by hand, as it draws them
+  const states = `const $ = (id) => d.getElementById(id);
+    const row = (...els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
+    const height = () => Math.round($('paper').getBoundingClientRect().height);
+    $('paperline').textContent = 'Vol. 1  |  27 December  |  6 pages'; $('paperopen').hidden = false; $('generate').textContent = 'Generate a new one';
+    $('pages').add(new w.Option('6'));
+    out.idle = row($('paperline'), $('paperopen'), $('generate'), $('pages').parentElement); out.idleHeight = height(); out.idleWide = d.documentElement.scrollWidth;
+    $('paperidle').hidden = true; $('making').hidden = false; $('makingline').textContent = 'Printing Vol. 2'; $('percent').textContent = '62%';
+    out.making = row($('makingline'), $('bar'), $('percent'), $('stop')); out.bar = $('bar').getBoundingClientRect().width; out.makingHeight = height();`;
+  const big = page(null, states, { width: 1000 });
+  for (const centres of [big.idle, big.making]) assert.ok(Math.max(...centres) - Math.min(...centres) <= 2, `one row: ${centres}`);
+  assert.ok(big.bar > 300, `the bar takes the free width: ${big.bar}`);
+  assert.ok(big.idleHeight <= 90, `low: ${big.idleHeight}`);
+  const small = page(null, states, { width: 360 });
+  assert.ok(small.idleWide <= 360 && small.wide <= 360, `scroll width ${small.idleWide}, ${small.wide}`);
+});
+
 test('a row with a link and nothing to show (a list\'s own "More") is no post', () => {
   const more = { text: '', images: [], videos: [], link: 'https://a.test/news?p=1' };
   const story = { text: 'A story title', images: [], videos: [], link: 'https://a.test/p/1' };

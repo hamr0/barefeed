@@ -23,7 +23,7 @@ button:disabled{cursor:default;color:var(--hair);border-color:var(--hair)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 button.main{font-size:18px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;padding:9px 26px;outline:1px solid var(--rule);outline-offset:2px}
 button.main:disabled{outline-color:var(--hair)}
-button.main:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+button.main:focus-visible,a.button.main:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 
 /* the rules under a nameplate, and at the foot */
 .dateline{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;padding:6px 2px;font-weight:bold;font-size:15px;border-top:4px solid var(--rule);border-bottom:1px solid var(--rule);box-shadow:0 3px 0 -1px var(--paper),0 4px 0 -1px var(--rule)}
@@ -67,16 +67,19 @@ h4{font-size:16px}
 /* the latest paper on the Dashboard */
 #paper{text-align:center;padding-bottom:12px;border-bottom:1px solid var(--rule)}
 #paper h2{margin-top:12px}
-#paperline,#makingline{font-size:19px;font-weight:bold;padding-top:8px}
-.acts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;padding-top:10px}
-#making .acts p{padding-top:0}
-a.button.main{display:inline-block;font-size:18px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;border:1px solid var(--rule);outline:1px solid var(--rule);outline-offset:2px;padding:9px 26px}
+#paperline,#makingline{font-size:19px;font-weight:bold}
+.paperrow{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;padding:10px 2px 0}
+.acts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center}
+#paper button.main{font-size:15px;padding:3px 12px}   /* as low as the others, so the row is low */
+a.button.main{display:inline-block;font-size:15px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;border:1px solid var(--rule);outline:1px solid var(--rule);outline-offset:2px;padding:3px 12px}
 a.button.main:hover{background:var(--ink);color:var(--paper)}
-.progress{display:flex;gap:12px;align-items:center;max-width:620px;margin:10px auto 4px}
+.progress{flex:1 1 200px;display:flex;gap:12px;align-items:center}
+#papersay:not(:empty){padding-top:8px}
 #bar{flex:1;height:18px;border:1px solid var(--rule);padding:2px}
 #bar span{display:block;height:100%;width:0;background:var(--ink);print-color-adjust:exact;transition:width .4s}
 #percent{font-weight:bold;min-width:3.2em;text-align:right}
 @media(prefers-reduced-motion:reduce){#bar span{transition:none}}
+@media(min-width:800px){.paperrow{justify-content:space-between}}   /* wide enough for one row: text left, controls right */
 
 /* the popup */
 .popup body{width:260px}

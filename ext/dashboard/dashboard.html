@@ -19,17 +19,22 @@
 <section id="paper" aria-labelledby="paperhead">
 <h2 id="paperhead">Latest paper</h2>
 <div id="paperidle">
+<div class="paperrow">
 <p id="paperline"></p>
 <div class="acts">
 <a class="button main" id="paperopen" href="../paper/paper.html" hidden>Open newspaper</a>
 <button type="button" id="generate">Generate</button>
 <label>Pages <select id="pages"></select></label>
 </div>
+</div>
 <p class="note" id="papersay" role="status"></p>
 </div>
 <div id="making" hidden>
-<div class="acts"><p id="makingline"></p><button type="button" id="stop">Stop</button></div>
+<div class="paperrow">
+<p id="makingline"></p>
 <div class="progress"><div id="bar" role="progressbar" aria-labelledby="makingline" aria-valuemin="0" aria-valuemax="100"><span></span></div><span id="percent"></span></div>
+<button type="button" id="stop">Stop</button>
+</div>
 <p class="note" id="doing"></p>
 </div>
 </section>

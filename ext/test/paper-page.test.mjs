@@ -145,7 +145,7 @@ test('Dashboard: while a paper is made, its Vol., bar, percent, what it is doing
   const o = panel({ making: running }, `out.idle = shown('paperidle'); out.line = text('#makingline')[0]; out.bar = [d.getElementById('bar').getAttribute('aria-valuenow'), d.querySelector('#bar span').style.width, text('#percent')[0]]; out.doing = text('#doing')[0];
     d.getElementById('stop').click(); await tick(); data.making = { v: 1, state: 'stopped', vol: 13 }; w.changed(); await tick(); await tick(); out.after = [shown('making'), say()];
     data.making = { v: 1, state: 'interrupted' }; w.changed(); await tick(); await tick(); out.cut = say(); out.injected = d.querySelectorAll('#paper b').length;`, { width: 320 });
-  assert.deepEqual([o.idle, o.line, o.bar, o.doing, o.injected], [false, 'Making Vol. 13', ['62', '62%', '62%'], 'Reading articles from <b>news.example', 0]);
+  assert.deepEqual([o.idle, o.line, o.bar, o.doing, o.injected], [false, 'Printing Vol. 13', ['62', '62%', '62%'], 'Reading articles from <b>news.example', 0]);
   assert.deepEqual(o.after, [false, 'Stopped. Nothing was stored.']);
   assert.match(o.cut, /did not finish/);
   assert.ok(o.sent.some((m) => m.type === 'bf-paper-stop') && o.sent.some((m) => m.type === 'bf-paper-wake'));
