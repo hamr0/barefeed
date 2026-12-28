@@ -5,7 +5,7 @@ import { leaf, leaves } from './article.mjs';
 import { safeUrl, samePage } from './fields.mjs';
 import { isCounter } from './filters.mjs';
 
-const SENTENCE_MIN = 20;
+export const SENTENCE_MIN = 20;
 export const linesOf = (blocks) => leaves(blocks).map((b) => b.text).join('\n');
 
 // The pieces that carry the tree's text leaves, both in reading order; null when a leaf has none.
@@ -24,7 +24,7 @@ export function matchPieces(segs, texts) {
 
 const at = (s, ...kinds) => (s.path || []).findLast((x) => kinds.includes(x.k));
 // the innermost element that starts a line of its own (a piece without a path says which block it is in)
-const lineOf = (s) => (s.path ? s.path.findLast((x) => x.block)?.id ?? 0 : s.b);
+export const lineOf = (s) => (s.path ? s.path.findLast((x) => x.block)?.id ?? 0 : s.b);
 
 // once: a line outside running text that is read a second time (a repeated title) is left out
 // own: the post's own page(s). A link there is the site's way of opening the post (a card or title wrapped in it), not content:
@@ -109,7 +109,8 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     if (at(s, 'pre')) cur.pre = '';
   };
   const put = (s, t, space) => {
-    if (cur.pre != null) { cur.pre += (space && cur.pre && !/\s$/.test(cur.pre) ? ' ' : '') + t; return; }
+    // code: each <br> is a line break of its own (newlines written in the text are in the piece already)
+    if (cur.pre != null) { const breaks = typeof s.br === 'number' && cur.pre ? '\n'.repeat(s.br) : ''; cur.pre += (breaks || (space && cur.pre && !/\s$/.test(cur.pre) ? ' ' : '')) + t; return; }
     const chain = (s.path || []).filter((x) => x.k === 'a' || x.k === 'strong' || x.k === 'em');
     let n = 0;
     while (n < cur.inline.length && n < chain.length && cur.inline[n].id === chain[n].id) n++;

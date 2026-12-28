@@ -95,7 +95,8 @@ test('context: bare link "<name> reposted" is the header and the block is not he
 });
 
 test('context: every post with a header is dropped and reported, none is kept', async () => {
-  const hdr = (r, line) => [`  - listitem [ref=${r}]`, `    - StaticText "${line}" [ref=${r + 1}]`, `    - StaticText "Body of the post ${r}, long enough to be a block by itself" [ref=${r + 2}]`, `    - link "A${r}" [ref=${r + 3}]`];
+  // the header as real pages set it: the line with the name is a link
+  const hdr = (r, line) => [`  - listitem [ref=${r}]`, `    - link "${line}" [ref=${r + 1}]`, `    - StaticText "Body of the post ${r}, long enough to be a block by itself" [ref=${r + 2}]`, `    - link "A${r}" [ref=${r + 3}]`];
   const plain = (r) => hdr(r, 'x').filter((l, i) => i !== 1);
   const t = ['- list [ref=1]', ...hdr(10, 'Testy likes this'), ...hdr(20, 'Testy likes this'), ...plain(30), ...plain(40), ...plain(50)].join('\n');
   const s = await read(); await s.read(t, 0);

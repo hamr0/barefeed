@@ -67,13 +67,17 @@ export function parseFeed(text, source = 'feed') {
   throw new Error('not a feed');
 }
 
-// The bytes of a feed -> text, decoded as it says it is written: its byte-order mark, else the answer's charset, else the XML
-// declaration's encoding, else UTF-8. A name the decoder does not know is read as UTF-8.
-function decodeFeed(buffer, contentType) {
+// The bytes of a feed or a page -> text, decoded as it says it is written: its byte-order mark, else the answer's charset, else what
+// it declares at its head (XML encoding, HTML <meta> charset), else UTF-8. A name the decoder does not know is read as UTF-8.
+export function decodeText(buffer, contentType) {
   const b = new Uint8Array(buffer);
   const mark = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 'utf-8' : b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : null;
-  const label = mark || /;\s*charset\s*=\s*"?([^"';\s]+)/i.exec(contentType || '')?.[1]
-    || /^\s*<\?xml[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(new TextDecoder().decode(b.subarray(0, 200)))?.[1] || 'utf-8';
+  let label = mark || /;\s*charset\s*=\s*"?([^"';\s]+)/i.exec(contentType || '')?.[1];
+  if (!label) {
+    // a view with its own length: the sub-array call on fetched bytes is refused in a Firefox content script
+    const head = new TextDecoder().decode(new Uint8Array(buffer, 0, Math.min(1024, buffer.byteLength)));
+    label = (/^\s*<\?xml[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(head) || /<meta\s[^>]*?\bcharset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head))?.[1] || 'utf-8';
+  }
   let decoder;
   try { decoder = new TextDecoder(label); } catch { decoder = new TextDecoder(); }
   return decoder.decode(b);
@@ -83,5 +87,5 @@ function decodeFeed(buffer, contentType) {
 export async function fetchFeed(url, source, { fetch = globalThis.fetch, headers = {} } = {}) {
   const r = await fetch(url, { credentials: 'omit', headers: { Accept: 'application/rss+xml, application/atom+xml, application/feed+json, */*', ...headers } });
   if (!r.ok) throw new Error(`feed ${source}: ${r.status}`);
-  return parseFeed(decodeFeed(await r.arrayBuffer(), r.headers.get('content-type')), source);
+  return parseFeed(decodeText(await r.arrayBuffer(), r.headers.get('content-type')), source);
 }

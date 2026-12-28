@@ -11,8 +11,8 @@ export const normText = (t) => String(t || '').split('\n').map((l) => l.replace(
 const cleanWhen = (t) => (t ? { ...t, text: t.text.replace(/\s*[•·]\s*$/, '') } : null);
 export const normPost = (p, route) => ({ ...p, route, text: normText(p.text), time_text: cleanWhen(p.time_text), images: p.images || [], videos: p.videos || [] });
 
-// A tree-finder post the page marks no permalink for (a dated or plain slug) takes the link its headline is. Done on the posts
-// that are shown, never before the route is chosen: the choice between the finders stays on what the page marks.
+// A tree-finder post the page marks no permalink for (a dated or plain slug) takes the link its headline is. Done where the
+// labelled route's posts are built, so the route rule counts them as linked: they are what would be shown.
 export const headlineLinked = ({ headLink, ...p }) => (headLink ? { ...p, link: headLink, link_kind: 'post' } : p);
 
 export const hasTime = (p) => !!(p.time || p.time_text);

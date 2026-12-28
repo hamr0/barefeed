@@ -24,7 +24,8 @@ async function treeRoute(site, trees, fetchFields) {
   const s = createFeedSession({ site, fetchFields });
   for (let n = 0; n < trees.length; n++) await s.read(trees[n], n);
   const res = s.result();
-  return { posts: res.kept.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3)), drops: treeDrops(res), session: s, container: `${res.feed.layer}:${res.feed.container}` };
+  // a post's headline link is its link from here on: the route rule counts it like any other
+  return { posts: res.kept.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3))), drops: treeDrops(res), session: s, container: `${res.feed.layer}:${res.feed.container}` };
 }
 
 // Route 4: the DOM finder's items -> posts. Same ad / activity filters as route 3, read from the item's own text lines.
@@ -35,7 +36,7 @@ export function domRoute(site, shape, origin) {
     if (!f || f.missing) continue;
     const segs = f.facts.segs, short = segs.filter((s) => s.t.length <= 80);
     if (short.some((s) => AD_RE.test(s.t))) { drops.ads++; continue; }
-    const ctx = short.find((s) => headerLine(s.t, !!s.head || !!s.path?.some((x) => x.k === 'h'), segs.slice(0, segs.indexOf(s)).filter((b) => !b.sr).map((b) => b.t)));
+    const ctx = short.find((s) => headerLine(s.t, !!s.head || !!s.path?.some((x) => x.k === 'h'), segs.slice(0, segs.indexOf(s)).filter((b) => !b.sr).map((b) => b.t), !!s.path?.some((x) => x.k === 'a')));
     if (ctx) { drops[contextKind(ctx.t) === 'repost' ? 'repost' : 'social']++; continue; }
     const p = normPost(buildDomPost(site, f, f.facts, origin, shape.owner), 4);
     const key = p.link || p.text;
@@ -54,7 +55,7 @@ export async function readPage({ site, base, trees, fetchFields, readShape, shap
   const top = shape.candidates[0] || { items: 0, path: '' };
   const choice = chooseRoute({ tree, dom, domTop: top.items, domPath: top.path });
   const chosen = choice.route === 3 ? tree : dom;
-  const { posts } = splitNonPosts(choice.route === 3 ? chosen.posts.map(headlineLinked) : chosen.posts);
+  const { posts } = splitNonPosts(chosen.posts);
   const found = chosen.posts.length + Object.values(chosen.drops).reduce((a, b) => a + b, 0);
   const stats = buildStats({ route: { id: choice.route, reason: choice.reason }, found, posts, dropped: { ...chosen.drops, nonpost: chosen.posts.length - posts.length } });
   return { posts, stats, route: choice, tree, dom, shape };

@@ -2,7 +2,7 @@
 // in ext/lib, then draws the layer (draw.mjs). A second injection while the layer is open closes it.
 // axInPage() is prepended by build.mjs (vendor/ax-inpage.js wrapped as a function; it reads globalThis.__bfAX).
 import { pageSignals, detectRoute, siteOf, siteTitle } from '../lib/routes/detect.mjs';
-import { fetchFeed } from '../lib/routes/rss.mjs';
+import { fetchFeed, decodeText } from '../lib/routes/rss.mjs';
 import { readPage, treeDrops } from '../lib/extract/pipeline.mjs';
 import { readFields } from '../lib/extract/page-fields.mjs';
 import { findShape, readShape } from '../lib/extract/shape.mjs';
@@ -61,19 +61,23 @@ const anchorOf = (post) => {
   if (post.ref != null) { const e = document.querySelector(`[data-bb-ref="${post.ref}"]`); if (e) return e; }
   return post.link ? [...document.links].find((a) => a.href === post.link) || null : null;
 };
+// Where a box stood before anything here first moved it, for close(). The one writer of state.scrolled: called before the move.
+const noteScroll = (state, boxes) => { for (const e of boxes) if (!state.scrolled.has(e)) state.scrolled.set(e, e.scrollTop); };
 // One step forward: the last kept item to the bottom of its box (what an endless list watches), then the boxes and the window a
 // little further. Small steps, read after each: a list that unloads old items never gets to skip one. Never backwards: the items
 // after the last kept one may all have been dropped, and the page is then already past it.
 function scrollStep(state, anchor) {
   let boxes = anchor ? scrollersAbove(anchor) : state.scrollers.filter((e) => e.isConnected);
   if (anchor) {
+    noteScroll(state, boxes);
     const y = window.scrollY, tops = boxes.map((e) => e.scrollTop);
     anchor.scrollIntoView({ block: 'end' }); state.scrollers = boxes;
     boxes.forEach((e, i) => { if (e.scrollTop < tops[i]) e.scrollTop = tops[i]; });
     if (window.scrollY < y) window.scrollTo(window.scrollX, y);
   }
   else if (!boxes.length) { const b = biggestScroller(); boxes = b ? [b] : []; state.scrollers = boxes; }
-  for (const e of boxes) { if (!state.scrolled.has(e)) state.scrolled.set(e, e.scrollTop); e.scrollTop += Math.max(200, e.clientHeight * 0.6); }
+  noteScroll(state, boxes);
+  for (const e of boxes) e.scrollTop += Math.max(200, e.clientHeight * 0.6);
   window.scrollBy(0, Math.max(200, window.innerHeight * 0.6));
 }
 // Wait `ms`, longer (up to three times) while the page is still changing: an item that arrives from the network after the scroll.
@@ -142,7 +146,7 @@ const NOT_IN_HOST = ['meta', 'base', 'link', 'style', 'noscript'];
 async function followPage(href, ids, signal) {
   const res = await fetch(href, { credentials: 'same-origin', signal });
   if (!res.ok) return null;
-  const html = await res.text();
+  const html = decodeText(await res.arrayBuffer(), res.headers.get('content-type'));
   if (signal.aborted) return null;   // closed or out of time while the answer came in: nothing goes into the page
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const from = nodeAt(doc, ids), to = nodeAt(document, ids);   // the address counts children: found before anything is taken out
@@ -166,7 +170,7 @@ async function followPage(href, ids, signal) {
 // Pictures a page loads only when they come near the screen: an <img> with no address yet. Bring each into view once, so the page
 // sets its address, then put the scroll back.
 const tried = new WeakSet();   // pictures already brought into view once
-async function primeLazy(sig, limit = 40) {
+async function primeLazy(state, sig, limit = 40) {
   const todo = () => [...document.images].filter((i) => !tried.has(i) && !i.getAttribute('src') && !i.getAttribute('srcset') && !i.currentSrc && i.getBoundingClientRect().width >= 90).slice(0, limit);
   let total = 0, x = window.scrollX, y = window.scrollY;
   // a few passes: bringing pictures into view makes the page render more of them (a list adds its rows as you go)
@@ -177,6 +181,7 @@ async function primeLazy(sig, limit = 40) {
     for (const i of imgs) {
       if (sig.aborted) break;
       tried.add(i);
+      noteScroll(state, scrollersAbove(i));
       i.scrollIntoView({ block: 'center' });
       for (let w = 0; w < 5 && !sig.aborted && !(i.getAttribute('src') || i.currentSrc); w++) await sleep(25, sig);   // the page sets the address a moment after
     }
@@ -367,7 +372,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.detected = detectRoute(signals);
     timings.feed = ms(t);
     t = performance.now();
-    await primeLazy(sig);
+    await primeLazy(s, sig);
     if (s.closed) return { closed: true };
     s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
     timings.read = ms(t);
@@ -478,13 +483,13 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         const anchor = anchorOf(s.posts[s.posts.length - 1]), before = itemsRead;
         scrollStep(s, anchor);
         await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
-        await primeLazy(sig);
+        await primeLazy(s, sig);
         if (s.closed) break;
         let fresh = await take(route, shown);
         if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
           const added = await useMore(anchor, route, cap - (performance.now() - t));
           if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; break; }
-          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(sig); if (s.closed) break; fresh = await take(route, shown); }
+          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(s, sig); if (s.closed) break; fresh = await take(route, shown); }
         }
         if (s.closed) break;
         idle = fresh.length || itemsRead > before ? 0 : idle + 1;

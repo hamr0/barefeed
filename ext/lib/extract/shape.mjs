@@ -1,5 +1,6 @@
 // DOM-shape feed finder (route 4, "unlabelled page"): finds the feed from the page's DOM alone, with no accessibility tree
-// and no site labels. The feed is the container whose children repeat in shape, scored by item count x rendered area, and
+// and no site labels. The feed is the container whose children repeat in shape, scored by item count x rendered area (of what
+// is in view sideways: slides beyond a slider's frame count for neither), and
 // which carries links and text. Handles one item made of several sibling rows (Hacker News: story row + subtext row),
 // grids (YouTube), open shadow roots; nothing inside nav / header / footer / aside is a feed.
 //
@@ -106,7 +107,24 @@ export function findShape(document, opts = {}) {
     const hasLink = real.length > 0;
     const hasTime = els.some((e) => e.querySelector('time')) || els.flatMap((e) => Array.from(e.querySelectorAll('[title],a,span'))).some((x) => x.children.length === 0 && REL.test(x.textContent) && x.textContent.length < 30);
     const imgs = els.reduce((n, e) => n + e.querySelectorAll('img,picture,video,svg image').length + (e.matches('img,video') ? 1 : 0), 0);
-    return { len: text.length, hasLink, hasTime, images: imgs, rect: unionRect(els), nodes: els };
+    const box = unionRect(els);
+    return { len: text.length, hasLink, hasTime, images: imgs, rect: box, seen: inFrame(els[0], box), nodes: els };
+  }
+
+  // The part of an item's box a reader can see without scrolling anything sideways: cut to the page's left edge and to every
+  // ancestor that clips or scrolls its width (a slider's frame). null when less than half of what would fit there shows.
+  // Height is not cut: a list in its own scroll box, or below the fold, is still the list.
+  const clips = new WeakMap();
+  const clipsWidth = (a) => { let v = clips.get(a); if (v === undefined) { const s = getComputedStyle(a); v = s.overflowX !== 'visible' && s.display !== 'contents'; clips.set(a, v); } return v; };
+  function inFrame(el, box) {
+    let l = -(document.defaultView.scrollX || 0), r = Infinity;
+    for (let a = el.parentElement || el.getRootNode().host; a && a !== document.body && a !== document.documentElement; a = a.parentElement || a.getRootNode().host) {
+      if (!clipsWidth(a)) continue;
+      const q = rect(a);
+      l = Math.max(l, q.left); r = Math.min(r, q.right);
+    }
+    const w = Math.min(box.x + box.w, r) - Math.max(box.x, l);
+    return w > 0 && w >= Math.min(box.w, r - l) / 2 ? { w, h: box.h } : null;
   }
 
   function layoutOf(items) {
@@ -117,13 +135,14 @@ export function findShape(document, opts = {}) {
     const similar = rs.filter((r) => Math.abs(r.w - mw) <= mw * 0.15).length / rs.length;
     const lefts = new Set(rs.map((r) => Math.round(r.x / 20)));
     const tops = new Set(rs.map((r) => Math.round(r.y / 20)));
-    const area = rs.reduce((n, r) => n + r.w * r.h, 0);
+    const shown = items.filter((i) => i.seen && i.rect.h > 0);
+    const area = shown.reduce((n, i) => n + i.seen.w * i.seen.h, 0);
     let kind;
     if (lefts.size <= 1) kind = 'list';
     else if (tops.size <= rs.length * 0.8 && lefts.size <= 8) kind = 'grid';   // several columns and fewer rows than items
     else if (lefts.size <= 1 + rs.length * 0.1) kind = 'list';                  // slightly indented / staggered column
     else kind = 'scattered';
-    return { kind, area: Math.round(area), similarWidth: +similar.toFixed(2) };
+    return { kind, area: Math.round(area), shown: shown.length, similarWidth: +similar.toFixed(2) };
   }
 
   const cands = [];
@@ -138,7 +157,7 @@ export function findShape(document, opts = {}) {
     if (lay.kind === 'scattered') return;
     if (lay.kind !== 'unknown' && lay.similarWidth < 0.6) return;
     const textTotal = items.reduce((s, i) => s + i.len, 0);
-    const score = lay.area ? n * lay.area : n * textTotal;
+    const score = lay.area ? lay.shown * lay.area : n * textTotal;
     cands.push({ container, how, K, items, n, lay, score, withLink, groups: items.map((i) => i.nodes) });
   }
 

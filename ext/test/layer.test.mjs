@@ -627,7 +627,7 @@ const buttonList = (label, attrs = '') => doc('<style>.story{height:100px;box-si
 let n = 25; document.getElementById('b').addEventListener('click', () => { document.getElementById('m').insertAdjacentHTML('beforeend', Array.from({ length: 25 }, (_, k) => '<div class="story"><h2><a href="/p/' + (n + k) + '">Story title number ' + (n + k) + ' in the list</a></h2><p>Summary ' + (n + k) + ' of the story, a sentence long.</p></div>').join('')); n += 25; });
 </script>`);
 const pagesOf = (href) => `(() => { const pg = (p) => '<!doctype html><html><body><table><tbody>' + Array.from({ length: 25 }, (_, k) => { const i = p * 25 + k; return '<tr class="story"><td><a href="p/' + i + '">Story title number ' + i + ' in the list</a><span>Summary ' + i + ' of the story, a sentence long.</span></td></tr>'; }).join('') + '<tr><td><a class="more" rel="next" href="${href}' + (p + 1) + '">More</a></td></tr></tbody></table></body></html>';
-  globalThis.__fetched = []; globalThis.fetch = async (u) => { globalThis.__fetched.push(String(u)); const p = Number(String(u).split('=').pop()); return { ok: true, text: async () => pg(p) }; }; })();`;
+  globalThis.__fetched = []; globalThis.fetch = async (u) => { globalThis.__fetched.push(String(u)); const p = Number(String(u).split('=').pop()); return new Response(pg(p)); }; })();`;
 const nextPage = doc('', `<table><tbody>${Array.from({ length: 25 }, (_, i) => `<tr class="story"><td><a href="p/${i}">Story title number ${i} in the list</a><span>Summary ${i} of the story, a sentence long.</span></td></tr>`).join('')}<tr><td><a class="more" rel="next" href="/news?p=1">More</a></td></tr></tbody></table>`);
 
 test('load more pressed again: a list in the window, filled when the window nears its end, grows on every press and the layer is never the list read', { skip: skipChromium || skipBuild }, () => {
@@ -1158,7 +1158,7 @@ const card = (i, extra = '') => `<li class="card"><h3><a href="/n/${i}">Headline
 const paged = (from, n, extra = () => '') => Array.from({ length: n }, (_, k) => card(from + k, extra(from + k))).join('');
 const secondPage = doc('', `<main><ul>${paged(8, 5)}</ul></main>`);
 const listWithNext = doc('', `<main><ul>${paged(0, 8)}</ul><a href="/page/2">Next</a></main>`);
-const answer = `{ ok: true, text: async () => ${lit(secondPage)} }`;
+const answer = `new Response(${lit(secondPage)})`;
 const loadOnce = (steps, pre, opts) => runInPage(listWithNext, scenario(`const L = globalThis.__barefeedLayer, wait = (t) => new Promise((r) => setTimeout(r, t));
   ${steps}`, { pre, runOpts: ', autoFill: false' }), { base: 'https://news.test/', ...opts });
 
@@ -1184,7 +1184,7 @@ test('load more: Esc while the next page is on its way aborts the fetch and noth
 
 test('load more: a next page that never answers, or whose body never does, ends within the time cap and the button works again', { skip: skipChromium || skipBuild }, () => {
   const hang = `new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason)); })`;
-  for (const stub of [`(u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return ${hang}; }`, `async (u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return { ok: true, text: () => ${hang} }; }`]) {
+  for (const stub of [`(u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return ${hang}; }`, `async (u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return { ok: true, headers: { get: () => null }, arrayBuffer: () => ${hang} }; }`]) {
     const o = loadOnce(`const ended = (p) => Promise.race([p.then(() => true), wait(1500).then(() => false)]); const more = () => layerOf().querySelector('.more');
       out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent;
       await ended(L.loadMore({ settle: 20, cap: 400 })); out.calls = window.__calls; out.items = document.querySelectorAll('li').length;`, `globalThis.fetch = ${stub};`);
@@ -1707,10 +1707,56 @@ test('thread: replies with addresses of their own, on a path or a query address,
   }
 });
 
-// the guard for what Chromium cannot show: page-side code walks the object itself (for-of, spread, Array.from), never its iterator
-test('page-side code never takes an iterator from searchParams, URLSearchParams or Headers', () => {
-  const taken = /(searchParams|URLSearchParams\([^)]*\)|Headers\([^)]*\)|\.headers)\s*\.\s*(keys|values|entries)\s*\(/;
+// the guard for what Chromium cannot show: page-side code walks the object itself (for-of, spread, Array.from), never its iterator,
+// and reads fetched bytes by a view with its own length: subarray() on them is refused
+test('page-side code never takes an iterator from searchParams, URLSearchParams or Headers, and never calls subarray', () => {
+  const taken = /(searchParams|URLSearchParams\([^)]*\)|Headers\([^)]*\)|\.headers)\s*\.\s*(keys|values|entries)\s*\(|\.subarray\s*\(/;
   const files = ['lib', 'layer'].flatMap((d) => fs.readdirSync(path.join(EXT, d), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => path.join(d, f)));
   assert.ok(files.length > 20, `${files.length} files`);
   assert.deepEqual(files.flatMap((f) => fs.readFileSync(path.join(EXT, f), 'utf8').split('\n').map((l, i) => (taken.test(l) ? `${f}:${i + 1}` : '')).filter(Boolean)), []);
+});
+
+// a front page with two layouts: wide, a long stream beside the top stories; narrow, the stream sits in a closed tab. Readability
+// reads the closed tab's text all the same, and it must not make the page "one article" against the short list that shows.
+test('a narrow window with the long stream in a closed tab: the stories that show are read as a list, not the hidden stream as one article', { skip: skipChromium || skipBuild }, () => {
+  const top = Array.from({ length: 6 }, (_, k) => `<div class="card"><h3><a href="/top/${k}">Top invented story number ${k} of the day</a></h3><p>A short standfirst for top story ${k}.</p></div>`).join('');
+  const stream = Array.from({ length: 16 }, (_, k) => `<div class="entry"><h3><a href="/s/${k}">Invented stream headline number ${k}</a></h3><p>${sentence(k, 'stream')}</p><p>${sentence(k + 100, 'stream')}</p></div>`).join('');
+  const html = doc('<style>.card,.entry{width:500px}@media (max-width:1200px){#stream{display:none}}</style>', `<main><div id="top">${top}</div><div id="stream"><div>${stream}</div></div></main>`);
+  const look = `const s = globalThis.__barefeedLayer.state; out.single = s.single; out.links = s.posts.map((p) => p.link); out.hidden = getComputedStyle(document.getElementById('stream')).display === 'none';`;
+  const wide = runInPage(html, scenario(look, { runOpts: ', autoFill: false' }), { base: 'https://news.test/', width: 1600 });
+  assert.deepEqual([wide.hidden, wide.single, wide.links.length], [false, false, 16]);
+  const narrow = runInPage(html, scenario(look, { runOpts: ', autoFill: false' }), { base: 'https://news.test/', width: 1100 });
+  assert.equal(narrow.hidden, true);
+  assert.equal(narrow.single, false, 'a list, not an article');
+  assert.deepEqual(narrow.links, Array.from({ length: 6 }, (_, k) => `https://news.test/top/${k}`));
+});
+
+// ---- a declared article is one article: what its own body holds does not make it a list or a bare post ----
+const OG = '<meta property="og:type" content="article">';
+const sentences = (n) => Array.from({ length: n }, (_, i) => `<p>Paragraph ${i} of the report: the council of the old harbour says the work will open next year near the market, and the ferry will follow the same route as before.</p>`).join('');
+const oneArticle = (o, words) => {
+  assert.equal(o.reading.single, true, o.text);
+  assert.equal(o.cards, 1, o.text);
+  assert.equal(o.pill, 'Article');
+  assert.doesNotMatch(o.text, /Invented reply/);
+  for (const w of words) assert.ok(o.text.includes(w), `${w} in: ${o.text}`);
+};
+
+test('article with comments: a short line of its own that a reply happens to hold does not leave only a bare post', { skip: skipChromium || skipBuild }, () => {
+  const replied = Array.from({ length: 6 }, (_, i) => `<div class="comment-node" style="padding:12px"><a href="/u${i}">u${i}</a> <a href="/p/report/c${i}"><time datetime="2026-12-09T10:00:00Z">1d ago</time></a><p>${said(i)}</p></div>`).join('');
+  const short = `<ul>${TOPICS.slice(0, 4).map((t) => `<li>${t}</li>`).join('')}</ul>`;
+  const o = threadRun(`${OG}<title>A report from the harbour</title><main><article><h1>A report from the harbour</h1><a href="/p/report"><time datetime="2026-12-08T10:00:00Z">2d ago</time></a>${sentences(12)}${short}</article><div id="comments">${replied}</div></main>`, 'https://blog.test/p/report');
+  oneArticle(o, ['Paragraph 0 of the report', 'Paragraph 11 of the report']);
+});
+
+test('article whose body holds embedded <article> boxes is not a feed of them', { skip: skipChromium || skipBuild }, () => {
+  const embeds = Array.from({ length: 4 }, (_, i) => `<div class="embed"><article class="markdown-body"><h3><a href="https://code.test/r${i}">Invented tool number ${i} for the harbour</a></h3>${sentences(6).replaceAll('of the report', `of tool ${i}`)}</article></div>`).join('');
+  const o = threadRun(`${OG}<main><article><h1>A report from the harbour</h1>${sentences(6)}${embeds}${sentences(6)}</article></main>`, 'https://blog.test/p/tools');
+  oneArticle(o, ['Paragraph 0 of the report', 'Invented tool number 3']);
+});
+
+test('short article that the page declares twice (og:type and one <article>) is an article, though its bullet points read as a list', { skip: skipChromium || skipBuild }, () => {
+  const points = `<ul>${Array.from({ length: 10 }, (_, i) => `<li><a href="/p/step-${i}">Step ${i}</a>: check rope and plank.</li>`).join('')}</ul>`;
+  const o = threadRun(`${OG}<main><article><h1>A short note from the harbour</h1>${sentences(4)}${points}</article></main>`, 'https://blog.test/p/note');
+  oneArticle(o, ['Paragraph 3 of the report', 'Step 9']);
 });

@@ -8,7 +8,7 @@
 //             leave the page. facts: true also returns the raw anchors / text pieces / dates for the item-post choices (dom-post.mjs).
 //   opts.base = the page's address for relative links. Live pages know it (default location.href); a saved page passes the real one.
 //   -> [{ ref, missing } | { ref, images, posters, files, headlines, time, link, authorHref, author, headLink, x, y, w, h, dbg, comment?, facts? | segs? }]
-//     headLink: only when link is null (normalize.mjs headlineLinked takes it up once the route is chosen).
+//     headLink: only when link is null (normalize.mjs headlineLinked makes it the link of a labelled-feed post).
 //     segs (tree-finder blocks) / facts.segs: the block's text pieces with their structure, for rich.mjs.
 export function readFields(reqs, opts = {}) {
   // ---- SITE_HINTS: per-site facts, allowed only where module 0 measured a failure. Everything else is generic. ----
@@ -53,7 +53,7 @@ export function readFields(reqs, opts = {}) {
     || /(?:^|[-_])comment(?:[-_](?:item|tree|list|thread|section|wrapper))?$/i.test(e.getAttribute('data-testid') || '')
     || /^(?:comments?|replies)$/i.test(e.getAttribute('aria-label') || '')
     || [e.id, ...e.classList].some((n) => COMMENT_NAME.test(n))) && !e.querySelector('h1');
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, inProfile, isProfilePage, authorPages, isComment };   // pure helpers
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment };   // pure helpers
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -161,14 +161,28 @@ export function readFields(reqs, opts = {}) {
   // ---- link ----
   const POSTISH = /\/(status|comments|posts?|update|activity|article|story|p)\//i;
   const anchorsOf = (el, hdr) => [...el.querySelectorAll('a[href]')].filter((a) => !a.getAttribute('href').startsWith('#') && !a.getAttribute('href').startsWith('javascript') && !(hdr && hdr.contains(a)));
+  // a link on a line of its own (beside it at most a bracketed word, as a list's "(domain)"), not one inside a sentence
+  const alone = (a) => {
+    let box = a;
+    while (box.parentElement && /^(inline|contents)/.test(getComputedStyle(box).display)) box = box.parentElement;
+    return !/[\p{L}\p{N}]/u.test(flat(box).replace(flat(a), '').replace(/\([^()]*\)/g, ''));
+  };
+  // this site: its own host, or one above or under it (a site files its stories on subdomains); "www." is no difference
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const sameSite = (u) => { const a = host(u), b = host(base); return !!a && !!b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a)); };
   const readLink = (el, timeEl, anchors, idScope) => {
-    // anchor wrapping <time>, else 'permalink' attribute, else post-ish href
+    // anchor wrapping <time>, else 'permalink' attribute, else post-ish href on this site
     const ta = timeEl && timeEl.closest('a[href]'); if (ta) return abs(ta.getAttribute('href'));
     for (const e of [el, ...el.querySelectorAll('[permalink],[content-href]')]) { const v = e.getAttribute('permalink') || e.getAttribute('content-href'); if (v) return abs(v); }
-    const a = anchors.find((a) => POSTISH.test(a.getAttribute('href'))); if (a) return abs(a.getAttribute('href'));
+    const postish = anchors.filter((a) => POSTISH.test(a.getAttribute('href')));
+    const here = postish.find((a) => sameSite(abs(a.getAttribute('href')))); if (here) return abs(here.getAttribute('href'));
     // no anchor: the post id may sit in an attribute value (data-urn, data-id, JSON-ish blobs) on the block, its descendants or 4 ancestors
     for (const e of idScope) for (const at of e.getAttributeNames()) for (const u of urnsIn(e.getAttribute(at))) { const l = urnToLink(u, origin); if (l) return l; }
-    return null;
+    // a post-ish address on another site is the post's own only where it is the item itself (a link list): not one written in the
+    // post's words, and not beside a headline that leads elsewhere
+    const headline = headlineLink(el, anchors);
+    const away = postish.find((a) => alone(a) && (!headline || headline === (abs(a.getAttribute('href')) || '').replace(/#.*$/, '')));
+    return away ? abs(away.getAttribute('href')) : null;
   };
   // Nothing above marks the post's own address (a dated or plain slug): the link its headline is. Only the block's first headline
   // (a later one may be a related story), never a profile, never from the activity header. A shorter heading counts only when it is
@@ -269,7 +283,7 @@ export function readFields(reqs, opts = {}) {
 
   // ---- raw facts of a block: every link, text piece (with the elements it sits in) and date-ish attribute ----
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  // Text pieces in reading order: { t, sp (white space before it), br (a line break before it), path, btn, sr, head?, lines?, raw? }.
+  // Text pieces in reading order: { t, sp (white space before it), br (a line break before it; a number: that many <br>), path, btn, sr, head?, lines?, raw? }.
   // head = data-bb-ref of the heading the piece sits in: the tree keeps a heading's name only, so post.mjs takes its words from here.
   // path = the elements from the block down that shape the text: { id, k (p h li ul ol quote pre strong em a), href, block }.
   // deep: walk as the tree reader does (shadow roots, slots). skip(el, style) prunes a subtree, shows(el) judges a text piece.
@@ -292,9 +306,9 @@ export function readFields(reqs, opts = {}) {
       if (n.nodeType !== 1) return;
       const cs = getComputedStyle(n);
       if (skip(n, cs)) return;
-      if (n.tagName === 'BR') { br = true; return; }
+      if (n.tagName === 'BR') { br = (typeof br === 'number' ? br : 0) + 1; return; }
       const k = /^H[1-6]$/.test(n.tagName) ? 'h' : KIND[n.tagName], block = !/^(inline|contents)/.test(cs.display);
-      if (k || block) path = path.concat({ id: ++ids, k, block, ...(k === 'a' ? { href: abs(n.getAttribute('href')) } : {}) });
+      if (k || block) path = path.concat({ id: ++ids, k, block, ...(k === 'a' ? { href: abs(n.getAttribute('href')), ref: n.getAttribute('data-bb-ref') } : {}) });
       btn = btn || n.tagName === 'BUTTON' || n.getAttribute('role') === 'button';
       // the screen-reader copy: taken out of sight, not out of the page
       sr = sr || (cs.position === 'absolute' && (/^rect\(0px,? 0px/.test(cs.clip) || cs.clipPath === 'inset(50%)' || (cs.overflow === 'hidden' && n.offsetWidth <= 1)));
@@ -362,6 +376,7 @@ export const urnToLink = (urn, origin) => readFields('helpers').urnToLink(urn, o
 export const dateOf = (v) => readFields('helpers').dateOf(v);
 export const urnsIn = (v) => readFields('helpers').urnsIn(v);
 export const inProfile = (path) => readFields('helpers').inProfile(path);
+export const holds = (href, hrefs) => readFields('helpers').holds(href, hrefs);
 export const isProfilePage = (href, hrefs) => readFields('helpers').isProfilePage(href, hrefs);
 export const authorPages = (links) => readFields('helpers').authorPages(links);
 export const isComment = (e) => readFields('helpers').isComment(e);

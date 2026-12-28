@@ -114,3 +114,18 @@ test('session: a learned container that left the page is found again', { skip: s
   const r = await s.read();
   assert.equal(r.posts.length, 6);
 });
+
+test("a slider's slides outside its frame count for nothing: the list on the page wins over it", { skip: skipChromium }, () => {
+  const style = '<style>.win{width:800px;overflow:hidden}.track{display:flex;width:5600px}.slide{width:800px;height:500px;flex:none}#latest li{height:70px;width:800px}</style>';
+  const slides = Array.from({ length: 7 }, (_, k) => `<div class="slide"><h2><a href="/feat/${k}">Featured invented story ${k} of the slider</a></h2><p>A short standfirst for slide ${k}.</p></div>`).join('');
+  const r = read(page(`${style}<main><div class="win"><div class="track">${slides}</div></div><ul id="latest">${list(7)}</ul></main>`));
+  assert.match(r.container, /ul#latest/);
+  assert.equal(r.found, 7);
+});
+
+test('a list in its own scroll box, mostly below the fold of it, is still the list', { skip: skipChromium }, () => {
+  const style = '<style>#box{height:120px;overflow:auto}#box li{height:90px}#side li{height:40px;width:300px}</style>';
+  const r = read(page(`${style}<main><ul id="side">${list(4, 100)}</ul><div id="box"><ul id="feed">${list(12)}</ul></div></main>`));
+  assert.match(r.container, /ul#feed/);
+  assert.equal(r.found, 12);
+});

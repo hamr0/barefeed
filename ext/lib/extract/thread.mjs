@@ -13,7 +13,7 @@ const kindOf = (v) => { const u = new URL(v); return `${u.pathname.split('/').fi
 
 // the page's own furniture, never the post: its menus, sidebar, footer and the site's header
 const CHROME = 'nav,aside,footer,header:not(article header, main header),[role="navigation"],[role="banner"]';
-const REPLY_MIN = 30;   // a marked element with less text than this is a count or a label ("12 comments"), not a comment
+const REPLY_MIN = 30;   // text shorter than this is a count or a label ("12 comments"): no comment, and no sign of one
 
 const up = (e) => e.parentElement || e.getRootNode().host;
 const inComment = (e) => { for (; e; e = up(e)) if (isComment(e)) return true; return false; };
@@ -82,9 +82,10 @@ export function readThread(document, posts, { site, base, art }) {
     if (!commented && !(posts.length - others.length <= 1 && linked.filter(like).length * 2 >= linked.length)) return null;
   }
   const replies = [...comments.map((e) => squash(e.textContent)), ...others.map((p) => squash(p.text))];
-  // no paragraph of it is part of a reply's text, and none holds a whole marked comment (a table cell of comments does)
+  // no paragraph of it is part of a reply's text, and none holds a whole marked comment (a table cell of comments does).
+  // A short one says nothing either way: a word or a line of code of the article's own is found in some reply of a long thread
   const whole = comments.map((e) => squash(e.textContent)).filter((t) => t.length >= REPLY_MIN);
-  const clean = !!art && leaves(art.post.blocks).every((b) => { const t = squash(b.text); return b.tag !== 'p' || (!replies.some((r) => r.includes(t)) && !whole.some((r) => t.includes(r))); });
+  const clean = !!art && leaves(art.post.blocks).every((b) => { const t = squash(b.text); return b.tag !== 'p' || t.length < REPLY_MIN || (!replies.some((r) => r.includes(t)) && !whole.some((r) => t.includes(r))); });
   const article = () => ({ post: normPost(art.post, 4) });
   if (!own && clean) return !marked && art.facts.chars >= ARTICLE.minChars ? null : article();
   const card = readPost(document, own, anchor, comments, theirs, { site, base });

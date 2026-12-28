@@ -5,7 +5,7 @@
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
 import { splitPictures, videosOf, UNIT, TIME_LINE, absDay } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
-import { inProfile, isProfilePage, authorPages } from './page-fields.mjs';
+import { holds, inProfile, isProfilePage, authorPages } from './page-fields.mjs';
 import { compose, linesOf } from './rich.mjs';
 import { squash } from './article.mjs';
 
@@ -19,16 +19,22 @@ const NOT_MAIN = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|po
 // the link to the conversation about a story: "42 comments", "discuss", "3 replies"
 const DISCUSS = /^(?:\d[\d.,]*\s*)?(?:comments?|discuss|replies|reply|reacties|discussion)$/i;
 
+// a link whose words could name the post: not a user link, a counter, a tag or a login redirect
+export const mayBeTitle = (a, origin) => a.text.length > 3 && !NOT_MAIN.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
+
+const bare = (href) => { try { const u = new URL(href); return !u.search && u.pathname.split('/').filter(Boolean).length === 1; } catch { return false; } };
+
 // Main link: the title link. A watch link first; else a link inside a heading; else the one with the most text.
 // Never a user link, a counter, a tag or a login redirect.
 export function pickLink(anchors, origin) {
-  const ok = anchors.filter((a) => a.text.length > 3 && !NOT_MAIN.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href));
+  const ok = anchors.filter((a) => mayBeTitle(a, origin));
   const watch = ok.find((a) => /\/watch\?v=|\/shorts\//.test(a.href));
   if (watch) return watch.href;
   const head = ok.filter((a) => a.heading);
   const pool = head.length ? head : ok;
   const best = pool.slice().sort((x, y) => y.text.length - x.text.length)[0];
-  if (best) return best.href;
+  // a bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item
+  if (best) return ((bare(best.href) && pool.find((a) => holds(best.href, [a.href]))) || best).href;
   const any = anchors.find((a) => !isUserLink(a.href, origin));   // nothing with a readable title: a thumbnail link, say
   return any ? any.href : null;
 }

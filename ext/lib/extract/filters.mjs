@@ -22,12 +22,15 @@ export const CONTEXT_RE = /^(?:(.{1,60}? )?(?:reposted(?: this)?|retweeted|resha
 // The kind of header: a share of someone else's post, or other activity (likes, comments, follows).
 export const REPOST_RE = /\b(?:re-?posted|retweeted|reshared|boosted|shared|gerepost|gedeeld|reposte)\b/i;
 export const contextKind = (line) => (REPOST_RE.test(line) ? 'repost' : 'social');
+// the verbs that say only one thing; the others end ordinary sentences too ("UK economy boosted", "the schedule is as follows")
+const SHARE_ONLY_RE = /\b(?:re-?posted|retweeted|reshared|gerepost|reposte)\b/i;
 // Is this line a header? A heading never is (it is the post's title). A line that names the account before the verb ("<name>
 // reposted") heads the post: nothing comes before it there but that name said again. The same words further down are the post's own.
-// before = the post's texts and headings ahead of the line.
-export const headerLine = (line, inHeading, before) => {
+// Unless the verb is a share's own word, something must also show that the words before it are an account: the line is a link
+// (`linked`), or the name already stood ahead of it. before = the post's texts and headings ahead of the line.
+export const headerLine = (line, inHeading, before, linked = false) => {
   const m = !inHeading && CONTEXT_RE.exec(line);
-  return !!m && (!m[1] || before.every((t) => line.includes(t)));
+  return !!m && (!m[1] || (before.every((t) => line.includes(t)) && (linked || before.length > 0 || SHARE_ONLY_RE.test(line))));
 };
 const CONTEXT_PREFIX_RE = /^(?:followed by|gevolgd door):?$/i;
 
@@ -38,7 +41,7 @@ export function socialContext(block) {
   const leaves = [];
   // a header may be a bare link with only a name (no text child), e.g. a link "<Name> reposted"
   walk(block, (n) => { if (n.name && (n.role === 'StaticText' || n.role === 'heading' || (n.role === 'link' && !textOf(n)))) leaves.push(n); });
-  const headed = (n) => { for (let p = n.parent; p && p !== block; p = p.parent) if (p.role === 'heading') return true; return false; };
+  const inside = (n, role) => { for (let p = n.parent; p && p !== block; p = p.parent) if (p.role === role) return true; return false; };
   let found = null;
   for (const [i, n] of leaves.entries()) {
     if (n.role === 'heading') continue;   // never a header itself; it counts as what comes before one
@@ -55,7 +58,7 @@ export function socialContext(block) {
         return { line: t.replace(/\s*:$/, '') + ' ' + name, hdr, only: hdr === block };
       }
     }
-    if (headerLine(t, headed(n), leaves.slice(0, i).map((x) => squash(x.name)))) { found = n; break; }
+    if (headerLine(t, inside(n, 'heading'), leaves.slice(0, i).map((x) => squash(x.name)), n.role === 'link' || inside(n, 'link'))) { found = n; break; }
   }
   if (!found) return null;
   let hdr = found;
