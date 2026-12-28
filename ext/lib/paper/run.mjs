@@ -5,13 +5,12 @@
 //   createRunner({ browser, checker, papers, createLayout, look, ready }) -> { start({ pages, windowId }), stop(), idle() }
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
 import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, safeUrl } from './story.mjs';
-import { PAGE_AREA } from './layout.mjs';
 import { FLOOR } from '../extract/quality.mjs';
 
 export const PAGES = { from: 6, most: 50 };
 export const ALL_SITES = ['http://*/*', 'https://*/*'];
 const KEY = 'making', VERSION = 1;
-const BATCH = 6;                 // stories made between two looks at the layout
+const BATCH = 6;                 // stories made between two trials of the page
 const MINUTES = 40;              // then the paper is set with what there is
 const SITE_PAUSE = 1500;         // between two article tabs of one site
 const ARTICLE_WAIT = 8000;       // an article that did not read as one is read again for this long
@@ -173,27 +172,26 @@ export function createRunner({ browser, checker, papers, createLayout, look = lo
         return isEmpty(made) ? null : { story: made, post };
       }
 
-      const toward = ({ posts: p, arts }) => Math.min(0.9, (p + arts / 2) / (PAGE_AREA * 1.15));
-      const progress = () => READ_END + ((SET_END - READ_END) * (layout.pages.length + toward(layout.stock()))) / pages;
+      const progress = (doing) => step(READ_END + ((SET_END - READ_END) * (layout.pages.length + 0.9 * layout.filled)) / pages, doing);
 
+      // the layout says whether the page is good enough with what it has; if not, it gets more, while there is more
       for (;;) {
         while (layout.pages.length < pages) {
           alive();
-          while (!dry && !layout.enough()) {
-            late = Date.now() - t0 > MINUTES * 60000;
-            const batch = [];
-            for (let x; !late && batch.length < BATCH && (x = await chooser.next());) batch.push({ x, n: next++ });
-            alive();
-            if (!batch.length) { dry = true; break; }
-            const made = await pool(batch, AT_ONCE, ({ x, n }) => story(x, n));
-            for (const m of made.filter(Boolean)) { posts.set(m.story.id, m.post); layout.add(m.story); }
-            await step(progress());
+          if (layout.page({ final: dry })) {
+            await progress('Setting the pages');
+            await sleep(0);   // a page is set without a break: let a Stop in before the next
+            continue;
           }
+          if (dry) break;
+          late = Date.now() - t0 > MINUTES * 60000;
+          const batch = [];
+          for (let x; !late && batch.length < BATCH && (x = await chooser.next());) batch.push({ x, n: next++ });
           alive();
-          await step(progress(), 'Setting the pages');
-          if (!layout.page({ final: dry })) break;
-          await step(READ_END + ((SET_END - READ_END) * layout.pages.length) / pages);
-          await sleep(0);   // a page is set without a break: let a Stop in before the next
+          if (!batch.length) { dry = true; continue; }
+          const made = await pool(batch, AT_ONCE, ({ x, n }) => story(x, n));
+          for (const m of made.filter(Boolean)) { posts.set(m.story.id, m.post); layout.add(m.story); }
+          await progress();
         }
         if (layout.finish()) break;
       }

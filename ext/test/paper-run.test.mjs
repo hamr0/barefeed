@@ -61,13 +61,13 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
     const size = (s) => (s.kind === 'article' ? 3 : 1);
     return {
       pages,
-      stock: () => ({ posts: waiting.filter((s) => s.kind === 'post').length * 1000, arts: waiting.filter((s) => s.kind === 'article').length * 3000 }),
-      enough() { const s = this.stock(); return s.posts >= 9000 || (!s.posts && s.arts >= 18000); },
+      filled: 0,
       room: () => 1e9,
       fits: () => 'yes',
       add: (s) => { waiting.push(s); stories.set(s.id, s); },
-      page() {
-        if (pages.length >= maxPages || !waiting.length) return null;
+      page({ final }) {
+        const room = waiting.reduce((n, s) => n + size(s), 0);
+        if (pages.length >= maxPages || !waiting.length || (!final && room < 9)) return null;
         const pieces = [];
         for (let room = 9; waiting.length && room >= size(waiting[0]);) { const s = waiting.shift(); room -= size(s); pieces.push({ id: s.id }); }
         pages.push({ pieces });

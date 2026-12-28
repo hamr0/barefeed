@@ -2,7 +2,7 @@
 // one reference sheet; the paper page scales the sheet and never lays out again. Heights are measured from the real pieces
 // (pieces.mjs, paper/paper.css), so this runs where there is a document: the background's own measures as a page shows.
 //   await createLayout({ maxPages, css }) ->
-//     { add(story), fits(story), stock(), page({ final }), finish(), result(), pages, close() }
+//     { add(story), fits(story), room(), page({ final }), finish(), result(), pages, filled, close() }
 // One page template by rule: at most one block of articles, in n columns, with posts above it and beside it. An article that
 // does not end there runs on in the next page's block.
 import { wordsOf, pieceEl, blockNodes, el } from './pieces.mjs';
@@ -15,8 +15,13 @@ export const ART_SHARE = 0.55;            // the most of a page the articles tak
 const COL_HIGH = SHEET.h - SHEET.foot - SHEET.running;
 export const PAGE_AREA = SHEET.cols * COL_HIGH;   // column pixels of one page
 const BLOCK_AREA = ART_SHARE * PAGE_AREA;
+const SHEET_AREA = SHEET.w * SHEET.h;
 const PICTURE_HIGH = 220;                 // the tallest picture of a one-column post
 const HOLE = 24;                          // blank up to this between two things in a column is ordinary spacing
+// A page is good when its trial falls no further short than this share of the sheet (blank, and posts it lacked). Else
+// more stories are asked for, until PATIENCE of them in a row have not made the best trial better by BETTER.
+const GOOD = 0.02, BETTER = 0.005, PATIENCE = 12;
+const THIN = 0.10;   // the most a paper's last pages may be blank, once nothing more is coming
 const LAYOUTS = [
   { a: 1, n: 4, pic: 'mid' }, { a: 1, n: 3, pic: 'mid' }, { a: 2, n: 4, pic: 'left' },
   { a: 2, n: 3, pic: 'right' }, { a: 0, n: 4, pic: 'right' }, { a: 0, n: 3, pic: 'mid' },
@@ -218,7 +223,7 @@ export async function createLayout({ maxPages, css }) {
         at = Math.max(at, y1);
       }
     }
-    return blank / (SHEET.w * SHEET.h);
+    return blank / SHEET_AREA;
   }
 
   // one page from `state`, which it does not change; `bottom` is raised only to end the last page at one depth
@@ -238,7 +243,9 @@ export async function createLayout({ maxPages, css }) {
     // a block that ends short of the foot may leave a strip no post fits: with the block moved down, it joins the room above
     const gap = block.pieces.length ? Math.floor(bottom - block.end) : 0;
     if (gap > HOLE) { const low = around(gap); if (low.blank < best.blank) best = low; }
-    return { ...best, arts };
+    // how short it falls: the hole, and what the posts lacked where the articles had to take more than their share
+    const lacking = scarce ? ((1 - ART_SHARE) * area - postsH) * COLW / SHEET_AREA : 0;
+    return { ...best, arts, short: best.blank + lacking };
   }
 
   // the posts around an article block that stands `by` lower than it was set
@@ -263,6 +270,7 @@ export async function createLayout({ maxPages, css }) {
 
   const stories = new Map(), sizes = new Map(), added = [], pages = [], before = [];
   let state = { shorts: [], arts: [] }, order = 0;
+  let best = null;   // the best trial so far of the page being made; `had` = how much waited when it was tried
 
   function measure(story) {
     if (story.kind === 'post') {
@@ -276,21 +284,13 @@ export async function createLayout({ maxPages, css }) {
     if (stories.get(id).kind === 'post') to.shorts.push(id);
     else to.arts.push({ id, cur: { b: 0, w: 0 }, from: 0, order: order++ });
   };
-  // what waits, in column pixels: all of it, or each article only for what one page's block can take of it
-  const waiting = (most = Infinity) => ({
-    posts: state.shorts.reduce((n, id) => n + sizes.get(id).h, 0),
-    arts: state.arts.reduce((n, e) => n + Math.min(most, sizes.get(e.id).h * (e.from ? 1 - e.cur.b / stories.get(e.id).blocks.length : 1)), 0),
-  });
-  const stock = () => waiting(BLOCK_AREA);
+  // the column height the waiting articles still need, set in one column
+  const waitingArts = () => state.arts.reduce((n, e) => n + sizes.get(e.id).h * (e.from ? 1 - e.cur.b / stories.get(e.id).blocks.length : 1), 0);
 
   return {
     pages,
-    stock,
-    // is there enough for the next page? Posts for their share of it; when no post has ever come, two pages of articles.
-    enough() {
-      const { posts, arts } = stock();
-      return posts >= PAGE_AREA * (arts >= PAGE_AREA / 2 ? 0.6 : 1.15) || (arts >= PAGE_AREA * 2 && !added.some((id) => stories.get(id).kind === 'post'));
-    },
+    // how much of the page being made the best trial so far has filled, 0 to 1
+    get filled() { return best ? Math.max(0, 1 - best.short) : 0; },
     add(story) {
       stories.set(story.id, story);
       sizes.set(story.id, measure(story));
@@ -298,7 +298,7 @@ export async function createLayout({ maxPages, css }) {
       queue(state, story.id);
     },
     // how much article height the pages still to come have room for, with what already waits
-    room: () => (maxPages - pages.length) * BLOCK_AREA * 0.9 - waiting().arts,
+    room: () => (maxPages - pages.length) * BLOCK_AREA * 0.9 - waitingArts(),
     // may this article go in: 'yes', 'later' (not in the pages left) or 'never' (longer than the whole paper)
     fits(story) {   // the article's id is its own: the post it could print as instead has another
       stories.set(story.id, story);
@@ -306,34 +306,49 @@ export async function createLayout({ maxPages, css }) {
       if (h > maxPages * BLOCK_AREA * 0.9) return 'never';
       return h > this.room() ? 'later' : 'yes';
     },
-    // one more page from what has been added. final: nothing more is coming, so the page that takes the last of it ends level.
+    // One more page from what has been added: a trial is set, and kept as the page only if it is good enough, or more
+    // stories have stopped helping. null = give more. final: nothing more is coming, so what there is is set, and the page
+    // that takes the last of it ends level. A trial that is not kept changes nothing but `best`.
     page({ final = false } = {}) {
       if (pages.length >= maxPages) return null;
-      const n = pages.length, isLast = n === maxPages - 1, empty = (t) => !t.shorts.length && !t.arts.length;
-      let best = tryPage(state, n, isLast);
-      if (!best.pieces.length) return null;
-      if ((final || isLast) && empty(best)) {
+      const n = pages.length, isLast = n === maxPages - 1;
+      const trial = tryPage(state, n, isLast);
+      // a newer trial takes over when it is better by BETTER; once nothing more is coming, also when it is no worse by that
+      if (trial.pieces.length && (!best || trial.short < best.short + (final ? BETTER : -BETTER))) best = { ...trial, had: [state.shorts.length, state.arts.length], at: added.length };
+      if (!best || (!final && best.short > GOOD && added.length - best.at < PATIENCE)) return null;
+      // the best trial's page; what it left over, and what has come since, waits for the next
+      let chosen = best;
+      const thin = final && chosen.blank > THIN;   // nothing more is coming, and what there is does not fill it
+      const left = { shorts: [...chosen.shorts, ...state.shorts.slice(chosen.had[0])], arts: [...chosen.arts, ...state.arts.slice(chosen.had[1])] };
+      const empty = (t) => !t.shorts.length && !t.arts.length;
+      if ((final || isLast) && empty(left)) {
         let lo = (n ? SHEET.running : SHEET.mast) + 200, hi = SHEET.h - SHEET.foot;
         while (hi - lo > 12) {
           const mid = Math.floor((lo + hi) / 2), t = tryPage(state, n, isLast, mid);
-          if (empty(t)) { hi = mid; best = t; } else lo = mid;
+          if (empty(t)) { hi = mid; chosen = t; Object.assign(left, { shorts: [], arts: [] }); } else lo = mid;
         }
       }
-      before.push({ state, count: added.length });
-      state = { shorts: best.shorts, arts: best.arts };
-      pages.push({ pieces: best.pieces, blank: best.blank });
+      before.push({ state, count: added.length, thin });
+      state = left;
+      best = null;
+      pages.push({ pieces: chosen.pieces, blank: chosen.blank });
       return pages.at(-1);
     },
     // an article cut off by the end of the paper is taken out, and the pages from where it started are to be set again.
-    // true = nothing was cut off.
+    // true = nothing was cut off; then the last pages that could not be filled are left off, their stories unprinted: never
+    // the first page, nor one an article runs on into.
     finish() {
       const cutOff = state.arts.find((e) => e.from);
-      if (!cutOff) return true;
+      if (!cutOff) {
+        while (pages.length > 1 && before[pages.length - 1].thin && !pages.at(-1).pieces.some((p) => p.kind === 'head' && p.from)) { pages.pop(); before.pop(); }
+        return true;
+      }
       const snap = before[cutOff.since];
       state = { shorts: [...snap.state.shorts], arts: snap.state.arts.filter((e) => e.id !== cutOff.id) };
       for (const id of added.slice(snap.count)) if (id !== cutOff.id) queue(state, id);
       added.splice(added.indexOf(cutOff.id), 1);
       pages.length = cutOff.since;
+      best = null;
       before.length = cutOff.since;
       return false;
     },

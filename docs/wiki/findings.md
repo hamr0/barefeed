@@ -855,6 +855,93 @@ Confirmed live by the user on 2026-12-26 (commit fffc9c6), no per-page detail gi
 
 **Found and open.**
 - **A feed that loads as it is scrolled stops early in a hidden tab**, which is not drawn. The same invented feed: hidden tab 30 to 70 posts, then "nothing new"; front tab 30 to 200 in 5 s. This is why 50 pages came out as 42: every such feed stopped at 90 posts. It limits how far a second paper of the day can go. Loading further down in a window would take the focus; not done.
-- **Few, tall posts leave holes.** The runner gathers by area, so a page can be set while only posts too tall for its gaps wait (23 % on the thin public set). Better: set the page, and gather more while it is over 10 % blank.
+- **Few, tall posts leave holes** when nothing else is to be had. Holes that more stories can fill are closed (see "a page is tried before it is kept" below).
 - DEV's posts loaded further down come as one block of several cards' dates and tags; The Guardian's front reads as whole sections. Both are the page reader's.
 - Discussion links by the post's age (the DOM route): on 64 saved pages, 1559 posts, one link added (a post's permalink), none removed or changed.
+
+## 2026-12-27: list or article on news pages (ledger: narrow window, slider, topic page, grouped sections)
+
+Causes, measured (saved pages at 1600, 1100 and 800 px; synthetic pages):
+
+- Narrow window (The Verge): below about 1200 px the long stream sits in a closed tab (`display: none`). The list readers see only what shows (6 top stories), Readability reads hidden text too (6812 of its 11443 characters were in the closed tab), so the "page says nothing" test took the short list next to the long "text" and called the page one article. The finder's scores had no part in it.
+- Slider: a candidate's area counted slides outside the slider's frame.
+- Topic page (Medium, saved copy): not the same cause. It holds no story previews, only topic descriptions and "Couldn't load stories" notices, with no links. Left as it is.
+- Grouped sections (tagesschau): not the same cause. Its items are whole teaser groups and `split()` only opens items at least twice the lower-quartile length. Left as it is.
+
+Rules changed:
+
+- `articleBeats`, "page says nothing" branch: the text is weighed by the paragraphs the page shows (only those found solely under `display: none` are left out). The `og:type` / one-`<article>` branch and what the article card holds are unchanged.
+- Finder score: was all items x area of all items; now items in view sideways x their visible area (cut at the page's left edge and at ancestors that clip or scroll their width; an item counts when at least half of what would fit shows). Height is not cut.
+
+Effect on 80 saved pages at three widths (sealed set not opened): changed readings are The Verge at 1100 and 800 px (article to a list of 5 posts) and the saved Blogger capture, which is a browser error page (article to "Can't read this page cleanly"; 170 of its 527 characters show). No other page changed kind, count, merged count, check or post order. No saved page holds the slider case, so it rests on synthetic pages; the live Hackaday front page also keeps its real list in an `<aside>`, which the finder skips, so this change alone does not fix that page.
+
+## 2026-12-27: reading faults closed before publishing (ledger 3, 7, 9, 10, 14, 22, 24, 26)
+
+- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The released feed decoder used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
+- **A post's own link**: this site (and its subdomains) first; another site's post-like address only when it is the headline, or, with no headline, stands on its own line. The first version of the rule treated a subdomain as another site and sent 10 Slashdot links to their comments.
+- **The route rule counts a labelled post's headline link as its link.** Without it, removing a wrong outside link could leave a labelled feed counted as empty while the other finder read nothing. No post changed on 71 saved pages.
+- **Activity headers**: "boosted", "follows", "likes this" after a name count only when the line is a link or the name stood before it; every named header on the saved social pages is one. An unlinked one-piece "Name likes this" would now be kept as a post.
+- **Weak single card (ledger 1): no warning added.** On 16 saved single cards no paragraph appears three times or more, except 3% of one large page; "mostly short pieces" does not separate (a saved Reddit post has 37%). The only page showing the fault is in the sealed set, so no sign could be shown to catch it.
+- **Saved pages** (71, sealed sites left out): 29 posts changed by the eight fixes, all judged right: 25 titles that were missing from the text, 4 project cards linking the project instead of its owner.
+- **Left**: in post cards a newline between two coloured words becomes a space, and one element per line makes one box per line; plain-link titles under 20 characters or of one word are still missed; on the labelled route a card with no post link still links its author.
+
+## 2026-12-27: a page is tried before it is kept (ext/lib/paper)
+
+The runner gathered stories until their total area looked like a page, then set it whatever hole resulted. Now `layout.page()` sets a trial and keeps it only when it falls short by at most 2 % of the sheet (blank, plus the posts it lacked where articles took more than their share), or when 12 more stories have not made the best trial better by 0.5 %. Otherwise it answers "give more". `enough()`, `stock()` and their area rules are gone. A trial changes nothing that the next one reads.
+
+**The end of a paper.** When nothing more is coming, the last pages that would be over 10 % blank are left off and their stories stay unprinted for the next paper; never the first page, nor one an article runs on into. Only trailing pages: a page over 10 % with good pages after it stays, so that a paper is still only shorter when there is no more.
+
+**What bounds the cost.** A page takes at most 17 stories past its last improvement (12, plus the rest of a batch of 6). A story already read costs no load. Reading further down a followed page stays at 4 steps per page per paper, and an article is opened only while the pages left have room for it.
+
+**Measured** with the real runner and layout over invented followed pages (headless Chromium, two seeds; blank is per page, before -> after).
+
+| Stories | Blank before | Blank after |
+|---|---|---|
+| Mixed or short posts | 0 to 0.8 % | 0 to 1.4 % |
+| Tall posts, small ones further down | up to 21.5 % | up to 1.4 % |
+| Posts, articles and tall posts | up to 23.7 % | up to 1.4 % |
+| Two sources of articles only | up to 19.1 % | up to 8.8 % |
+| One long article and posts | up to 14.8 % (last page) | up to 1.9 % |
+| One source tall posts, one with only 12 small | up to 25.1 % | up to 12.5 % |
+| Tall posts only | up to 29 % | up to 29 % |
+
+**Real headless Firefox** (before -> after).
+
+| Run | Blank per page | Time |
+|---|---|---|
+| `full`, 6 pages, invented sites | 0.4 0.3 1.8 0 1.7 1 -> 0.8 0.7 1.8 0 2.5 1.5 | 103 -> 95 s |
+| `big`, 50 pages asked (run before the end rule) | 43 pages, worst 22.2 % -> 42 pages, worst 19.9 % | 222 -> 201 s |
+| Public BBC, Hacker News, Bluesky, Ars Technica (run before the end rule) | 1 0.5 2.8 0.3 1.6 9.9 -> 0 0.8 1.7 0.7 1.1 1.9 | 118 -> 191 s |
+| Public NPR, Mastodon, The Guardian, DEV | 4 pages, up to 40.9 % -> 6 pages, 0.5 1.6 1.2 1.4 1.5 0.8 | 158 -> 376 s |
+
+`big` runs out of posts near page 23 (the feeds stop early in a hidden tab), so its holes are on pages of articles alone, old and new alike. The public "before" runs were earlier in the day and the sites gave different amounts, so the public times do not compare. Layout time over 50 invented pages: 1.4 to 2.9 s before, 1.6 to 3.0 s after (218 trials instead of 50), on a loaded machine.
+
+2 % and 12 were chosen by measuring: taking any page under 10 % left pages at 6 to 10 % where about 1 % could be had, and a patience of 6 left pages at 11 and 25 % that 12 fills.
+
+**Tried and dropped:** accepting 10 % blank whenever the next story needed a page load. It saved about 5 % of loads (synthetic reads further down 89 -> 84, article tabs 123 -> 118; `full` 20 -> 14 and 25 -> 24; `big` 19 -> 18) and left visible holes (up to 9.3 % invented, 7.6 % public).
+
+**What becomes of an article tab** (`full`, 25 tabs; public DEV run, 21): printed 14 and 7; the page read as a list, not one article, 0 and 10; read and still waiting when the paper ended 5 and 1; longer than the paper or the pages left 2 and 3; a probe whose story never came up (second and third paper of the day) 4 and 0. Left as it is: no rule in the runner can tell these before opening without losing printed articles. The list readings are the page reader's.
+
+**Still open.**
+- Stories that do not fit still leave holes on pages before the end once nothing else is to be had.
+- Where a page cannot be made good, up to about 12 stories a page are taken and wait for later pages; at the paper's end they are unprinted and stay for the next one.
+
+## 2026-12-27: articles read as a bare post or as a list (DEV)
+
+Measured signed out in headless Firefox at 1600 px: 12 DEV articles and 6 Guardian pages from their front pages. DEV: 4 read as an article, 6 as a "post" of 80 to 140 characters, 2 as a list. The Guardian: 5 of 5 articles read as articles (the sixth page was a section front, rightly a list). The newspaper counts only an article, so a bare post is not printed either.
+
+Causes:
+
+- Bare post (6): `readThread` gave up Readability's article when any one paragraph of it was found inside any reply's text. A word, or a list item or line of 1 to 22 characters, of the article's own is in some reply of a long thread. The post card it fell back to was the box around the page's link to itself.
+- List (1): embedded files are `<article>` elements inside the article; 18 of them tripped "3 or more `<article>` is a feed".
+- List (1): a declared article of 1253 characters is under the 1500 that "long" asks, and its own bullet points read as 13 posts. The saved copy of this page reads as an article even before the change, so only the live run and the synthetic test show it.
+
+Rules changed:
+
+- A paragraph shorter than `REPLY_MIN` (30) is no sign of a reply, as a shorter marked element already is no comment.
+- The feed guard counts `<article>` elements that are not inside another one.
+- A page that says article both ways (`og:type` and the text in one `<article>`) needs `minShort` (500) characters, not `minChars`.
+
+Guard: all saved development pages (sealed set not opened) plus the 18 pages above, 117 pages at 1600 and 1100 px. The only changed readings are 7 of the DEV pages (6 post to article, 1 list of 18 to article); no other page changed kind, count, text length or check.
+
+Left: a reply that quotes a sentence of 30 characters or more of the article still sends a thread with comment marks to the post card (not seen on these pages).

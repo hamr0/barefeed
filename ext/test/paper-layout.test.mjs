@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInPage, skipChromium } from './page.mjs';
+import { runInPage, runInLivePage, skipChromium } from './page.mjs';
 import { bundle } from '../bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -20,14 +20,15 @@ const HELPERS = `
     ...(i % 4 === 0 ? { pic: { src: 'https://i.example/' + i + '.jpg', ratio: 0.6 } } : {}), blocks: [{ t: 'p', text: words(40 + rnd(500)) }] });
   const article = (i, chars) => ({ id: 'a' + i, kind: 'article', source: 'News', by: 'A Reporter', url: 'https://n.example/' + i, open: 'https://n.example/' + i, title: words(60), pic: { src: 'https://i.example/a.jpg', ratio: 0.6 },
     blocks: Array.from({ length: Math.ceil(chars / 400) }, (_, k) => ({ t: k % 7 === 6 ? 'h' : 'p', text: words(k % 7 === 6 ? 30 : 400) })) });
-  // as the runner does: stories until a page's worth waits, one page, and again
+  // as the runner does: a trial of the page, and stories as long as the layout asks for them
   async function setPaper(maxPages, next) {
     const L = await paper.createLayout({ maxPages }), added = [];
     let dry = false;
     for (;;) {
       while (L.pages.length < maxPages) {
-        while (!dry && !L.enough()) { const s = next(); if (!s) dry = true; else { added.push(s); L.add(s); } }
-        if (!L.page({ final: dry })) break;
+        if (L.page({ final: dry })) continue;
+        if (dry) break;
+        for (let k = 0; k < 6 && !dry; k++) { const s = next(); if (!s) dry = true; else { added.push(s); L.add(s); } }
       }
       if (L.finish()) break;
     }
@@ -112,7 +113,7 @@ test('an article longer than the paper is told apart from one that only comes to
   const o = run(`const L = await paper.createLayout({ maxPages: 2 });
     const before = L.fits(article(1, 3000)), never = L.fits(article(2, 60000));
     for (let i = 3; i < 90; i++) L.add(post(i));
-    L.page({});
+    L.page({ final: true });
     return { before, never, late: L.fits(article(90, 11000)), room: L.room() };`);
   assert.deepEqual([o.before, o.never, o.late], ['yes', 'never', 'later']);
 });
@@ -130,4 +131,88 @@ test('when the stories run out the paper is shorter and its last page ends level
   assert.deepEqual(o.bad, []);
   assert.deepEqual([o.pages, o.posts], [1, 14]);
   assert.ok(Math.max(...o.ends) < 900, `ends ${o.ends}`);
+});
+
+// ---- the runner and the layout together: how full the pages are, and what it costs to fill them ----
+// in the page: the real runner over invented followed pages. sources = { name: [tall|short, how many posts] }; papers: made in turn
+const RUNNER = `
+  async function make(sources, pages, papers = 1) {
+    const posts = (name, [kind, n]) => Array.from({ length: n }, (_, i) => ({ author: 'A Writer', text: name + ' ' + i + ' ' + words(kind === 'tall' ? 620 + rnd(70) : 60 + rnd(160)),
+      images: kind === 'tall' ? ['https://i.example/' + name + i + '.jpg'] : [], videos: [], link: 'https://' + name + '.example/s/' + i, link_kind: 'post', headlines: 0, blocks: null }));
+    const made = Object.fromEntries(Object.entries(sources).map(([name, s]) => [name, posts(name, s)]));
+    const data = { follows: { v: 1, pages: Object.keys(sources).map((s) => ({ url: 'https://' + s + '.example/', name: s, way: 'tab' })) } };
+    const browser = { storage: { local: { get: async (k) => (k in data ? { [k]: structuredClone(data[k]) } : {}), set: async (o) => { Object.assign(data, structuredClone(o)); }, remove: async (k) => { for (const x of [].concat(k)) delete data[x]; } } },
+      permissions: { contains: async () => true }, windows: { get: async (id) => ({ id }), getAll: async () => [] }, runtime: { getURL: () => '', getPlatformInfo: async () => {} } };
+    let loads = 0, added = 0;
+    const checker = { async visit(url, way, { want }) { loads++; return { reason: '', got: { list: made[new URL(url).hostname.split('.')[0]].slice(0, want) } }; } };
+    const createLayout = async (o) => { const L = await paper.createLayout({ maxPages: o.maxPages }); const add = L.add; L.add = (s) => { added++; add(s); }; return L; };
+    const runner = paper.createRunner({ browser, checker, papers: paper.createPapers(browser.storage.local), createLayout, look: async () => ({ ratio: 1.4 }) });
+    const made_ = [];
+    for (let vol = 1; vol <= papers; vol++) {
+      await runner.start({ pages, windowId: 1 });
+      await runner.idle();
+      const p = data['paper:' + vol].paper;
+      const onPages = new Set(p.pages.flatMap((x) => x.pieces.map((c) => c.id)).filter(Boolean));
+      made_.push({ vol: p.vol, pages: p.pages.length, asked: p.asked, blank: p.pages.map((x) => Math.round(x.blank * 1000) / 10), printed: p.posts,
+        onPages: onPages.size, stored: Object.keys(p.stories).length, links: Object.values(p.stories).map((x) => x.url), listed: data.papers.kept.find((e) => e.vol === vol).pages });
+    }
+    return { ...made_[0], added, loads, state: data.making.state, all: made_ };
+  }`;
+const together = (body) => {
+  code ||= bundle(path.join(HERE, 'paper-layout-page.mjs'));
+  return runInLivePage(`<!doctype html><html lang="en"><head><link data-paper><style>${CSS}</style></head><body><script>${code}</script></body></html>`,
+    `(async () => { ${HELPERS} ${RUNNER} ${body} })()`);
+};
+const full = (o) => { assert.equal(o.state, 'done'); for (const [i, b] of o.blank.slice(0, -1).entries()) assert.ok(b <= 10, `page ${i + 1} of ${o.blank} is over 10% blank`); };
+
+test('tall posts waiting and small ones still to be had: the pages are full', { skip: skipChromium }, async () => {
+  const o = await together(`return make({ a: ['tall', 60], b: ['tall', 60], c: ['short', 200] }, 4);`);
+  full(o);
+  assert.equal(o.pages, 4);
+});
+
+test('when the followed pages have no more, the paper ends: one post over is left for the next', { skip: skipChromium }, async () => {
+  const o = await together(`return make({ a: ['tall', 7] }, 6);`);
+  assert.deepEqual([o.state, o.pages, o.printed, o.added], ['done', 1, 6, 7]);
+});
+
+test('when more does not help, it stops asking: little is loaded that is not printed', { skip: skipChromium }, async () => {
+  const o = await together(`return make({ a: ['tall', 200], b: ['tall', 200] }, 3);`);
+  assert.equal(o.pages, 3);
+  assert.ok(o.added - o.printed <= 3 * 12, `${o.added} taken for ${o.printed} printed`);   // at most 12 a page
+  assert.ok(o.loads <= 6, `${o.loads} loads`);
+});
+
+test('a trial that is not kept leaves no trace', { skip: skipChromium }, () => {
+  const o = run(`
+    const stories = [article(1, 9000), ...Array.from({ length: 80 }, (_, i) => post(i + 2))];
+    const set = async (trials) => {
+      const L = await paper.createLayout({ maxPages: 4 });
+      let kept = 0;
+      for (const [i, s] of stories.entries()) { L.add(s); if (trials && i < 8 && L.page()) kept++; }
+      while (L.page({ final: true }));
+      L.finish();
+      return { kept, result: JSON.stringify(L.result()) };
+    };
+    const a = await set(false), b = await set(true);
+    return { kept: b.kept, same: a.result === b.result };`);
+  assert.deepEqual(o, { kept: 0, same: true });
+});
+
+test('the last pages that what there is cannot fill are left off, and the next paper has their stories', { skip: skipChromium }, async () => {
+  const o = await together(`return make({ a: ['short', 130] }, 6, 2);`);
+  const [one, two] = o.all;
+  assert.equal(o.state, 'done');
+  for (const b of one.blank) assert.ok(b <= 10, `blank ${one.blank}`);
+  assert.deepEqual([one.vol, one.asked, one.listed, one.onPages, one.stored], [1, 6, one.pages, one.printed, one.printed]);
+  assert.ok(one.pages >= 2 && one.printed < 130, JSON.stringify([one.pages, one.printed]));
+  assert.deepEqual([two.vol, two.printed, two.links.filter((l) => one.links.includes(l))], [2, 130 - one.printed, []]);
+});
+
+test('an article that runs on into a thin last page is not cut off', { skip: skipChromium }, () => {
+  const o = run(`let i = 0; const r = await setPaper(8, () => (++i > 8 ? null : i === 1 ? article(i, 16000) : post(i)));
+    return { ...check(r), has: !!r.result.stories.a1 };`);
+  assert.deepEqual(o.bad, []);
+  assert.equal(o.has, true);
+  assert.ok(o.pages > 1 && o.spread.a1.length === o.pages, JSON.stringify([o.spread, o.blank]));   // it reaches the last page
 });
