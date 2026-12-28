@@ -266,7 +266,7 @@ The check on every follow stays. A page that reads fine in front of the user can
 - Made from the pages the user follows (round 12); no guessing. When it is built and how long it is kept: see round 13.
 - On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while Firefox is open; no offline building.
 - Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
-- Size is one setting, the number of pages: starts at 6, up to 50; the real maximum is measured (building, storing and drawing without slowness).
+- Size is one setting, the number of pages: starts at 6, up to 50. Measured 2026-12-28: 50 pages are made, stored and drawn without slowness when the followed pages have enough; from public sites it took 22.5 minutes (findings, "2026-12-28: two wrong messages and three risks of the newspaper").
 - Articles are printed as full articles; what does not fit continues on the next page. The look is round 13's (it replaces the simple layout with posts classified-ad style).
 - An edition is collated once, stored finished, and only displayed after that: opening it again never reads the sites or builds the layout again. Older editions are pruned automatically.
 
@@ -335,7 +335,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 - ~~What goes into the paper when there is more than fits~~ Answered round 9 (pages, not websites, since round 12): the followed pages in turn, the next story from the top of each, until the pages are full.
 - ~~What the stats page shows~~ Answered round 11: see M2, pill, JSON and stats.
 - ~~Whether + can bring up Firefox's permission question from the overlay, and how long capturing 5, 10 and 20 pages takes~~ Answered by the mark test (2026-12-26): it cannot, so +, then Allow on barefeed's own page; 20 pages took 189 s at three at a time; the suggested number stays 20.
-- The real maximum number of newspaper pages (measure).
+- ~~The real maximum number of newspaper pages (measure)~~ Answered 2026-12-28: 50 pages hold (see M2, the newspaper).
 - How long a Generate takes when many articles are opened (measure).
 - A cap on how much is loaded from the followed pages to fill a paper.
 - ~~How the newspaper gets an article's full text when the listing holds only a summary~~ Answered round 9: it opens each article it needs in a tab.

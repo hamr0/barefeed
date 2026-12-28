@@ -15,6 +15,7 @@ export const ART_SHARE = 0.55;            // the most of a page the articles tak
 const COL_HIGH = SHEET.h - SHEET.foot - SHEET.running;
 export const PAGE_AREA = SHEET.cols * COL_HIGH;   // column pixels of one page
 const BLOCK_AREA = ART_SHARE * PAGE_AREA;
+const POST_HIGH = SHEET.h - SHEET.foot - SHEET.mast;   // the shortest whole column, the first page's: no post is taller
 const SHEET_AREA = SHEET.w * SHEET.h;
 const PICTURE_HIGH = 220;                 // the tallest picture of a one-column post
 const HOLE = 24;                          // blank up to this between two things in a column is ordinary spacing
@@ -48,7 +49,7 @@ export async function createLayout({ maxPages, css }) {
   const known = new Map();
 
   function height(story, piece) {
-    const key = [story.id, piece.kind, piece.w, piece.style, piece.span, piece.from, piece.picH].join();
+    const key = [story.id, piece.kind, piece.w, piece.style, piece.span, piece.from, piece.picH, story.blocks?.length].join();
     if (!known.has(key)) {
       const e = box.appendChild(pieceEl(story, piece, { pictures: false }));
       known.set(key, Math.ceil(e.getBoundingClientRect().height));
@@ -280,6 +281,19 @@ export async function createLayout({ maxPages, css }) {
     // an article's height set in one column: what the article blocks have to give it
     return { h: story.blocks.reduce((h, b, i) => h + blockHeight(story, i, 0, wordsOf(b).length), 0) + 120 + (story.pic ? 200 : 0) };
   }
+  // A post of many short lines is under POST_MAX (story.mjs) and still taller than any column, so it could never be placed.
+  // It gives up lines from its end until it fits, and ends in "…"; the line of the link it carries stays.
+  function fitted(story) {
+    if (story.kind !== 'post') return story;
+    const link = story.blocks.filter((b) => b.t === 'link');
+    let out = story;
+    for (let n = story.blocks.length - link.length - 1; n >= 0 && measure(out).h > POST_HIGH; n--) {
+      const kept = story.blocks.slice(0, n);
+      if (n) kept[n - 1] = { ...kept[n - 1], text: `${kept[n - 1].text} …` };
+      out = { ...story, blocks: [...kept, ...link] };
+    }
+    return out;
+  }
   const queue = (to, id) => {
     if (stories.get(id).kind === 'post') to.shorts.push(id);
     else to.arts.push({ id, cur: { b: 0, w: 0 }, from: 0, order: order++ });
@@ -291,7 +305,8 @@ export async function createLayout({ maxPages, css }) {
     pages,
     // how much of the page being made the best trial so far has filled, 0 to 1
     get filled() { return best ? Math.max(0, 1 - best.short) : 0; },
-    add(story) {
+    add(whole) {
+      const story = fitted(whole);
       stories.set(story.id, story);
       sizes.set(story.id, measure(story));
       added.push(story.id);

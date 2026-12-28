@@ -35,11 +35,12 @@ const paper = (vol, extra = {}) => ({ vol, date: new Date(Date.now() - (3 - vol)
 const store = (papers) => ({ papers: { v: 1, vol: papers.length, made: {}, kept: papers.map((p) => ({ vol: p.vol, date: p.date, pages: p.pages.length, posts: p.posts, articles: p.articles })) },
   ...Object.fromEntries(papers.map((p) => [`paper:${p.vol}`, { v: 1, paper: p }])) });
 
-const stub = (data, { granted = true } = {}) => `const data = ${lit(data)}, asked = [];
+const stub = (data, { granted = true, priv = false } = {}) => `const data = ${lit(data)}, asked = [];
   w.browser = {
     storage: { local: { get: async (k) => (k in data ? { [k]: data[k] } : {}), set: async (o) => { Object.assign(data, o); sent.push(['set', o]); } }, onChanged: { addListener: (f) => { w.changed = f; } } },
     permissions: { request: async (o) => { asked.push(o.origins); return ${granted}; } },
-    runtime: { sendMessage: async (m) => { sent.push(m); return true; } },
+    runtime: { sendMessage: async (m) => { sent.push(m); return m.type === 'bf-paper-wake' ? data.making : true; } },
+    extension: { inIncognitoContext: ${priv} },
     tabs: { create: async (o) => { sent.push(['tab', o.url]); } },
   };`;
 const page = (data, steps, { width = 1200, query = '', ...o } = {}) => runExtPage('paper/paper.html', `w.location.hash = ${lit(query)};
@@ -148,6 +149,31 @@ test('Dashboard: a refused permission is said plainly and nothing starts', { ski
   assert.ok(!o.sent.some((m) => m.type === 'bf-paper-start'));
 });
 
+test('Dashboard: in a private window Generate says why no paper is made; nothing is asked, started or stored', { skip: skipChromium }, () => {
+  const o = panel({}, `const s = d.getElementById('pages'); s.value = '12'; s.dispatchEvent(new w.Event('change'));
+    d.getElementById('generate').click(); await tick(); await tick(); out.say = say(); out.asked = asked.length;`, { priv: true });
+  assert.match(o.say, /private window/);
+  assert.equal(o.asked, 0);
+  assert.deepEqual(o.sent.filter((m) => m.type === 'bf-paper-start' || m[0] === 'set'), []);
+});
+
+test('Dashboard: storage failing, the run’s end is shown from the background, not the stale stored copy', { skip: skipChromium }, () => {
+  const o = panel({ making: { v: 1, state: 'running', vol: 2, percent: 40, doing: 'Reading' } }, `
+    w.browser.runtime.sendMessage = async (m) => (m.type === 'bf-paper-wake' ? { v: 1, state: 'failed', vol: 2, reason: 'The newspaper was not saved: the browser could not store it.' } : true);
+    w.changed(); await tick(); await tick(); out.after = [shown('making'), say()];`);
+  assert.deepEqual(o.after, [false, 'No paper was made. The newspaper was not saved: the browser could not store it.']);
+});
+
+test('Dashboard: a Delete that could not be stored is said plainly; a later one that works takes the words away', { skip: skipChromium }, () => {
+  const o = panel(store([paper(1), paper(2)]), `w.confirm = () => true; let works = false;
+    w.browser.runtime.sendMessage = async (m) => (m.type === 'bf-paper-delete' ? works : null);
+    const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+    d.getElementById('paperdelete').click(); await settle(); out.no = [say(), line().slice(0, 6)];
+    works = true; d.getElementById('paperdelete').click(); await settle(); out.yes = say();`);
+  assert.deepEqual(o.no, ['Vol. 2 was not deleted: the browser could not store the change.', 'Vol. 2']);
+  assert.equal(o.yes, '');
+});
+
 test('Dashboard: while a paper is made, its Vol., bar, percent, what it is doing and Stop; after it, how it ended', { skip: skipChromium }, () => {
   const running = { v: 1, state: 'running', vol: 13, percent: 62, doing: 'Reading articles from <b>news.example' };
   const o = panel({ making: running }, `out.idle = shown('paperidle'); out.line = text('#makingline')[0]; out.bar = [d.getElementById('bar').getAttribute('aria-valuenow'), d.querySelector('#bar span').style.width, text('#percent')[0]]; out.doing = text('#doing')[0];
@@ -165,7 +191,7 @@ const dated = (vol) => paper(vol, { date: new Date(2026, 11, 20 + vol, 12).toISO
 const many = (n) => store(Array.from({ length: n }, (_, i) => dated(i + 1)));
 // bg.js stands in: a delete takes the paper out of the stored data and storage says it changed
 const bgDeletes = `const asks = [], answer = { yes: true }; w.confirm = (t) => { asks.push(t); return answer.yes; };
-  w.browser.runtime.sendMessage = async (m) => { sent.push(m); if (m.type === 'bf-paper-delete') { data.papers = { ...data.papers, kept: data.papers.kept.filter((e) => e.vol !== m.vol) }; w.changed(); } return true; };
+  w.browser.runtime.sendMessage = async (m) => { sent.push(m); if (m.type === 'bf-paper-wake') return data.making; if (m.type === 'bf-paper-delete') { data.papers = { ...data.papers, kept: data.papers.kept.filter((e) => e.vol !== m.vol) }; w.changed(); } return true; };
   const links = () => [...d.querySelectorAll('#earlier a')].map((a) => a.textContent), settle = async () => { for (let i = 0; i < 8; i++) await tick(); };`;
 
 test('Dashboard: earlier papers below the latest, newest first, each a link to it and a Delete; hidden with none', { skip: skipChromium }, () => {

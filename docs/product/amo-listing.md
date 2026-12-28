@@ -16,7 +16,7 @@ Barefeed shows what you follow without the noise around it. It runs in your own 
 
 **Read one page.** Press the Barefeed button in the address bar (or Alt+Shift+U). The page is redrawn as a plain column of posts, or as one article. Posts marked Promoted, Sponsored or Ad are left out, and so are reposts and "someone liked this" items, as far as Barefeed can recognise them. Press Esc to get the page back.
 
-**Make a newspaper.** Follow pages with the + button, then press Generate. Barefeed takes the stories from the top of each, in turn, and lays them out as a newspaper of 1 to 50 pages. It is made only when you press the button, and a story printed once is not normally printed again.
+**Make a newspaper.** Follow pages with the + button, then press Generate. Barefeed takes the stories from the top of each, in turn, and lays them out as a newspaper of up to 50 pages. It is made only when you press the button, and a story printed once is not normally printed again.
 
 **What Barefeed does by itself**
 
@@ -39,6 +39,7 @@ To a site, a page Barefeed opens looks like a visit by you. It does not post, li
 
 * Some pages cannot be read. Barefeed says so instead of guessing, and you can only follow a page it has managed to read.
 * A page that loads more only as you scroll can stop early, because a background tab is not drawn. A newspaper can then be shorter than you asked for.
+* A newspaper is only as long as the pages you follow have new stories for. A long one takes time and memory: in our test, 50 pages from twelve public sites took about 23 minutes. After 40 minutes Barefeed stops collecting and prints what it has.
 * Sites change. A page that reads well today may not tomorrow.
 * Some sites block or limit automatic visits, and their terms may not allow them. Follow pages and make papers with that in mind.
 * Barefeed reads the view you are on. For a newest-first feed, choose that view on the site.

@@ -170,9 +170,9 @@ browser.runtime.onMessage.addListener((m, sender) => {
   // the newspaper is for our own pages only, and nothing is made from a private window
   if (m?.type === 'bf-paper-start' && ours(sender)) return sender.tab?.incognito ? Promise.resolve(false) : runner.start({ pages: m.pages, windowId: sender.tab?.windowId });
   if (m?.type === 'bf-paper-stop' && ours(sender)) { runner.stop(); return undefined; }
-  if (m?.type === 'bf-paper-delete' && ours(sender)) return papers.remove(m.vol).catch((e) => console.warn('barefeed: not deleted', e));
-  // the Dashboard asking is enough to wake this script, which marks a run that was cut short (lib/paper/run.mjs)
-  if (m?.type === 'bf-paper-wake' && ours(sender)) return Promise.resolve(true);
+  if (m?.type === 'bf-paper-delete' && ours(sender)) return papers.remove(m.vol).then(() => true, (e) => { console.warn('barefeed: not deleted', e); return false; });
+  // how the run stands; the asking is also what wakes this script, which marks a run that was cut short (lib/paper/run.mjs)
+  if (m?.type === 'bf-paper-wake' && ours(sender)) return runner.state();
   if (m?.type === 'bf-read-link' && ours(sender) && sender.tab) {
     const url = webAddress(m.url);
     if (url) openRead(url.href, sender.tab);

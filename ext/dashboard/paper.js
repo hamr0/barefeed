@@ -1,10 +1,12 @@
 // The papers on the Dashboard: the latest one, links to the earlier ones, Delete, Generate, and while one is being made its
 // bar and Stop. The run itself is the background's (lib/paper/run.mjs, the only writer of "making"), so this page can be closed
-// and opened again; Delete asks bg.js. The one thing written here is the number of pages chosen ("paper-pages").
+// and opened again; Delete asks bg.js. The one thing written here is the number of pages chosen ("paper-pages"), never from a
+// private window.
 import { createPapers } from '../lib/paper/store.mjs';
 import { PAGES, ALL_SITES } from '../lib/paper/run.mjs';
 
-const WAKE = 5000;   // while a paper is made: asking wakes the background, which would mark a run it lost as cut short
+const WAKE = 5000;   // while a paper is made: asking again wakes the background, which would mark a run it lost as cut short
+const PRIVATE = 'barefeed makes no newspaper from a private window, so that nothing from it is stored. Press Generate in an ordinary window.';
 const REFUSED = 'Firefox did not give the permission, so barefeed cannot open the pages.';
 const $ = (id) => document.getElementById(id);
 const papers = createPapers(browser.storage.local);
@@ -12,7 +14,8 @@ const day = (iso, month = 'long') => new Date(iso).toLocaleDateString('en-GB', {
 let beat = null, said = '', latestVol = 0, drawn = '';
 
 const stored = async (key) => (await browser.storage.local.get(key))[key];
-const wake = () => browser.runtime.sendMessage({ type: 'bf-paper-wake' }).catch(() => {});
+// the runner's own word on the run: with storage full or failing, the stored copy stays behind it
+const makingNow = async () => (await browser.runtime.sendMessage({ type: 'bf-paper-wake' }).catch(() => null)) || stored('making');
 
 function why(making) {
   if (making?.state === 'failed') return `No paper was made. ${making.reason}`;
@@ -26,7 +29,8 @@ async function remove(vol) {
   // the keyboard stays at the same place: the next paper's button, else Generate
   const buttons = () => [...document.querySelectorAll('#paperdelete, #earlier button')].filter((b) => !b.closest('[hidden]'));
   const at = buttons().indexOf(document.activeElement);
-  await browser.runtime.sendMessage({ type: 'bf-paper-delete', vol });
+  const gone = await browser.runtime.sendMessage({ type: 'bf-paper-delete', vol });
+  said = gone === false ? `Vol. ${vol} was not deleted: the browser could not store the change.` : '';
   await draw();
   if (at >= 0) (buttons()[at] || buttons().at(-1) || $('generate')).focus();
 }
@@ -52,7 +56,7 @@ function drawEarlier(list) {
 }
 
 async function draw() {
-  const [making, list] = await Promise.all([stored('making'), papers.list().catch(() => [])]);
+  const [making, list] = await Promise.all([makingNow(), papers.list().catch(() => [])]);
   const running = making?.v === 1 && making.state === 'running', latest = list[0];
   drawEarlier(list.slice(1));
   $('paperidle').hidden = running;
@@ -63,7 +67,7 @@ async function draw() {
     $('bar').firstElementChild.style.width = `${making.percent}%`;
     $('percent').textContent = `${making.percent}%`;
     $('doing').textContent = making.doing || '';
-    beat ||= setInterval(wake, WAKE);
+    beat ||= setInterval(draw, WAKE);
     return;
   }
   clearInterval(beat);
@@ -80,6 +84,7 @@ async function draw() {
 }
 
 async function generate() {
+  if (browser.extension.inIncognitoContext) { said = PRIVATE; await draw(); return; }
   let allowed = false;
   try { allowed = await browser.permissions.request({ origins: ALL_SITES }); } catch { /* treated as refused */ }   // asked right in the click
   said = allowed ? '' : REFUSED;
@@ -94,12 +99,11 @@ async function generate() {
 async function setUp() {
   const chosen = Number(await stored('paper-pages')) || PAGES.from;
   $('pages').replaceChildren(...Array.from({ length: PAGES.most }, (_, i) => { const o = new Option(String(i + 1), String(i + 1)); o.selected = i + 1 === chosen; return o; }));
-  $('pages').addEventListener('change', () => browser.storage.local.set({ 'paper-pages': Number($('pages').value) }));
+  $('pages').addEventListener('change', () => { if (!browser.extension.inIncognitoContext) browser.storage.local.set({ 'paper-pages': Number($('pages').value) }); });
   $('generate').addEventListener('click', generate);
   $('paperdelete').addEventListener('click', () => remove(latestVol));
   $('stop').addEventListener('click', () => browser.runtime.sendMessage({ type: 'bf-paper-stop' }));
   browser.storage.onChanged.addListener(() => draw());
-  await wake();
   await draw();
 }
 setUp().catch((e) => console.warn('barefeed: the newspaper part did not start', e));

@@ -966,3 +966,20 @@ A post matches an earlier one by its address or by its words. An `#anchor` is pa
 - **A project name of one to three letters** was too short to count as a title, so the card linked the owner. A link that reads exactly as its address, under the chosen bare name, now takes the link.
 - Saved development pages (sealed and held-out not opened; 41 of 43 read, two time out or give nothing before and after): 13 lone "comments" lines gone from the saved DEV preview, two "upvotes comments" lines lost their second word on a saved Reddit page, no other line or link changed. No saved page holds the new time forms; they rest on invented text. Live signed-out Codeberg explore page: 19 of 20 cards link the project.
 - Still wrong: a card with no heading can take a longer link written in its description (1 of 20 on live Codeberg); the labelled route's one-line-per-leaf fallback still keeps "reactions" and "comments"; DEV was not loaded live (it is on the held-out list).
+
+## 2026-12-28: two wrong messages and three risks of the newspaper, before the first release
+
+**Fixed.** (1) Generate in a private window said a paper might already be printing; the Dashboard now says that none is made from a private window, and no longer stores the chosen page count there. (2) A post of many short lines passes `POST_MAX` and was still taller than any column: it was never placed, and alone it gave "an earlier paper has printed everything". The layout now takes lines off its end until it fits the first page's column, ends it in "…" and keeps its link line. (3) With storage failing, the Dashboard stayed on "Printing" for good (seen on a real full disk), or showed nothing, and a failed Delete was silent. The Dashboard now asks the runner for its state instead of reading the stored copy, `start()` answers only once the run is told, and Delete says when it could not be stored.
+
+**Firefox killed midway** (Developer Edition 163 with the unsigned add-on installed for good, a throwaway profile with session restore on, `kill -9`, three runs; release Firefox refuses an unsigned install). barefeed's background tab and own window come back with their mute and its reason; the start-up sweep closed them in all three, left the user's tabs (one muted by hand) and the run read as interrupted; a new Generate finished. With the sweep switched off both came back, so the run can fail. Not covered: a kill between opening a tab and muting it, and a session so large that tabs are restored after the background has started.
+
+**Storage full** (throwaway profile on a small tmpfs of its own, filled to the last byte). Nothing stored before was lost or half written, + said it could not be saved, and with room again Generate and Delete worked. Unfollow and Clear still fail without a word (what they would remove stays on screen).
+
+**50 pages** (headless Firefox 162; the machine is shared).
+
+| Run | Result |
+|---|---|
+| 16 invented followed pages, everything already in the page | 50 of 50 pages in 2.6 min; 899 posts, 38 articles; memory of all Firefox processes 1.2 GB before, 1.8 GB peak; paper 0.73 MB as JSON; opens in 0.6 s, page turn 47 ms |
+| 12 public sites, signed out | 50 of 50 pages in 22.5 min; 807 posts, 31 articles; memory 1.2 GB before, 3.6 GB peak; paper 0.78 MB as JSON; opens in 0.4 s, page turn 87 ms; worst page 33 % blank; DW and LWN not read, Mastodon and Phoronix not further down |
+
+Seven kept papers of this size are about 5.5 MB as JSON (11 MB was the whole extension storage folder on disk after the public run, 2.3 MB after the invented one). "Up to 50" holds as a ceiling when the followed pages have enough new stories; it is not a promise for a few pages or a second paper the same day.

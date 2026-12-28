@@ -79,9 +79,12 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
       close: () => { log.closed++; },
     };
   };
+  // every write to storage fails, until it is given room again
+  const room = browser.storage.local.set;
+  const fail = (on) => { browser.storage.local.set = on ? async () => { throw new Error('QuotaExceededError'); } : room; };
   const papers = createPapers(browser.storage.local);
   const runner = () => createRunner({ browser, checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) });
-  return { browser, data, log, papers, runner, parts: { checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) }, full: () => { quota = true; } };
+  return { browser, data, log, papers, runner, parts: { checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) }, full: () => { quota = true; }, fail };
 }
 const make = async (w, pages = 2, runner = w.runner()) => { await runner.start({ pages, windowId: 1 }); await runner.idle(); return w.data.making; };
 const paperOf = (w, vol) => w.data[`paper:${vol}`].paper;
@@ -184,6 +187,27 @@ timed('the size asked for is kept between 1 and 50 pages; a long run keeps the b
   assert.ok(w.log.beats >= 2, String(w.log.beats));
 });
 
+timed('storage failing from the first write: the run still says where it is and why it ended; nothing stored is lost; a later try works', async () => {
+  const w = world(), runner = w.runner();
+  await make(w, 2, runner);
+  const before = structuredClone(w.data);
+  w.fail(true);
+  assert.equal(await runner.start({ pages: 2, windowId: 1 }), true);
+  assert.deepEqual([(await runner.state()).state, (await runner.state()).vol], ['running', 2]);
+  await runner.idle();
+  assert.deepEqual([(await runner.state()).state, (await runner.state()).reason], ['failed', 'The newspaper was not saved: the browser could not store it.']);
+  assert.deepEqual(w.data, before);
+  w.fail(false);
+  await make(w, 2, runner);
+  assert.deepEqual([w.data.making.state, w.data.making.vol, (await runner.state()).state], ['done', 2, 'done']);
+});
+
+timed('a background started again with storage still full says the run was cut short', async () => {
+  const w = world({ store: { making: { v: 1, state: 'running', vol: 3, percent: 40, doing: 'Reading' } } });
+  w.fail(true);
+  assert.equal((await w.runner().state()).state, 'interrupted');
+});
+
 // ---- bg.js: who may ask, and the link that opens in barefeed's article view ----
 const BG = fs.readFileSync(new URL('../bg.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
 function background() {
@@ -239,6 +263,18 @@ function wired(w) {
 }
 const entry = (w, name) => w.data.follows.pages.find((p) => p.name === name);
 const noted = (w) => w.data.follows.pages.filter((p) => 'unread' in p).map((p) => p.name);
+
+timed('bg: a Delete that cannot be stored answers false and leaves the paper; later it works', async () => {
+  const w = world(), bg = wired(w);
+  await bg.start();
+  await bg.idle();
+  w.fail(true);
+  assert.equal(await bg.send({ type: 'bf-paper-delete', vol: 1 }), false);
+  assert.equal(w.data.papers.kept.length, 1);
+  w.fail(false);
+  assert.equal(await bg.send({ type: 'bf-paper-delete', vol: 1 }), true);
+  assert.equal(w.data.papers.kept.length, 0);
+});
 
 timed('note: a page that could not be read gets the reason and date; a later run that reads it takes them away', async () => {
   const sites = { a: 40, b: 'The page showed no posts.' }, w = world({ sites }), bg = wired(w);

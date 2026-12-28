@@ -133,6 +133,19 @@ test('when the stories run out the paper is shorter and its last page ends level
   assert.ok(Math.max(...o.ends) < 900, `ends ${o.ends}`);
 });
 
+test('a post of many short lines, taller than any column, is printed cut to fit, its link kept', { skip: skipChromium }, () => {
+  const o = run(`const lines = Array.from({ length: 150 }, (_, i) => ({ t: 'li', text: 'item ' + i })), link = { t: 'link', text: 'far.example', url: 'https://far.example/s' };
+    const tall = { id: 's1', kind: 'post', source: 'Feed', by: 'A Writer', url: 'https://a.example/1', blocks: [...lines, link] };
+    const r = await setPaper(2, ((q) => () => q.shift())([tall]));
+    const got = r.result.stories.s1?.blocks || [];
+    return { ...check(r), n: got.length, last: got.at(-2)?.text, kind: got.at(-1)?.t, h: r.result.pages[0]?.pieces.find((p) => p.id === 's1')?.h, whole: tall.blocks.length };`);
+  assert.deepEqual([o.bad, o.pages, o.posts, o.whole], [[], 1, 1, 151]);
+  assert.ok(o.n > 30 && o.n < 151, String(o.n));
+  assert.match(o.last, /^item \d+ …$/);
+  assert.equal(o.kind, 'link');
+  assert.ok(o.h > 1000 && o.h <= 1400 - 40 - 214, String(o.h));
+});
+
 // ---- the runner and the layout together: how full the pages are, and what it costs to fill them ----
 // in the page: the real runner over invented followed pages. sources = { name: [tall|short, how many posts] }; papers: made in turn
 const RUNNER = `

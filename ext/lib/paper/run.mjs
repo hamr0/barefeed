@@ -1,8 +1,9 @@
 // Making a newspaper, in the background, one at a time: read the followed pages, open each article, set the pages, store the
 // paper. The only writer of "making" (storage.local), which the Dashboard draws:
 //   { v: 1, state: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted', vol, percent, doing, reason }
+// state() gives the same from memory, which is right also when storage could not be written; the Dashboard asks for it.
 // Tabs are the checker's (lib/follow/check.mjs), the choosing is choose.mjs, the pages are layout.mjs, the store is store.mjs.
-//   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), idle() }
+//   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), state(), idle() }
 //     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
 import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, webUrl } from './story.mjs';
@@ -230,11 +231,12 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const run = (current = { stop });
       const size = Math.min(PAGES.most, Math.max(1, Math.floor(Number(pages)) || PAGES.from));
       const beat = setInterval(() => browser.runtime.getPlatformInfo(), BEAT);
+      let vol = 0;
+      // start() answers only once the run is told, so whoever asks next sees it even if nothing can be stored
+      const begun = (async () => { vol = await papers.nextVol(); await tell({ state: 'running', vol, percent: 0, doing: 'Starting', reason: '' }); })();
       run.done = (async () => {
-        let vol = 0;
         try {
-          vol = await papers.nextVol();
-          await tell({ state: 'running', vol, percent: 0, doing: 'Starting', reason: '' });
+          await begun;
           await make({ pages: size, windowId }, stop.signal);
           await tell({ state: 'done', percent: 100, doing: '' });
         } catch (e) {
@@ -248,9 +250,11 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
           current = null;
         }
       })();
+      await begun.catch(() => {});
       return true;
     },
     stop() { current?.stop.abort(); },
+    state: async () => { await recovered; return shown; },
     idle: async () => { await recovered; await current?.done; await writing; },
   };
 }
