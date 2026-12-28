@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "barefeed preview",
-  "version": "0.2.0",
-  "description": "Preview: reads the page you are on and shows just the posts in a clean layer. Nothing leaves your browser.",
+  "name": "Barefeed",
+  "version": "1.0.0",
+  "description": "Read a page as clean posts or an article, and make a newspaper from the pages you follow. No ads, no account.",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "96": "icons/icon-96.png", "128": "icons/icon-128.png" },
   "browser_specific_settings": {
-    "gecko": { "id": "barefeed-preview@local", "strict_min_version": "148.0", "data_collection_permissions": { "required": ["none"] } }
+    "gecko": { "id": "barefeed@hamr0.github.io", "strict_min_version": "148.0", "data_collection_permissions": { "required": ["none"] } }
   },
-  "action": { "default_title": "Barefeed", "default_popup": "popup/popup.html", "default_area": "navbar", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "action": { "default_title": "barefeed", "default_popup": "popup/popup.html", "default_area": "navbar", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
   "page_action": { "default_title": "barefeed: read this page (Alt+Shift+U)", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }, "show_matches": ["http://*/*", "https://*/*"] },
   "background": { "scripts": ["bg.js"], "type": "module" },
   "permissions": ["activeTab", "scripting", "storage"],

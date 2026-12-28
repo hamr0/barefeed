@@ -243,7 +243,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       if (s.fallback) return { tag: TAG_RSS, text: `This page is many sections (${s.check.problems.join('; ')}); showing its RSS feed.`, tone: 'warn', action: { label: 'Show page reading anyway', fn: () => handlers.usePage() } };
       return { tag: TAG_RSS, text: "Read from this site's RSS feed", tone: 'info' };
     }
-    const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read in preview). ` : '';
+    const proto = s.detected.route === 2 ? `Open protocol detected: ${NETWORKS[s.detected.network] || s.detected.network} (not read as a protocol). ` : '';
     if (s.failed) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
     if (!s.page || !s.stats) return { tag: '', text: proto + 'Reading the page...', tone: 'info' };
     if (!s.posts.length) return { tag: '', text: proto + 'Nothing could be read from this page', tone: 'warn' };
@@ -304,7 +304,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     return why ? { state: 'off', why } : { state: 'on' };
   };
   const info = () => ({ follow: followButton(), pill: pill(), progress: s.progress, stats: s.stats, timings, detectedNote: detectedNote(), feedUrl: s.detected.route === 1 ? s.detected.feedUrl : null, mode: s.mode, canMore: s.mode === 'page' && !!s.stats && !s.single, notes: s.loadNote ? [...s.notes, s.loadNote] : s.notes, caption: caption(), moreLabel: `Load ${target} more`, loading: s.loading });
-  const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (not used in the preview)` : 'no feed advertised');
+  const detectedNote = () => (s.detected.route === 1 ? `advertises a feed: ${s.detected.feedUrl}` : s.detected.route === 2 ? `open protocol: ${s.detected.network} (the protocol is not used)` : 'no feed advertised');
   const refresh = () => layer.setStrip(info());
   const show = (list, stats) => {
     const t = performance.now();

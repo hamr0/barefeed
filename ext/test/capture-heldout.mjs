@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { treeTextFromPage } from '../lib/extract/tree.mjs';
+import { treeTextFromPage } from './helpers.mjs';
 
 const [site, url, screensArg] = process.argv.slice(2);
 if (!site || !url) { console.error('usage: capture-heldout.mjs <site> <url> [screens]'); process.exit(2); }

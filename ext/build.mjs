@@ -1,7 +1,8 @@
 // Generates ext/vendor/ from barebrowse's page-side tree code, so there is one source of truth, then bundles the page-side
 // code (layer/run.mjs + ext/lib + vendor) into ext/dist/barefeed.js, the one script the extension injects. Stdlib only.
 // Run: node ext/build.mjs   (vendor/ and dist/ are gitignored)
-// barebrowse source: $BAREBROWSE_SRC, else a sibling checkout (../../barebrowse/src), else m0/node_modules.
+// barebrowse source: $BAREBROWSE_SRC, else the version pinned in package.json (ext/node_modules, after npm ci), else a sibling
+// checkout (../../barebrowse/src), else m0/node_modules.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -10,9 +11,9 @@ import { bundle } from './bundle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, 'vendor');
-const BB = [process.env.BAREBROWSE_SRC, path.join(HERE, '..', '..', 'barebrowse', 'src'), path.join(HERE, '..', 'm0', 'node_modules', 'barebrowse', 'src')]
+const BB = [process.env.BAREBROWSE_SRC, path.join(HERE, 'node_modules', 'barebrowse', 'src'), path.join(HERE, '..', '..', 'barebrowse', 'src'), path.join(HERE, '..', 'm0', 'node_modules', 'barebrowse', 'src')]
   .filter(Boolean).find((d) => fs.existsSync(path.join(d, 'ax-snapshot.js')));
-if (!BB) { console.error('barebrowse/src not found: set BAREBROWSE_SRC or check out barebrowse next to this repo'); process.exit(1); }
+if (!BB) { console.error('barebrowse/src not found: run npm ci in ext/, set BAREBROWSE_SRC, or check out barebrowse next to this repo'); process.exit(1); }
 // Other processes (the test files run in parallel) read vendor/ and dist/ while this runs: never remove them, and replace each file
 // in one step (write beside, rename over), so a reader sees the old file or the new one, never a missing or half-written one.
 const put = (file, data) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, data); fs.renameSync(tmp, file); };

@@ -57,8 +57,8 @@ test('read: a failed one is visible, on the toolbar button and the address bar b
   }
 });
 
-test('manifest: 0.2.0, the two buttons, one shortcut without B, no new permission, the popup and font files exist', () => {
-  assert.equal(manifest.version, '0.2.0');
+test('manifest: 1.0.0, the two buttons, one shortcut without B, no new permission, the popup and font files exist', () => {
+  assert.equal(manifest.version, '1.0.0');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.page_action.show_matches, ['http://*/*', 'https://*/*']);
@@ -92,7 +92,7 @@ const popup = ({ url = 'https://a.example/x', probe = 'ok' } = {}, steps = '', o
   w.browser = {
     tabs: { query: async () => [{ id: 7, url: ${JSON.stringify(url)} }], create: async (o) => { log.push(['tab', o.url.split('/').slice(-2).join('/')]); } },
     scripting: { executeScript: async (o) => { log.push(['probe', o.target.tabId]); ${probe === 'throw' ? "throw new Error('no');" : probe === 'none' ? 'return [];' : probe === 'error' ? "return [{ error: { message: 'no' } }];" : 'return [{ result: true }];'} } },
-    runtime: { sendMessage: async (m) => { log.push(m); }, openOptionsPage: async () => { log.push('options'); }, getManifest: () => ({ version: '0.2.0' }) },
+    runtime: { sendMessage: async (m) => { log.push(m); }, openOptionsPage: async () => { log.push('options'); }, getManifest: () => ({ version: '1.0.0' }) },
   };`, `paint(); const read = d.getElementById('read'); out.disabled = read.disabled; out.focus = d.activeElement.textContent.trim().replace(/\\s+/g, ' ');
   out.rows = text('button, a').map((t) => t.replace(/\\s+/g, ' ')); out.version = text('.version')[0]; out.title = text('h1')[0];
   ${steps}
@@ -100,7 +100,7 @@ const popup = ({ url = 'https://a.example/x', probe = 'ok' } = {}, steps = '', o
 
 test('popup: Read first with the focus, then Dashboard; the version from the manifest; it closes after a choice', { skip: skipChromium }, () => {
   const o = popup({}, `read.click(); await tick();`);
-  assert.deepEqual([o.title, o.rows, o.version, o.disabled, o.focus], ['Barefeed', ['Read this page', 'Newspaper ›', 'Dashboard ›'], 'v0.2', false, 'Read this page']);
+  assert.deepEqual([o.title, o.rows, o.version, o.disabled, o.focus], ['Barefeed', ['Read this page', 'Newspaper ›', 'Dashboard ›'], 'v1.0', false, 'Read this page']);
   assert.deepEqual(o.log, [['probe', 7], { type: 'bf-read', tabId: 7 }, 'close']);
   assert.ok(o.wide <= 260, `scroll width ${o.wide}`);
   const d = popup({}, `d.getElementById('dashboard').click(); await tick();`);
@@ -116,14 +116,14 @@ test('popup: Read is greyed out where the page cannot be read, and the keyboard 
 });
 
 test('popup: the keyboard is not pulled back when it has moved on while the page was being asked', { skip: skipChromium }, () => {
-  const slow = `w.browser = { tabs: { query: async () => [{ id: 7, url: 'https://a.example/' }] }, scripting: { executeScript: () => new Promise((r) => { w.answer = r; }) }, runtime: { getManifest: () => ({ version: '0.2.0' }) } };`;
+  const slow = `w.browser = { tabs: { query: async () => [{ id: 7, url: 'https://a.example/' }] }, scripting: { executeScript: () => new Promise((r) => { w.answer = r; }) }, runtime: { getManifest: () => ({ version: '1.0.0' }) } };`;
   const o = runExtPage('popup/popup.html', FRAMES + slow, `const dash = d.getElementById('dashboard'); dash.focus(); w.answer([{ result: true }]); await tick(); paint(); out.kept = d.activeElement === dash; out.disabled = d.getElementById('read').disabled;`);
   assert.deepEqual([o.kept, o.disabled], [true, false]);
 });
 
 test('popup: a focus() Firefox ignores because the popup is not laid out yet is tried again', { skip: skipChromium }, () => {
   const late = runExtPage('popup/popup.html', `${FRAMES} let ignored = 0; const real = w.HTMLElement.prototype.focus; w.HTMLElement.prototype.focus = function () { if (ignored < 3) { ignored++; return; } real.call(this); };
-    w.browser = { tabs: { query: async () => [{ id: 7, url: 'https://a.example/' }] }, scripting: { executeScript: async () => [{ result: true }] }, runtime: { getManifest: () => ({ version: '0.2.0' }) } };`,
+    w.browser = { tabs: { query: async () => [{ id: 7, url: 'https://a.example/' }] }, scripting: { executeScript: async () => [{ result: true }] }, runtime: { getManifest: () => ({ version: '1.0.0' }) } };`,
     `out.before = [d.activeElement.id, frames.length]; out.painted = paint(); out.focused = d.activeElement.id; out.asked = frames.length;`);
   // the first try and two frames are ignored, the third frame takes, and no other is asked for
   assert.deepEqual([late.before, late.painted, late.focused, late.asked], [['', 1], 3, 'read', 0]);

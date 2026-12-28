@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { bundle } from '../bundle.mjs';
 import { relTime, samePage } from '../lib/extract/fields.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
-import { createFeedSession, readFields, treeTextFromPage } from '../lib/extract/index.mjs';
-import { FIX } from './helpers.mjs';
+import { createFeedSession, readFields } from '../lib/extract/index.mjs';
+import { FIX, treeTextFromPage } from './helpers.mjs';
 import { runInPage, runInLivePage, skipChromium } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -299,7 +299,7 @@ test('a list item of a post keeps its links: beside its own words, or alone in a
 
 test('caption: open protocol detected is said, and not read', { skip: skipChromium || skipBuild || need(path.join(FIX, 'bsky', 'page.html')) }, () => {
   const o = runInPage(clean(path.join(FIX, 'bsky', 'page.html')), scenario(caps), { base: 'https://bsky.app/profile/someone.bsky.social' });
-  assert.match(o.caption, /^Open protocol detected: Bluesky \(not read in preview\)\. Read from the page/);
+  assert.match(o.caption, /^Open protocol detected: Bluesky \(not read as a protocol\)\. Read from the page/);
   assert.equal(o.tag, 'Page · DOM');
 });
 

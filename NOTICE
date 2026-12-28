@@ -1,0 +1,31 @@
+Barefeed
+Copyright 2026 hamr0
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+The full text is in the file LICENSE, or at
+https://www.apache.org/licenses/LICENSE-2.0
+
+The extension contains the work of others, listed below. The paths are
+those inside the extension package.
+
+Mozilla Readability 0.6.0 (inside dist/barefeed.js, unmodified)
+  Copyright (c) 2010 Arc90 Inc
+  Apache License 2.0: licenses/readability-LICENSE.md, full text in LICENSE
+  https://github.com/mozilla/readability/tree/0.6.0
+
+barebrowse 0.31.1 (parts of it inside dist/barefeed.js)
+  Copyright 2026 hamr0
+  Apache License 2.0: licenses/barebrowse-LICENSE, licenses/barebrowse-NOTICE
+  https://github.com/hamr0/barebrowse/tree/v0.31.1
+
+Chomsky 2.3, the masthead font (font/Chomsky.otf, unmodified)
+  Copyright (c) 2019-2021, Fredrick Brennan
+  SIL Open Font License 1.1: font/LICENSE.txt
+  https://github.com/ctrlcctrlv/chomsky/tree/v2.3
+
+The word "Barefeed" and its letter "b" as drawn outlines (made from the
+glyphs of Chomsky, in dist/barefeed.js from layer/wordmark.mjs; the icons
+in icons/ show the same letter)
+  Derived from Chomsky, so under the SIL Open Font License 1.1:
+  font/LICENSE.txt

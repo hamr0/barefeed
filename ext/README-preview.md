@@ -1,6 +1,6 @@
-# barefeed preview (Firefox)
+# Barefeed (Firefox): how it works
 
-A preview to try the reader yourself. It reads the page you are on and draws just the posts over it. What is stored stays in this browser: a small set of counts (see The Dashboard), the list of pages you follow (see Following pages) and the last 7 newspapers (see The newspaper). Nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, when you follow a page one visit by barefeed to that page to check it, and, when you press Generate, the followed pages, their articles and their pictures.
+The reader in detail. It reads the page you are on and draws just the posts over it. What is stored stays in this browser: a small set of counts (see The Dashboard), the list of pages you follow (see Following pages) and the last 7 newspapers (see The newspaper). Nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, when you follow a page one visit by barefeed to that page to check it, and, when you press Generate, the followed pages, their articles and their pictures.
 
 ## Build
 
@@ -8,7 +8,7 @@ A preview to try the reader yourself. It reads the page you are on and draws jus
 node ext/build.mjs
 ```
 
-Needs the barebrowse source next to this repo (`../barebrowse/src`) or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. No npm install.
+Needs barebrowse: `npm ci` in `ext/` (the version pinned in `package.json`), its source next to this repo (`../barebrowse/src`), or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. The files for addons.mozilla.org are made by `node ext/pack.mjs` (see `BUILD.md`).
 
 ## Load in Firefox
 
@@ -28,7 +28,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 3. Esc, the Close button, or pressing Read again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
 5. If the site advertises a feed, "Use this site's feed" appears in the bar and redraws from that feed. "Read the page again" goes back.
-6. A page that fails the preview's self-check (see below) and advertises a feed opens on that feed, with a pill marked as a warning; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with a pill marked as a warning.
+6. A page that fails the self-check (see below) and advertises a feed opens on that feed, with a pill marked as a warning; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with a pill marked as a warning.
 7. If nothing passes, you get a "Can't read this page cleanly" panel instead of an empty layer, and the pill says "Nothing could be read".
 8. A page that is one post or article (a news story, a blog post, a job posting, a Reddit post page) is read as one card by Mozilla Readability (the engine of Firefox Reader View, vendored from barebrowse by `node ext/build.mjs`): the title, the line beside it (byline, place, team), the main text with its headings, the pictures in place, a video still or player, the page's own button (Apply), and the link to the original. Readability's HTML is never inserted: its text, headings, links, emphasis, lists, quotes, tables, code blocks (line breaks and indentation kept) and picture addresses are rebuilt as plain nodes. A page counts as an article when Readability finds a long readable text and the page says article (og:type, or the text sits in one `<article>`), or when it says nothing and the list reading is small next to the text. A related-stories list, comments or a sidebar no longer win; a feed of long posts stays a feed.
 
@@ -85,7 +85,7 @@ The first line of the details says what was drawn and from where. It starts with
 | Pill | Rendered |
 |---|---|
 | RSS | the site's feed (also while the quality floor shows the feed) |
-| Protocol | reserved for a protocol route that is actually read; the preview reads none, so it never shows yet |
+| Protocol | reserved for a protocol route that is actually read; none is yet, so it never shows |
 | Page · labelled | route 3, the tree finder |
 | Page · DOM | route 4, repeated blocks |
 | Article | Readability, or a single post |
@@ -96,7 +96,7 @@ A detected-but-unread protocol keeps its note in the text and the pill shows wha
 - "Read from the page — labelled feed (tree finder)": route 3, a page that labels its posts.
 - "Read from the page — repeated blocks (DOM shape)": route 4, found from the page's repeated blocks.
 - "Article (Readability)": one article or post page, read by Readability (no "Load more").
-- "Open protocol detected: Bluesky (not read in preview)": the page is on an open protocol (Bluesky, Mastodon); the preview does not use it and shows the page reading, said in front of the caption.
+- "Open protocol detected: Bluesky (not read as a protocol)": the page is on an open protocol (Bluesky, Mastodon); barefeed does not use the protocol and shows the page reading, said in front of the caption.
 - "This page is many sections (...); showing its RSS feed. [Show page reading anyway]": the page reading failed the self-check and the feed took over.
 - "...Warning: this reading may be unreliable (...)": the page reading failed the self-check and there is no feed to fall back to.
 
@@ -112,13 +112,13 @@ Part of the details behind the pill.
 - found: items seen before any filter. kept: posts drawn.
 - author / text / picture / link / time: how many kept posts have that field.
 - dropped: per filter. ads, social (likes/commented activity), repost, notfollowed, nonpost (no author, time or link), offcolumn, unlabelled.
-- site: whether the page advertises a feed or an open protocol (Bluesky, Mastodon; the preview does not use protocols).
+- site: whether the page advertises a feed or an open protocol (Bluesky, Mastodon; barefeed does not use protocols yet).
 - timings in ms: injection (click to script running), finding the feed (reading what the page advertises), reading posts (the extractor), drawing (building the cards). Use them to judge loading speed.
 
 ## Known limits
 
 - Time is not a focus: relative times ("3 hours ago") are shown as the page gives them.
-- X and LinkedIn: set the chronological view by hand first (X "Following", LinkedIn "Recent"). The preview reads the view you are on and does not switch it.
+- X and LinkedIn: set the chronological view by hand first (X "Following", LinkedIn "Recent"). barefeed reads the view you are on and does not switch it.
 - Pictures are fetched by the browser from the site's own servers, like on the page. The one exception: a card whose link is a YouTube video (watch, shorts, embed, live, youtu.be) and that has no picture of its own shows YouTube's published still for that video (i.ytimg.com/vi/<id>/hqdefault.jpg), so that request goes to YouTube. The table of such hosts is ext/lib/extract/video-still.mjs; Vimeo and others publish no fixed still address and are not in it. On a video page, cards that link back to that same video (its comments) get neither still nor video box.
 - Load more waits about a second per round, longer on each round that brings nothing (a slow page is not an empty page); a slow site may still need another press of "Load 50 more".
 - A list that grows by adding a new container after the last one (a result list that appends a section per batch) is read as one list: later reads also look at containers that stand where the learned one stands (same tag, same tag chain).

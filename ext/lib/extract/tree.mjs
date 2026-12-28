@@ -53,14 +53,3 @@ export const nodeName = (n) => {
   if (!t) walk(n, (x) => { if (!t && x.role === 'StaticText' && x.name.trim()) t = squash(x.name); });
   return t;
 };
-
-// Live page -> tree text. axJson = the JSON string vendor/ax-inpage.js returns in the page.
-// prune/aria are barebrowse's own modules (ext/vendor/, built by ext/build.mjs); loaded on demand so the pure
-// modules stay importable (and testable) without the build.
-export async function treeTextFromPage(axJson) {
-  const { prune } = await import('../../vendor/prune.js');
-  const { formatTree } = await import('../../vendor/aria.js');
-  const { tree } = typeof axJson === 'string' ? JSON.parse(axJson) : axJson;
-  const pruned = prune(tree, { mode: 'read' });
-  return pruned ? formatTree(pruned) : '';
-}

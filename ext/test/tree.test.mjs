@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseTree, textOf, hasLink, findByRef, firstHeading, undouble, nodeName, treeTextFromPage } from '../lib/extract/tree.mjs';
+import { parseTree, textOf, hasLink, findByRef, firstHeading, undouble, nodeName } from '../lib/extract/tree.mjs';
+import { treeTextFromPage } from './helpers.mjs';
 
 const T = ['- main [ref=1]', '  - article [ref=2]', '    - heading "Title" [level=2] [ref=3]', '    - StaticText "Hello" [ref=4]', '    - link "Go \\"there\\"" [ref=5]', '      - StaticText "world" [ref=6]', '  - tab "On" [selected, expanded=false] [ref=7]'].join('\n');
 

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { treeTextFromPage } from '../lib/extract/tree.mjs';
+import { treeTextFromPage } from './helpers.mjs';
 import { pageSignals, detectRoute } from '../lib/routes/detect.mjs';
 import { CORPUS, RESERVE } from './survey-corpus.mjs';
 

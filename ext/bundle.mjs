@@ -7,19 +7,24 @@
 // Import cycles and top-level destructuring are refused. `prologue` is code placed outside the modules (globals they may use).
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const IMPORT = /^import\s+\{([^}]*)\}\s+from\s+'(\.[^']*)';?\s*$/;
 const DECL = /^(?:async\s+function\*?|function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/;
+
+// file names in the output and in errors are relative to ext/, never to the folder the build is run from
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const rel = (file) => path.relative(HERE, file).split(path.sep).join('/');
 
 export function bundle(entry, { prologue = '' } = {}) {
   const ids = new Map(), visiting = new Set(), out = [];
   const visit = (file) => {
     if (ids.has(file)) return ids.get(file);
-    if (visiting.has(file)) throw new Error(`import cycle through ${path.relative(process.cwd(), file)}`);
+    if (visiting.has(file)) throw new Error(`import cycle through ${rel(file)}`);
     visiting.add(file);
     const body = [], names = [];
     for (const [i, line] of fs.readFileSync(file, 'utf8').split('\n').entries()) {
-      const where = `${path.relative(process.cwd(), file)}:${i + 1}`;
+      const where = `${rel(file)}:${i + 1}`;
       if (/^import\b/.test(line)) {
         const m = line.match(IMPORT);
         if (!m) throw new Error(`unsupported import at ${where}: ${line}`);
@@ -39,7 +44,7 @@ export function bundle(entry, { prologue = '' } = {}) {
     visiting.delete(file);
     const id = ids.size;
     ids.set(file, id);   // numbered after its imports, so every __mN used above is already defined
-    out.push(`// ---- ${path.relative(process.cwd(), file)} ----\nconst __m${id} = (() => {\n${body.join('\n')}\nreturn { ${names.join(', ')} };\n})();`);
+    out.push(`// ---- ${rel(file)} ----\nconst __m${id} = (() => {\n${body.join('\n')}\nreturn { ${names.join(', ')} };\n})();`);
     return id;
   };
   visit(path.resolve(entry));

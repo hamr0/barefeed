@@ -20,7 +20,7 @@ barefeed reads the page you are logged in to the way [barebrowse](https://github
 
 ## Status
 
-**Work in progress.** There is no packaged release yet. A preview extension that reads the page you are on can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). In your browser it stores only the pages you follow and a few counts.
+**Work in progress.** It is not on addons.mozilla.org yet. The extension can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). In your browser it stores the pages you follow, a few counts and your last 7 newspapers.
 
 Module 0, the extractor test, passed on Reddit, X and LinkedIn, logged in, on their chronological views. LinkedIn items link to the author, not the post.
 
@@ -28,20 +28,18 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 
 ## How it works
 
-This is the design of the finished extension. The preview does the page reading (and falls back to a page's own feed) and follows pages; the newspaper and storage of posts come later.
-
 - **Two products.** A switch view: one click cleans up the page or article you are on. A newspaper: made only when you press Generate, from the pages you follow.
 - **The page first.** barefeed finds the repeated post blocks on the page and keeps author, text, pictures, link and time.
 - **The feed as backup.** A site's feed (RSS, Atom, JSON Feed) is used when its page cannot be read.
-- **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Posts are sorted by post time; the newspaper takes stories from your websites in turn.
+- **Your chronological view.** Reddit sorted New, X Following, LinkedIn Most recent first. Posts show in the order the page gives them; the newspaper takes stories from your websites in turn.
 - **Show what the feed shows.** Long posts stay cut where the site cuts them; click through to read the rest. The newspaper prints articles in full. Posts keep their lists, bold, links, quotes and code. A plain video file (mp4, webm, ogg) plays in the card; streaming video stays a picture and a link back.
-- **Stays in your browser.** What barefeed remembers is one small local file (JSON). The last 7 newspapers are kept.
+- **Stays in your browser.** What barefeed remembers is kept in the extension's local storage, the last 7 newspapers included.
 
 ## What it will not do
 
 - Post, like, reply or write anything to a site. It only reads.
 - Use AI, a server, an account or a paid service.
-- Sync across devices, run on a phone, or run in Chrome.
+- Sync across devices, run on a phone, or run in Chrome (yet).
 - Play streaming video (HLS, DASH), expand cut-off posts, or show comment threads.
 
 ## bare suite

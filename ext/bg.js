@@ -1,4 +1,4 @@
-// barefeed preview, background. Read (the address bar button, Alt+Shift+U, or the popup's Read) injects dist/barefeed.js into the
+// barefeed, background. Read (the address bar button, Alt+Shift+U, or the popup's Read) injects dist/barefeed.js into the
 // tab and the script does the rest. Both injections stay on that tab: activeTab only covers it, and a run that wanders off it
 // fails with "Missing activeTab permission". A second read closes the layer (the script toggles itself).
 // It also keeps the counts the Dashboard shows (storage.local, key "stats") and the list of followed pages (key "follows"),
