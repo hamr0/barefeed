@@ -206,7 +206,7 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 **Done.** Confirmed live by the user on 2026-12-26 (commit 9f1bd9c), with the site name as a heading above the posts (45814bd, 02394c0).
 
 **Decided (user, round 8; stats and pill updated in round 11):**
-- **On screen:** only a small pill at the top saying how the page was read (RSS, page, article).
+- **On screen:** only a small pill at the top saying how the page was read (RSS, page, article, or a single post without its comments).
 - **Memory:** one small, lightweight JSON in the extension's local storage, one source of truth, not a big system. Per site: what works, recent failures, reading counts. The follow list is stored apart from the counts (round 12, see marking sites). A method that keeps failing on a site loses its place.
 - **Safe fallback everywhere:** when nothing passes, the reading with the fewest problems, marked as uncertain; when nothing is usable, say so plainly. An empty or broken feed is skipped.
 - **Stats:** the detailed caption and stats strip leave the layer. Their counts add up in the JSON and show on a "barefeed stats" page of the extension.

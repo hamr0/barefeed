@@ -1,6 +1,6 @@
 # Barefeed (Firefox): how it works
 
-The reader in detail. It reads the page you are on and draws just the posts over it. What is stored stays in this browser: a small set of counts (see The Dashboard), the list of pages you follow (see Following pages) and the last 7 newspapers (see The newspaper). Nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, when you follow a page one visit by barefeed to that page to check it, and, when you press Generate, the followed pages, their articles and their pictures.
+The reader in detail. It reads the page you are on and draws just the posts over it. What is stored stays in this browser: a small set of counts (see The Dashboard), the list of pages you follow (see Following pages) and the last 7 newspapers (see The newspaper). Nothing is sent to any server of ours. The requests it makes: the page's own advertised feed (when you press "Use this site's feed", or by itself when the page reading fails the self-check), the next page of a list on the same site (Load more, see below), the pictures and video stills the cards show, when you follow a page one visit by barefeed to that page to check it, when you press Generate, the followed pages, their articles and their pictures, and, when you open an article or a link from a newspaper, that page.
 
 ## Build
 
@@ -25,7 +25,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 1. Open a page and press **Read**: the barefeed button in the address bar, or Alt+Shift+U. Firefox may ask for no permission; it only touches the tab you used it on. A second press closes the reading. On a page it cannot read, the toolbar button shows "N/A" and both buttons say why in their tooltip. Firefox hides the address bar button in windows 600 px wide or narrower; the popup and the shortcut stay.
    The **b** button on the toolbar opens a small menu: **Read this page** (greyed out where the page cannot be read), **Newspaper** (opens the latest paper; with none yet, the Dashboard) and **Dashboard**, with the version at the foot.
 2. The layer covers the page: a small bar on top (the pill, loading progress, + to follow the page, Dashboard, Close), one column below headed by the site's name in plain text (the page's `og:site_name` without a trailing note in brackets, else the main part of its domain: example.co.uk gives "Example"), then the cards (author, time, text with its lists, bold, links, quotes and code, pictures up to 320 px wide, video, Original / Discussion links). A plain video file (mp4, webm, ogg) plays in the card, muted, nothing loading before you press play; streaming video (HLS, DASH) stays a still with a link.
-3. Esc, the Close button, or pressing Read again removes the layer. Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
+3. Esc, the Close button, or pressing Read again removes the layer, also while a page is still being read (the press takes effect between the reading's steps, so it can wait a few seconds on a heavy page). The layer opens with the keyboard on itself and not on a button, so Space scrolls; it stays on top and keeps the keyboard when the page opens a dialog of its own or a frame takes the keys (some pages can still defeat Close or Esc; findings, "2026-12-29 — Close and Esc getting stuck"). Reading changes nothing on the site; loading more scrolls the page underneath and may press its "Show more" control (see below), and the scroll position is put back on close.
 4. Posts keep loading by themselves until about 50 are in (the strip shows "loading... 23/50"). Each round scrolls the page underneath one step (the feed's own scroll box if it has one, and the window), waits, and adds only the posts it has not shown yet. It stops at 50, after 3 rounds in a row with nothing new, or after about 20 seconds, and says which in the strip (behind the pill). Then "Load 50 more" (bottom of the column) does the same for the next 50. Steps are small and each is read at once, so lists that remove their old items from the page while you scroll (LinkedIn, long news pages) are still read.
 5. If the site advertises a feed, "Use this site's feed" appears in the bar and redraws from that feed. "Read the page again" goes back.
 6. A page that fails the self-check (see below) and advertises a feed opens on that feed, with a pill marked as a warning; "Read the page again" (or "Show page reading anyway" in the details) shows the page reading. Without a feed the page reading stays, with a pill marked as a warning.
@@ -34,7 +34,7 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 
 ## Following pages
 
-1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window.
+1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window, and it is off on the page of a single post.
 2. A barefeed tab opens. The first time, press **Allow**: Firefox asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
 3. barefeed opens the page by itself in a hidden tab, reads it and closes it. A reading that is not good enough (no posts, a failed self-check, fewer than 4 posts, one article) is taken again for a while, about 15 seconds in the hidden tab, because the page may still be filling in. When that does not work, or far fewer pictures show than you just saw, it tries a window of its own (read again for about 45 seconds), which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
 4. **Added** or **Not added** with the reason. "Following" in the bar or a link on that screen opens the Dashboard, which lists the followed pages with Unfollow on each. The tab closes by itself after the page was added, and stays open with the reason when it was not.
@@ -55,7 +55,7 @@ To test the approval (use pages on sites you have not allowed before):
 1. Follow a few pages, open the Dashboard, pick the number of pages (1 to 50, starts at 6) and press **Generate**. Firefox asks for the permission for all sites if it is not there.
 2. barefeed opens the followed pages by itself (at most 3 tabs at once, muted, closed again), opens each article for its full text, sets the pages and stores the paper. The Dashboard shows a bar; you can close it and come back. **Stop** closes what was opened and stores nothing. A run that Firefox or a reload of the add-on cut short is said to have not finished.
 3. **Open newspaper** shows it: flip with the buttons or the arrow keys, black and white, and the last 7 newspapers. The Dashboard links the earlier ones under the latest paper, and each can be deleted there (asked first; its Vol. is not used again, and its stories stay printed). A post opens its original; an article, or the link a post carries, opens in barefeed's article view.
-4. Every press makes a new paper and no story is printed twice; a page whose top is used up is read further down (to 400 posts). When barefeed cannot get more from the followed pages the paper is shorter and says so; a feed that loads as you scroll may stop early in the hidden tab, which is not drawn. A page that failed is named at the foot of the last page.
+4. Every press makes a new paper, and a story printed once is not normally printed again (a story whose address and words both change can be); a page whose top is used up is read further down (to 400 posts). When barefeed cannot get more from the followed pages the paper is shorter and says so; a feed that loads as you scroll may stop early in the hidden tab, which is not drawn. A page that failed is named at the foot of the last page.
 
 - Stories are taken in turn from the top of each followed page. A followed page whose stories are headlines on its own site, the first two of which read as long articles, is a page of articles. Articles take about half a page or less, posts the rest, and an article runs on over as many pages as it needs. One that does not fit in the pages left waits for the next paper; one longer than the whole paper is printed as its headline and link.
 - A post over 700 characters is cut with "…".
@@ -65,7 +65,7 @@ To test the approval (use pages on sites you have not allowed before):
 
 ## The pill
 
-By default only the pill says how the page was read: **Page**, **RSS** or **Article**. It is marked as a warning (a "!" and a double rule), with a short reason, when the reading is in doubt ("Page · posts merged together", "RSS · page could not be read well", "Page · site feed didn't load", "Nothing could be read"). Press it to show or hide the details, the caption and stats strip below: paste those when something goes wrong. The bar shows "loading… 23/50" while posts load, and "no more posts found" after a press of "Load 50 more" that brought nothing.
+By default only the pill says how the page was read: **Page**, **RSS**, **Article** or **Post** (a single post, shown without its comments). It is marked as a warning (a "!" and a double rule), with a short reason, when the reading is in doubt ("Page · posts merged together", "RSS · page could not be read well", "Page · site feed didn't load", "Nothing could be read"). Press it to show or hide the details, the caption and stats strip below: paste those when something goes wrong. The bar shows "loading… 23/50" while posts load, and "no more posts found" after a press of "Load 50 more" that brought nothing.
 
 ## The Dashboard
 
@@ -88,7 +88,8 @@ The first line of the details says what was drawn and from where. It starts with
 | Protocol | reserved for a protocol route that is actually read; none is yet, so it never shows |
 | Page · labelled | route 3, the tree finder |
 | Page · DOM | route 4, repeated blocks |
-| Article | Readability, or a single post |
+| Article | Readability: one article, also a single post that reads as one |
+| Post | a single post, its comments left out |
 
 A detected-but-unread protocol keeps its note in the text and the pill shows what was really drawn (for example Page · DOM). A warning on a page reading keeps the page pill. "Nothing could be read" and "Reading the page..." get no pill.
 
@@ -96,6 +97,7 @@ A detected-but-unread protocol keeps its note in the text and the pill shows wha
 - "Read from the page — labelled feed (tree finder)": route 3, a page that labels its posts.
 - "Read from the page — repeated blocks (DOM shape)": route 4, found from the page's repeated blocks.
 - "Article (Readability)": one article or post page, read by Readability (no "Load more").
+- "One post; its comments are not shown": the page of a single post (no "Load more").
 - "Open protocol detected: Bluesky (not read as a protocol)": the page is on an open protocol (Bluesky, Mastodon); barefeed does not use the protocol and shows the page reading, said in front of the caption.
 - "This page is many sections (...); showing its RSS feed. [Show page reading anyway]": the page reading failed the self-check and the feed took over.
 - "...Warning: this reading may be unreliable (...)": the page reading failed the self-check and there is no feed to fall back to.
@@ -126,7 +128,7 @@ Part of the details behind the pill.
 - While Load more reads, the layer is taken off the screen for the length of the read, so the readers never mistake the layer's own cards for the page's list.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge on the toolbar button.
-- Automated tests run on saved pages in headless Chromium only; behaviour in Firefox is checked by hand (all M1 live checks passed, 2026-12-23).
+- Automated tests run on saved and invented pages in headless Chromium, and in headless Firefox for the keyboard and closing tests; behaviour with the installed extension on live sites is checked by hand (all M1 live checks passed, 2026-12-23).
 
 ## Pages to try
 

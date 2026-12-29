@@ -30,7 +30,7 @@ To a site, a page Barefeed opens looks like a visit by you. It does not post, li
 
 **What it keeps, in your browser only**
 
-* The text of your last 7 newspapers, with the addresses of their pictures. You can delete each one.
+* The text of your last 7 newspapers, with their links and the addresses of their pictures. You can delete each one.
 * The pages you follow.
 * Counts per site name for the last 12 months (posts read, ads hidden and so on), shown on the Dashboard. You can clear them.
 * A short fingerprint of each printed story, so it is not normally printed again.
