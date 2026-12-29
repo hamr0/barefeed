@@ -37,3 +37,14 @@ export const listItems = (base, n, tag) => Array.from({ length: n }, (_, k) => {
   return [`      - listitem [ref=${r}]`, `        - StaticText "${tag} number ${k}: long enough text to count as a substantial block" [ref=${r + 1}]`, `        - link "${tag} author ${k}" [ref=${r + 2}]`];
 }).flat();
 export const block = (r, head, txt, extra = []) => [`  - listitem [ref=${r}]`, ...(head ? [`    - heading "${head}" [level=2] [ref=${r + 1}]`] : []), `    - StaticText "${txt}" [ref=${r + 2}]`, `    - link "Author ${r}" [ref=${r + 3}]`, ...extra];
+
+// Live page -> tree text. axJson = the JSON string vendor/ax-inpage.js returns in the page.
+// prune/aria are barebrowse's own modules (ext/vendor/, built by ext/build.mjs); loaded on demand so the tests
+// that need no build stay runnable without it. The extension itself does this in layer/run.mjs.
+export async function treeTextFromPage(axJson) {
+  const { prune } = await import('../vendor/prune.js');
+  const { formatTree } = await import('../vendor/aria.js');
+  const { tree } = typeof axJson === 'string' ? JSON.parse(axJson) : axJson;
+  const pruned = prune(tree, { mode: 'read' });
+  return pruned ? formatTree(pruned) : '';
+}

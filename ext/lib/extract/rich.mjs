@@ -3,8 +3,9 @@
 // caller's choice (`kept`); this file only sets them, plus what is part of a kept sentence. Pure: data in, data out.
 import { leaf, leaves } from './article.mjs';
 import { safeUrl, samePage } from './fields.mjs';
+import { isCounter } from './filters.mjs';
 
-const SENTENCE_MIN = 20;
+export const SENTENCE_MIN = 20;
 export const linesOf = (blocks) => leaves(blocks).map((b) => b.text).join('\n');
 
 // The pieces that carry the tree's text leaves, both in reading order; null when a leaf has none.
@@ -23,7 +24,7 @@ export function matchPieces(segs, texts) {
 
 const at = (s, ...kinds) => (s.path || []).findLast((x) => kinds.includes(x.k));
 // the innermost element that starts a line of its own (a piece without a path says which block it is in)
-const lineOf = (s) => (s.path ? s.path.findLast((x) => x.block)?.id ?? 0 : s.b);
+export const lineOf = (s) => (s.path ? s.path.findLast((x) => x.block)?.id ?? 0 : s.b);
 
 // once: a line outside running text that is read a second time (a repeated title) is left out
 // own: the post's own page(s). A link there is the site's way of opening the post (a card or title wrapped in it), not content:
@@ -50,18 +51,35 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     items.get(it.list).set(it.li, items.get(it.list).get(it.li) || (kept.has(s) && !at(s, 'a') && /\p{L}/u.test(s.t)));
   }
   const inList = (s) => { const it = itemOf(s), all = it && [...items.get(it.list).values()]; return !!it && (items.get(it.list).get(it.li) || all.filter(Boolean).length > all.length / 2); };
-  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote); in a list item
-  // that has words of its own, or whose list is part of the text (a bullet that is only a link); elsewhere only in a line with a
+  // Running text is where a link stands among other words on its line: any paragraph or quote; a list item or heading with words
+  // outside its links; any other line with a sentence's worth of them (fewer is a label beside a counter).
+  const running = (s) => !!at(s, 'p', 'quote') || (words.get(lineOf(s)) || 0) >= (at(s, 'li', 'h') ? 1 : SENTENCE_MIN);
+  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote), a counter in
+  // any running text; else in a list item that has words of its own, or whose list is part of the text (a bullet that is only a link); elsewhere only in a line with a
   // sentence's worth of kept words around it (else it is a tag, an author or a counter beside a label). The last two only when the
   // caller's line filters do not call it chrome. In running text also the punctuation and numbers those filters take when they
   // stand alone.
   const inSentence = (s) => {
     if (s.btn || s.sr) return false;
     const a = at(s, 'a');
-    if (a) return !!at(s, 'p', 'quote') || ((words.get(lineOf(s)) >= SENTENCE_MIN || (readable.has(a.id) && inList(s))) && !chrome(linked.get(a.id)));
+    if (a) return !!at(s, 'p', 'quote') || (running(s) && isCounter(linked.get(a.id))) || ((words.get(lineOf(s)) >= SENTENCE_MIN || (readable.has(a.id) && inList(s))) && !chrome(linked.get(a.id)));
     return lines.has(lineOf(s)) && !!at(s, 'p', 'h', 'li', 'quote', 'pre') && (s.t.length < 2 || /^[\d.,]+[kKM]?$/.test(s.t));
   };
-  const take = segs.filter((s) => kept.has(s) || inSentence(s));
+  // A counter set in two elements ("88" and "reactions") reaches the line filters as two pieces: the number goes and the word
+  // stays. So the whole line is asked too, and the whole link (a button-like link may set the two on lines of their own), the
+  // screen-reader copy aside; one that is only a counter goes, word and all. A link in running text is part of its sentence.
+  const rows = new Map(), links = new Map();   // piece -> the pieces of its line; link id -> the pieces of that link
+  let row = null, rowKey;
+  for (const s of segs) {
+    if (!row || s.br || lineOf(s) !== rowKey) { row = []; rowKey = lineOf(s); }
+    if (s.sr) continue;
+    row.push(s); rows.set(s, row);
+    const a = at(s, 'a');
+    if (a && !running(s)) links.set(a.id, [...(links.get(a.id) || []), s]);
+  }
+  const onlyCounter = (r) => !!r && r.length > 1 && isCounter(r.map((x, i) => (i && (x.sp || lineOf(x) !== lineOf(r[i - 1])) ? ' ' : '') + x.t).join(''));
+  const counter = (s) => onlyCounter(rows.get(s)) || onlyCounter(links.get(at(s, 'a')?.id));
+  const take = segs.filter((s) => (kept.has(s) || inSentence(s)) && !counter(s));
   const visible = new Set(take.filter((s) => !s.sr).map((s) => s.t)), said = new Set();
   let prev = '';   // the text of the piece before
 
@@ -80,20 +98,27 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     let n = 0;
     while (n < open.length && n < want.length && open[n].id === want[n].id) n++;
     open.length = n;
+    // A list holds items only. Pages also put text, lists and quotes straight into a <ul>: each becomes an item of its own.
+    const top = () => (open.length ? open[open.length - 1].into : out);
+    const inList = () => open.length > 0 && /^(ul|ol)$/.test(want[open.length - 1].k);
+    const item = () => { const i = []; top().push(i); return i; };
     for (const w of want.slice(n)) {
-      let into = open.length ? open[open.length - 1].into : out;
-      if (w.k === 'ul' || w.k === 'ol') { const list = { list: w.k, items: [] }; into.push(list); into = list.items; } else {
-        const inner = [];
-        into.push(w.k === 'quote' ? { quote: inner } : open.length && want[open.length - 1].k !== 'li' ? inner : { list: 'ul', items: [inner] });
-        into = inner;
+      let into;
+      if (w.k === 'li') {
+        into = inList() ? item() : [];
+        if (!inList()) top().push({ list: 'ul', items: [into] });
+      } else {
+        const box = inList() ? item() : top();
+        if (w.k === 'quote') { into = []; box.push({ quote: into }); } else { const list = { list: w.k, items: [] }; box.push(list); into = list.items; }
       }
       open.push({ id: w.id, into });
     }
-    cur = { key: lineOf(s), tag: at(s, 'h') ? 'h' : 'p', into: open.length ? open[open.length - 1].into : out, runs: [], inline: [], prose: !!at(s, 'p', 'li', 'quote', 'pre') };
+    cur = { key: lineOf(s), tag: at(s, 'h') ? 'h' : 'p', into: inList() ? item() : top(), runs: [], inline: [], prose: !!at(s, 'p', 'li', 'quote', 'pre') };
     if (at(s, 'pre')) cur.pre = '';
   };
   const put = (s, t, space) => {
-    if (cur.pre != null) { cur.pre += (space && cur.pre && !/\s$/.test(cur.pre) ? ' ' : '') + t; return; }
+    // code: each <br> is a line break of its own (newlines written in the text are in the piece already)
+    if (cur.pre != null) { const breaks = typeof s.br === 'number' && cur.pre ? '\n'.repeat(s.br) : ''; cur.pre += (breaks || (space && cur.pre && !/\s$/.test(cur.pre) ? ' ' : '')) + t; return; }
     const chain = (s.path || []).filter((x) => x.k === 'a' || x.k === 'strong' || x.k === 'em');
     let n = 0;
     while (n < cur.inline.length && n < chain.length && cur.inline[n].id === chain[n].id) n++;

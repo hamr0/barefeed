@@ -28,12 +28,12 @@ test('ads: wording inside sentences is not an ad; real labels are', () => {
   for (const no of ['Our ad campaign worked', 'I was promoted to director', 'Promoted to Director today', 'Ad hoc meeting notes', 'This post is not sponsored by anyone', 'Suggested reading for the weekend']) assert.ok(!AD_RE.test(no), no);
 });
 
-test('repost: real "Nishant Jaju reposted this" keeps the reposted content and records the context', { skip: skipEarly }, async () => {
+test('repost: a real "reposted this" header keeps the reposted content and records the context', { skip: skipEarly }, async () => {
   const s = await read('linkedin');
   await s.read(fs.readFileSync(early(1), 'utf8'), 1);
   // dropped from kept (activity), but the draft keeps the content without the header: read it from the social report
   const r = s.result();
-  const d = r.dropped_social.find((x) => x.context === 'Nishant Jaju reposted this');
+  const d = r.dropped_social.find((x) => /^\S.* reposted this$/.test(x.context));
   assert.ok(d, 'repost header not reported');
   assert.doesNotMatch(d.text, /reposted this/);
 });
@@ -41,20 +41,20 @@ test('repost: real "Nishant Jaju reposted this" keeps the reposted content and r
 test('context: header-only block is dropped and reported; the next post is kept without context', async () => {
   const post = (r, txt) => [`  - listitem [ref=${r}]`, `    - StaticText "${txt}" [ref=${r + 1}]`, `    - link "Author ${r}" [ref=${r + 2}]`];
   const t = ['- list [ref=1]', ...post(10, 'First ordinary post, long enough to count as a block'), ...post(20, 'Second ordinary post, long enough to count as a block'),
-    '  - listitem [ref=40]', '    - link "Patricia Alexandra" [ref=41]', '    - StaticText "Patricia Alexandra Longname-Example likes this" [ref=42]',
-    ...post(50, 'The post Patricia likes, long enough to be a block of its own')].join('\n');
+    '  - listitem [ref=40]', '    - link "Exampla Samplina" [ref=41]', '    - StaticText "Exampla Samplina Longname-Example likes this" [ref=42]',
+    ...post(50, 'The post Exampla likes, long enough to be a block of its own')].join('\n');
   const s = await read(); await s.read(t, 0);
   const { kept, dropped_social } = s.result();
   assert.equal(kept.length, 3);
   assert.ok(kept.every((p) => !('context' in p) && !('contextOnly' in p)));
   assert.equal(dropped_social.length, 1);
-  assert.equal(dropped_social[0].context, 'Patricia Alexandra Longname-Example likes this');
+  assert.equal(dropped_social[0].context, 'Exampla Samplina Longname-Example likes this');
   assert.ok(dropped_social[0].text.length <= 60);
-  assert.ok(kept.some((p) => /The post Patricia likes/.test(p.text)));
+  assert.ok(kept.some((p) => /The post Exampla likes/.test(p.text)));
 });
 
 test('context: "Followed by <name>" and Dutch forms are headers; a sentence is not', async () => {
-  assert.ok(CONTEXT_RE.test('Followed by Avishek Ghoshal'));
+  assert.ok(CONTEXT_RE.test('Followed by Testa Sampleson'));
   assert.ok(CONTEXT_RE.test('Gevolgd door Jan Jansen'));
   assert.ok(!CONTEXT_RE.test('Followed by'));
   for (const ok of ['Airways Magazine reposted', 'Jan heeft gerepost', 'Jan reposte', 'Jan reposted this']) assert.ok(CONTEXT_RE.test(ok), ok);
@@ -95,18 +95,19 @@ test('context: bare link "<name> reposted" is the header and the block is not he
 });
 
 test('context: every post with a header is dropped and reported, none is kept', async () => {
-  const hdr = (r, line) => [`  - listitem [ref=${r}]`, `    - StaticText "${line}" [ref=${r + 1}]`, `    - StaticText "Body of the post ${r}, long enough to be a block by itself" [ref=${r + 2}]`, `    - link "A${r}" [ref=${r + 3}]`];
+  // the header as real pages set it: the line with the name is a link
+  const hdr = (r, line) => [`  - listitem [ref=${r}]`, `    - link "${line}" [ref=${r + 1}]`, `    - StaticText "Body of the post ${r}, long enough to be a block by itself" [ref=${r + 2}]`, `    - link "A${r}" [ref=${r + 3}]`];
   const plain = (r) => hdr(r, 'x').filter((l, i) => i !== 1);
-  const t = ['- list [ref=1]', ...hdr(10, 'Gabriel likes this'), ...hdr(20, 'Gabriel likes this'), ...plain(30), ...plain(40), ...plain(50)].join('\n');
+  const t = ['- list [ref=1]', ...hdr(10, 'Testy likes this'), ...hdr(20, 'Testy likes this'), ...plain(30), ...plain(40), ...plain(50)].join('\n');
   const s = await read(); await s.read(t, 0);
   const r = s.result();
   assert.deepEqual(r.kept.map((p) => p.ref), ['30', '40', '50']);
-  assert.deepEqual(r.dropped_social.map((d) => d.context), ['Gabriel likes this', 'Gabriel likes this']);
+  assert.deepEqual(r.dropped_social.map((d) => d.context), ['Testy likes this', 'Testy likes this']);
 });
 
-test('real LinkedIn: "Gabriel Millien likes this" posts really carry their own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
+test('real LinkedIn: a "likes this" post really carries its own header', { skip: !fs.existsSync(path.join(process.env.HOME || '', 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt')) && 'evidence dir missing' }, () => {
   const t = fs.readFileSync(path.join(process.env.HOME, 'Downloads/barefeed-m0/linkedin-2026-12-08T07-51-45-798Z/tree-screen2.txt'), 'utf8');
-  assert.equal(socialContext(findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068')).line, 'Gabriel Millien likes this');
+  assert.match(socialContext(findBlocks(parseTree(t)).kids.find((b) => b.ref === '2068')).line, /^\S.* likes this$/);
 });
 
 test('notFollowed: Follow / + Follow / Volgen / Join buttons or links match; Following, Unfollow and prose do not', () => {

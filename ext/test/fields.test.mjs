@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTree } from '../lib/extract/tree.mjs';
-import { cleanAuthor, relTime, imageKey, dedupeImages, splitPictures, safeUrl } from '../lib/extract/fields.mjs';
+import { cleanAuthor, relTime, imageKey, dedupeImages, splitPictures, safeUrl, TIME_LINE } from '../lib/extract/fields.mjs';
 import { urnToLink, urnsIn } from '../lib/extract/page-fields.mjs';
 import { createFeedSession } from '../lib/extract/index.mjs';
 import { listItems, fieldsWith } from './helpers.mjs';
 
 test('author: "View X’s profile" labels are reduced to the bare name; plain, null and prefixed names', () => {
-  assert.equal(cleanAuthor('View Avishek Ghoshal’s profile'), 'Avishek Ghoshal');
+  assert.equal(cleanAuthor('View Testa Sampleson’s profile'), 'Testa Sampleson');
   assert.equal(cleanAuthor("View Jane O'Neil's profile"), "Jane O'Neil");
   assert.equal(cleanAuthor('Plain Name'), 'Plain Name');
   assert.equal(cleanAuthor(null), null);
@@ -25,9 +25,9 @@ test('author: a name ending in "reposted" is never an author', () => {
 });
 
 test('author: the page-side name is cleaned on its way into the post', async () => {
-  const s = createFeedSession({ site: 'x', fetchFields: fieldsWith(() => ({ author: 'View Avishek Ghoshal’s profile' })) });
+  const s = createFeedSession({ site: 'x', fetchFields: fieldsWith(() => ({ author: 'View Testa Sampleson’s profile' })) });
   const { posts } = await s.read(['- list [ref=1]', ...listItems(10, 3, 'P')].join('\n'));
-  assert.equal(posts[0].author, 'Avishek Ghoshal');
+  assert.equal(posts[0].author, 'Testa Sampleson');
 });
 
 test('relTime: short link names, month-day forms, future day -> last year', () => {
@@ -89,4 +89,9 @@ test('safeUrl: http(s) only, as the normalized href; relative against a base onl
   assert.equal(safeUrl('', 'https://a.test/dir/'), 'https://a.test/dir/', 'empty resolves to the base');
   for (const v of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://a.test/1', 'ftp://a.test/', 'mailto:a@b.test', 'http://[bad', 'not a url', '', null, undefined, 5]) assert.equal(safeUrl(v), null, String(v));
   assert.equal(safeUrl(new URL('https://a.test/o')), 'https://a.test/o', 'a URL object is read as its string');
+});
+
+test('a time or reading time with a mark or a note after it is still a time line; a sentence that starts with one is not', () => {
+  for (const t of ['4 min lezen', '10 min. leestijd', '3 min read more', '3h ago*', '5d (edited)', '2h ago by editor', '1d ago, edited', '2 h - updated', '2 uur geleden door Sam', '5d edited', '3h • Edited', '3 min read', '19m']) assert.match(t, TIME_LINE, t);
+  for (const t of ['3 hrs ago I went to the harbour', '2 h ago by the time we got home', '3 min read more of this below', '4 min lezen is genoeg voor vandaag', '5 d updated the map', '2 h - updated the whole plan', '3 hrs a day of practice', '1d ago, edited the film myself', '2 m by 3 m', '10 min. later we left', '3h ago*, then nothing']) assert.doesNotMatch(t, TIME_LINE, t);
 });

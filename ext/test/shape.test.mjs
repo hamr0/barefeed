@@ -114,3 +114,72 @@ test('session: a learned container that left the page is found again', { skip: s
   const r = await s.read();
   assert.equal(r.posts.length, 6);
 });
+
+test("a slider's slides outside its frame count for nothing: the list on the page wins over it", { skip: skipChromium }, () => {
+  const style = '<style>.win{width:800px;overflow:hidden}.track{display:flex;width:5600px}.slide{width:800px;height:500px;flex:none}#latest li{height:70px;width:800px}</style>';
+  const slides = Array.from({ length: 7 }, (_, k) => `<div class="slide"><h2><a href="/feat/${k}">Featured invented story ${k} of the slider</a></h2><p>A short standfirst for slide ${k}.</p></div>`).join('');
+  const r = read(page(`${style}<main><div class="win"><div class="track">${slides}</div></div><ul id="latest">${list(7)}</ul></main>`));
+  assert.match(r.container, /ul#latest/);
+  assert.equal(r.found, 7);
+});
+
+test('a list in its own scroll box, mostly below the fold of it, is still the list', { skip: skipChromium }, () => {
+  const style = '<style>#box{height:120px;overflow:auto}#box li{height:90px}#side li{height:40px;width:300px}</style>';
+  const r = read(page(`${style}<main><ul id="side">${list(4, 100)}</ul><div id="box"><ul id="feed">${list(12)}</ul></div></main>`));
+  assert.match(r.container, /ul#feed/);
+  assert.equal(r.found, 12);
+});
+
+// ---- several stories in one item, told apart by their headlines ----
+// Invented news front: many one-story cards, and a few packages. A package is far too rare here to be guessed from its length.
+const headline = (n) => `<a href="/story/${n}">Invented headline number ${n} about the harbour</a>`;
+const single = (n) => `<div class="wrap"><article><h2>${headline(n)}</h2><p><a href="/story/${n}">A short line about story ${n}.</a></p></article></div>`;
+const front = (packages) => page(`<main><div id="list">${Array.from({ length: 30 }, (_, i) => single(i)).join('')}${packages}</div></main>`);
+const storiesOfItems = (r) => r.items.map((i) => i.fields.headlines);
+const links = (r) => r.items.flatMap((i) => i.fields.facts.anchors.map((a) => a.href));
+
+test('a package of several stories, each an article with its own linked headline, is cut into them', { skip: skipChromium }, () => {
+  const promo = (n) => `<div><article><a href="/topic/x">Topic</a><h2>${headline(n)}</h2><figure><img src="/p/${n}.jpg" width="300" height="200"></figure></article></div>`;
+  const r = read(front(`<div class="area"><h3>A name for the whole section of the page</h3><div>${promo(100)}${promo(101)}</div><div>${promo(102)}</div></div>`));
+  assert.equal(r.found, 33);
+  assert.deepEqual(storiesOfItems(r), Array(33).fill(1));
+  for (const n of [100, 101, 102]) assert.ok(links(r).includes(`https://site.test/story/${n}`), `story ${n} kept`);
+});
+
+test('teasers under one section heading, with no article marks, are cut into one card each, pictures kept', { skip: skipChromium }, () => {
+  const teaser = (n) => `<div class="teaser"><div><img src="/t/${n}.jpg" width="300" height="200"></div><a href="/story/${n}"><h3><span>Harbour</span> <span>Invented headline number ${n} about the harbour</span></h3><p>A short text.</p></a></div>`;
+  const r = read(front(`<div class="group"><div><h2>Weather</h2></div>${teaser(200)}${teaser(201)}${teaser(202)}</div>`));
+  assert.equal(r.found, 33);
+  assert.deepEqual(r.items.slice(30).map((i) => i.fields.images), [200, 201, 202].map((n) => [`https://site.test/t/${n}.jpg`]));
+});
+
+test('one long post with several linked headings stays one post', { skip: skipChromium }, () => {
+  const sub = (n, k) => `<h2><a href="/release/${n}-${k}">What changed in part ${k} of release ${n}</a></h2><p>A sentence about it, long enough to count.</p>`;
+  const title = (n) => `<h2><a href="/post/${n}">Invented release notes number ${n} of the tool</a></h2>`;
+  const posts = [
+    // bare headings in the flow of the text
+    (n) => `<div class="post">${title(n)}<p>Opening words.</p>${sub(n, 1)}${sub(n, 2)}</div>`,
+    (n) => `<div class="post"><div><span>by someone</span>${title(n)}</div><div><p>Opening words.</p>${sub(n, 1)}${sub(n, 2)}</div></div>`,
+    // one article that boxes its own parts
+    (n) => `<div class="post"><article>${title(n)}<section>${sub(n, 1)}</section><section>${sub(n, 2)}</section></article></div>`,
+    // a title above boxed parts of a lower rank
+    (n) => `<div class="post"><header><span>by someone</span>${title(n)}</header><div><section>${sub(n, 1).replace(/h2/g, 'h3')}</section><section>${sub(n, 2).replace(/h2/g, 'h3')}</section></div></div>`,
+  ];
+  for (const post of posts) {
+    const r = read(page(`<div id="list">${Array.from({ length: 8 }, (_, i) => post(i)).join('')}</div>`));
+    assert.equal(r.found, 8, post(0));
+  }
+});
+
+test('a post with its own words and two link previews is not cut into the previews', { skip: skipChromium }, () => {
+  const preview = (n) => `<a href="https://elsewhere.test/${n}"><img src="/t/${n}.jpg" width="300" height="200"><h3>Invented headline number ${n} about the harbour</h3></a>`;
+  const post = (i, words, previews = '') => `<div class="post"><div><a href="/u/ann">Ann Example</a> <a href="/p/${i}">2h ago</a></div>${words}${previews}</div>`;
+  const plain = Array.from({ length: 7 }, (_, i) => post(i, `<p>Own words of invented post ${i}.</p>`)).join('');
+  for (const words of ['<p>Look at these two.</p>', '<div>Two reports that say quite different things about the quay.</div>', '<div><div><p>Look at these.</p></div></div>']) {
+    const r = read(page(`<div id="list">${plain}${post(7, words, preview(1) + preview(2))}</div>`));
+    assert.equal(r.found, 8, words);
+    const last = r.items[7].fields;
+    assert.ok(last.facts.segs.some((s) => words.includes(s.t)), `${words} ${JSON.stringify(last.facts.segs.map((s) => s.t))}`);
+    assert.ok(links(r).includes('https://site.test/p/7'), words);
+  }
+});

@@ -1,35 +1,65 @@
-// The layer: a full-screen overlay in a shadow root (page CSS cannot reach it), cards in the look of docs/wiki/layout.md and a
-// stats strip on top. Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs
-// reach href or src.
+// The layer: a full-screen overlay in a shadow root (page CSS cannot reach it), cards in the look of docs/wiki/layout.md and on
+// top a small bar: the pill (how the page was read; press it for the caption and the stats strip) and the controls.
+// Everything from the page goes in through textContent / setAttribute; never innerHTML. Only http(s) URLs reach href or src.
 import { whenOf } from '../lib/extract/markdown.mjs';
 import { videoStill } from '../lib/extract/video-still.mjs';
 import { safeUrl } from '../lib/extract/fields.mjs';
+import { WORD, LETTER } from './wordmark.mjs';
 
 // direction is the one property `all` leaves alone: a page with dir=rtl would flip the layer (scrollbar side, button order, text side)
 const CSS = `:host{all:initial;direction:ltr}
+.layer:focus{outline:none}
 .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
-.strip{position:sticky;top:0;z-index:1;background:#1f2933;color:#e4e7eb;padding:8px 14px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 1px 4px #0004}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.bar b{font:600 14px system-ui,sans-serif;margin-right:auto}
-button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
-.strip .line{overflow-wrap:anywhere}.strip .k{color:#9aa5b1}.strip .note{color:#ffd166}
+.details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
+button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}.follow{min-width:2.4em;font-weight:700}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .col{max-width:640px;margin:14px auto 60px;padding:0 12px}
+.sitename{margin:0 0 10px;padding:0 14px;font:700 32px/1.25 system-ui,sans-serif;overflow-wrap:anywhere}
+.col:has(.read) .sitename{max-width:684px;margin:0 auto 10px;padding:0 24px}
 article{background:#fff;border-radius:8px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px #0002;overflow-wrap:anywhere}
 .head{font-size:13px;margin:0 0 6px;color:#52606d;font-weight:600}
 article p{margin:6px 0}article h2,article h3{margin:12px 0 4px;line-height:1.3}article h2{font-size:22px;font-weight:700}article h3{font-size:17px}article blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #cbd2d9;color:#3e4c59}article pre{margin:6px 0;padding:8px;background:#f3f4f6;border-radius:4px;overflow:auto;font-size:13px}article ul,article ol{margin:6px 0;padding-inline-start:1.5em}article li>p{margin:0}article p a,article li a{color:#0b6bcb}article .cap{font-size:13px;color:#52606d}article img{max-width:320px;height:auto;border-radius:4px;display:block;margin:4px 0}
 article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;margin:4px 0;background:#000}
 .read{max-width:38em;margin:0 auto 10px;padding:20px 24px 26px;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222}.col:has(.read){max-width:780px}
-.read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h1{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
+.read .site{font:600 13px system-ui,sans-serif;margin:0 0 6px}.read .site a{color:#52606d;text-decoration:none}.read h2{font:700 30px/1.25 system-ui,sans-serif;margin:0 0 8px}.read .by{font:14px system-ui,sans-serif;color:#52606d;margin:0}.read hr{border:0;border-top:1px solid #cbd2d9;margin:16px 0 18px}
 .read p{margin:0 0 1em}.read h3{font:700 21px/1.3 system-ui,sans-serif;margin:1.4em 0 .4em}.read a{color:#0b6bcb}.read ul,.read ol{margin:0 0 1em;padding-inline-start:1.5em}.read li>p{margin:0}.read blockquote{margin:0 0 1em;padding-inline-start:1em;border-inline-start:3px solid #cbd2d9;color:#3e4c59}.read img{max-width:100%;max-height:70vh;object-fit:contain}.read .cap{font:14px/1.4 system-ui,sans-serif;margin:-.4em 0 1em}
-@media(max-width:600px){.read{padding:16px 14px 20px}.read h1{font-size:25px}}
+@media(max-width:600px){.sitename{font-size:27px}.read{padding:16px 14px 20px}.col:has(.read) .sitename{padding:0 14px}.read h2{font-size:25px}}
 .tw{overflow-x:auto;margin:0 0 1em}.tw table{border-collapse:collapse;font:15px/1.4 system-ui,sans-serif}.tw td,.tw th{border:1px solid #cbd2d9;padding:4px 8px;text-align:start;vertical-align:top}.tw th{background:#f3f4f6}
 .links{margin-top:6px}.links a{color:#0b6bcb;margin-right:12px}
 .empty{background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px #0002}.empty h2{margin:0 0 6px;font-size:17px}
 .more{display:block;margin:14px auto}[hidden]{display:none!important}
-.caption{padding:6px 10px;margin:2px 0 6px;border-radius:5px;background:#323f4b;font:600 13px system-ui,sans-serif;color:#fff}.caption .tag{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:9px;background:#fff;color:#1f2933;font:700 11px system-ui,sans-serif;letter-spacing:.02em;vertical-align:1px}.caption.warn{background:#7a4b00;color:#fff3d6}.caption button{margin-left:10px}
-.vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}`;
+.vph{display:flex;align-items:center;gap:8px;max-width:320px;height:120px;justify-content:center;border-radius:4px;background:#1f2933;color:#fff;font-size:14px;text-decoration:none;margin:4px 0}.vph:hover{background:#323f4b}
+/* the bar and its details panel, in the look of the add-on's own pages. The colours are those of ui.css, named the same: a shadow
+   root in another site's page cannot link that sheet without opening the file to every site, so a test holds the two equal. No font
+   is loaded (the site's rules may refuse one): the name is drawn (wordmark.mjs), the rest is Times. Cream on a dark site too. */
+.strip{--paper:#e9e5d8;--ink:#191712;--soft:#48443a;--rule:#2d2a22;--hair:#948d7c;color-scheme:light;position:sticky;top:0;z-index:1;background:var(--paper);color:var(--ink);padding:6px 14px 5px;font:14px/1.4 "Times New Roman",Times,"Liberation Serif",serif;border-bottom:4px double var(--rule)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar form{display:contents}.progress{margin-right:auto;font-style:italic;color:var(--soft)}
+.word{display:block;flex:none;height:20px;fill:currentColor;margin-right:4px}.word.short{display:none}
+.strip button{font:inherit;line-height:1.3;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:0;padding:2px 10px}
+.strip button:hover:not(:disabled),.strip .pill[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
+.strip button:disabled{opacity:1;color:#6a655a;border:1px dashed var(--hair)}
+.strip button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.strip .follow{font-weight:700}
+.strip .pill{font-weight:700;text-align:start;overflow-wrap:anywhere}
+/* a warning is black on cream like the rest, so it is told by shape: a double rule and a mark */
+.strip .pill.warn,.caption.warn{border:4px double var(--ink);font-weight:700}
+.strip .pill.warn{padding-block:0}
+.pill.warn::before,.caption.warn::before{content:"!" / "Warning: ";display:inline-block;min-width:1.2em;margin-right:6px;background:var(--ink);color:var(--paper);font-weight:700;text-align:center;font-style:normal}
+.pill.warn[aria-expanded="true"]::before,.pill.warn:hover::before{background:var(--paper);color:var(--ink)}
+.caption{padding:5px 10px;margin:2px 0 6px;border:1px solid var(--rule);font-size:15px}
+.caption .tag{display:inline-block;margin-right:8px;padding:0 6px;background:var(--ink);color:var(--paper);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;vertical-align:1px}
+.caption button{margin-left:10px}
+.strip .line{overflow-wrap:anywhere}.strip .k{color:var(--soft);font-style:italic}.strip .note{font-weight:700;border-left:3px solid var(--ink);padding-left:6px}
+@media(max-width:600px){.strip{padding-inline:10px}.bar{gap:6px}.strip button{padding-inline:8px}.word.long{display:none}.word.short{display:block}}`;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const link = (href, label) => { const u = safeUrl(href); if (!u) return null; const a = el('a', '', label); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+// the name in the masthead's blackletter, as a drawing: no font to load. kind: long (the whole name) or short (the "b", when narrow)
+const wordmark = (kind, m) => {
+  const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const s = svg('svg', { class: `word ${kind}`, viewBox: `0 0 ${m.w} ${m.h}`, role: 'img', 'aria-label': 'Barefeed' });
+  s.appendChild(svg('path', { d: m.d }));
+  return s;
+};
 const picture = (src) => { const u = safeUrl(src); if (!u) return null; const i = el('img'); i.src = u; i.loading = 'lazy'; i.alt = ''; i.referrerPolicy = 'no-referrer'; return i; };
 
 // a playable file (the reader only keeps plain mp4/webm/ogg): the browser's own player, muted, never autoplay, nothing loads before play
@@ -77,7 +107,7 @@ const fill = (parent, runs) => {
   }
   return parent;
 };
-const BLOCK = { h1: 'h1', h: 'h3', p: 'p', pre: 'pre', cap: 'p' };
+const BLOCK = { h1: 'h2', h: 'h3', p: 'p', pre: 'pre', cap: 'p' };
 // one article block as a node (or none): leaf text, list, quote, table
 const blockNode = (b, p, inner) => {
   const dir = (e) => { if (!inner) e.dir = 'auto'; return e; };   // inside a list or quote the container decides (dir=auto skips children that carry their own dir, so the container could not read the text)
@@ -121,7 +151,8 @@ export function card(p) {
     for (const n of media()) a.appendChild(n);
     for (const b of rest) { const n = blockNode(b, p); if (n) a.appendChild(n); }
   } else {
-    a.appendChild(el('div', 'head', [p.author || 'Unknown', whenOf(p)].filter(Boolean).join(' · ')));
+    const head = [p.author, whenOf(p)].filter(Boolean).join(' · ');
+    if (head) a.appendChild(el('div', 'head', head));   // nothing to say: no line, so no empty gap
     if (p.blocks) for (const b of p.blocks) { const n = blockNode(b, p); if (n) a.appendChild(n); }   // the post's own structure
     else for (const line of (p.text || '').split('\n')) if (line) a.appendChild(text('p', '', line));
     for (const n of media()) a.appendChild(n);
@@ -135,7 +166,7 @@ export function card(p) {
   return a;
 }
 
-// handlers: { close, loadMore, useFeed, usePage }
+// handlers: { close, loadMore, useFeed, usePage, openStats, follow }
 export function createLayer(handlers) {
   const host = document.createElement('div');
   host.id = 'barefeed-layer';
@@ -148,30 +179,57 @@ export function createLayer(handlers) {
   const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
   const closeBtn = btn('Close (Esc)', () => handlers.close());
+  // also a method=dialog submit: the browser closes the dialog itself, when a page stops the click before it gets here
+  const closeForm = el('form'); closeForm.method = 'dialog'; closeBtn.type = 'submit'; closeForm.appendChild(closeBtn);
   feedBtn.hidden = pageBtn.hidden = true;
-  bar.append(el('b', '', 'barefeed preview'), feedBtn, pageBtn, closeBtn);
-  strip.append(bar, cap, lines);
-  const posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
+  const details = el('div', 'details'), progress = el('span', 'progress');
+  const pill = btn('', () => { details.hidden = !details.hidden; pill.setAttribute('aria-expanded', String(!details.hidden)); });
+  pill.className = 'pill'; details.id = 'bf-details'; details.hidden = true; progress.setAttribute('role', 'status');
+  pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
+  const followBtn = btn('+', () => handlers.follow()), followWhy = el('span', 'sr');
+  followBtn.className = 'follow'; followBtn.hidden = true; followWhy.id = 'bf-follow-why';
+  bar.append(wordmark('long', WORD), wordmark('short', LETTER), pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeForm);
+  details.append(cap, lines);
+  strip.append(bar, details);
+  const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
   more.className = 'more'; more.hidden = true;
-  col.append(msg, posts, more);
+  siteName.dir = 'auto'; siteName.hidden = true;
+  col.append(siteName, msg, posts, more);
   layer.append(strip, col);
+  layer.tabIndex = -1;   // can hold the keyboard itself: where the layer puts it of its own accord, no button is under Space or Enter
+  layer.setAttribute('aria-label', 'barefeed');   // the keyboard starts on it: unnamed, a screen reader says only "dialog" when it opens
   root.append(style, layer);
   // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
   // The layer is itself a modal dialog, and shown again when something else has taken the top: the newest modal wins.
-  const open = () => { if (layer.isConnected && !layer.open) layer.showModal(); };
+  const open = () => { if (layer.isConnected && !layer.open) { layer.showModal(); layer.focus({ preventScroll: true }); } };   // showModal alone takes the first button
   const buried = () => { const r = closeBtn.getBoundingClientRect(); return layer.open && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== host; };
-  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.scrollTop = y; };
-  layer.addEventListener('cancel', (e) => e.preventDefault());   // Esc is handled by the run (close), never by the dialog alone
+  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); open(); layer.scrollTop = y; };
+  // text the user has selected in the layer: moving the keyboard would take it away from under them
+  const selected = () => { const [r] = document.getSelection().getComposedRanges({ shadowRoots: [root] }); return !!r && !r.collapsed && root.contains(r.startContainer); };
+  // However the dialog gets closed (Esc or the form, with the page stopping our listeners), the run ends with it. The event
+  // comes a task later: after raise() the dialog is open again by then, and that is no closing.
+  layer.addEventListener('close', () => { if (!layer.open) handlers.close(); });
 
   let moreLabel = 'Load more';
   const line = (parts, cls) => { const d = el('div', 'line' + (cls ? ' ' + cls : '')); for (const [k, v] of parts) { if (k) d.appendChild(el('span', 'k', k + ' ')); d.appendChild(document.createTextNode(v + '  ')); } return d; };
   const ms = (n) => (n == null ? '-' : n + ' ms');
 
   return {
-    host, root, open, raise,
-    focus: () => closeBtn.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc is heard on the top window only
-    // info: { stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
+    host, root, open, raise, selected,
+    focus: () => layer.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc pressed in a page frame is not heard
+    // info: { follow: {state: hidden | on | off | following, why}, pill: {text, warn}, progress, stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
+      pill.textContent = info.pill.text;
+      pill.classList.toggle('warn', info.pill.warn);
+      const f = info.follow || { state: 'hidden' }, following = f.state === 'following', off = f.state === 'off';
+      followBtn.hidden = f.state === 'hidden';
+      followBtn.disabled = off;
+      followBtn.textContent = following ? 'Following' : '+';
+      followBtn.title = following ? 'See the pages you follow on the Dashboard' : off ? f.why : 'Follow this page';
+      if (following) followBtn.removeAttribute('aria-label'); else followBtn.setAttribute('aria-label', 'Follow this page');
+      followWhy.textContent = off ? f.why : '';
+      if (off) followBtn.setAttribute('aria-describedby', followWhy.id); else followBtn.removeAttribute('aria-describedby');
+      if (progress.textContent !== info.progress) progress.textContent = info.progress;   // said by a screen reader when it changes
       lines.replaceChildren();
       cap.replaceChildren();
       const c = info.caption || { text: '', tone: 'info' };
@@ -189,6 +247,7 @@ export function createLayer(handlers) {
       if (info.detectedNote) lines.appendChild(line([['site', info.detectedNote]]));
       const t = info.timings || {};
       lines.appendChild(line([['injection', ms(t.inject)], ['finding the feed', ms(t.feed)], ['reading posts', ms(t.read)], ['drawing', ms(t.draw)], ...(t.fetch != null ? [['feed fetch', ms(t.fetch)]] : [])]));
+      if (off) lines.appendChild(line([['following', `not possible here: ${f.why}`]]));
       for (const n of info.notes || []) lines.appendChild(line([], 'note')).append(n);
       feedBtn.hidden = !(info.feedUrl && info.mode !== 'feed');
       pageBtn.hidden = info.mode !== 'feed';
@@ -196,6 +255,7 @@ export function createLayer(handlers) {
       moreLabel = info.moreLabel || 'Load more';
       if (!more.disabled) more.textContent = moreLabel;
     },
+    setSiteName(name) { siteName.textContent = name; siteName.hidden = !name; },
     setPosts(list) { posts.replaceChildren(...list.map(card)); },
     addPosts(list) { posts.append(...list.map(card)); },
     setMessage(title, body) {

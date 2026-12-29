@@ -1,0 +1,103 @@
+/* The add-on's own pages (popup, Dashboard, Follow): the newspaper's look. Cream paper, black ink, Times, thin and double
+   rules; the same in a dark browser, as the paper is. Mobile first. */
+@font-face{font-family:"Masthead";src:url(font/Chomsky.otf)}
+:root{color-scheme:light;--paper:#e9e5d8;--ink:#191712;--soft:#48443a;--rule:#2d2a22;--hair:#948d7c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.4 "Times New Roman",Times,"Liberation Serif",serif;overflow-wrap:anywhere}
+main{max-width:640px;margin:0 auto;padding:16px 16px 32px}
+main.wide{max-width:980px}
+h1,h2,h3,h4,p,dl,dd{margin:0}
+ul{list-style:none;margin:0;padding:0}
+a{color:inherit;text-underline-offset:2px}
+.logo{font:400 clamp(48px,14vw,104px)/1.15 "Masthead",serif;text-align:center;white-space:nowrap}
+.sub{text-align:center;font-style:italic;font-size:18px;padding-bottom:6px}
+.note{color:var(--soft);font-style:italic;font-size:14px}
+.empty{font-style:italic;padding:12px 0}
+[hidden]{display:none!important}
+
+/* controls */
+button,select{font:inherit;font-size:15px;color:inherit;background:none;border:1px solid var(--rule);border-radius:0;padding:3px 12px}
+button{cursor:pointer}
+button:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+button:disabled{cursor:default;color:var(--hair);border-color:var(--hair)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button.main{font-size:18px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;padding:9px 26px;outline:1px solid var(--rule);outline-offset:2px}
+button.main:disabled{outline-color:var(--hair)}
+button.main:focus-visible,a.button.main:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+
+/* the rules under a nameplate, and at the foot */
+.dateline{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;padding:6px 2px;font-weight:bold;font-size:15px;border-top:4px solid var(--rule);border-bottom:1px solid var(--rule);box-shadow:0 3px 0 -1px var(--paper),0 4px 0 -1px var(--rule)}
+.dateline select{font-weight:bold}
+.foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:22px;padding-top:8px;border-top:4px double var(--rule);font-style:italic}
+.foot button{font-style:normal}
+
+/* the month's totals */
+.totals{display:flex;flex-wrap:wrap;overflow:hidden;margin-top:10px;border-bottom:1px solid var(--rule);row-gap:8px}
+.totals div{flex:1 1 96px;display:flex;flex-direction:column-reverse;justify-content:flex-end;text-align:center;padding:4px 6px 10px;margin-left:-1px;border-left:1px solid var(--hair)}   /* the first of a row has its rule outside */
+.totals dt{font-style:italic;font-size:14px;line-height:1.2}
+.totals dd{font-size:34px;font-weight:bold;line-height:1.2}
+
+/* two columns: the pages followed, the counts */
+.columns{display:grid;grid-template-columns:minmax(0,1fr)}
+.col{min-width:0}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;text-align:center;margin-top:18px;padding-bottom:4px;border-bottom:1px solid var(--rule)}
+h3{font-size:19px;line-height:1.25}
+h4{font-size:16px}
+.col li{padding:9px 0 10px;border-bottom:1px dotted var(--hair)}
+.col li:last-child{border-bottom:0}
+#more{text-align:center;padding-top:6px}
+.followed{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.followed>div{min-width:0}
+.followed button{flex:none}
+.bar{display:flex;gap:2px;height:14px;margin:4px 0;border:1px solid var(--rule);padding:1px}
+.bar span,.key{print-color-adjust:exact}
+/* ink, not colour: solid, hatched, dotted */
+.posts{background:var(--ink)}
+.ads{background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 5px)}
+.other{background:radial-gradient(var(--ink) 1px,transparent 1.4px) 0 0/4px 4px}
+.key{display:inline-block;width:12px;height:12px;border:1px solid var(--rule);margin-right:4px;vertical-align:-1px}
+.share{display:flex;flex-wrap:wrap;column-gap:14px;font-size:14px}
+@media(min-width:680px){
+  .columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .col{padding:0 18px}
+  .col:first-child{padding-left:0}
+  .col+.col{padding-right:0;border-left:1px solid var(--hair)}
+}
+
+/* the latest paper on the Dashboard */
+#paper{text-align:center;padding-bottom:12px;border-bottom:1px solid var(--rule)}
+#paper h2{margin-top:12px}
+#paperline,#makingline{font-size:19px;font-weight:bold}
+.paperrow{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;padding:10px 2px 0}
+.acts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center}
+#paper button.main{font-size:15px;padding:3px 12px}   /* as low as the others, so the row is low */
+a.button.main{display:inline-block;font-size:15px;font-weight:bold;text-transform:uppercase;letter-spacing:.08em;text-decoration:none;border:1px solid var(--rule);outline:1px solid var(--rule);outline-offset:2px;padding:3px 12px}
+a.button.main:hover{background:var(--ink);color:var(--paper)}
+.progress{flex:1 1 200px;display:flex;gap:12px;align-items:center}
+#papersay:not(:empty){padding-top:8px}
+#earlier{padding-top:8px;font-size:14px}
+#earlierlist>span{display:inline-block;margin-left:8px;white-space:nowrap}   /* a paper and its Delete stay together */
+#paperdelete,#earlier button{font-size:14px;color:var(--soft);border-color:transparent;padding:2px 5px}   /* Delete is quiet until pointed at */
+#paperdelete:hover,#earlier button:hover{background:none;color:var(--ink);border-color:var(--hair)}   /* light, unlike the other buttons; the ids outweigh button:hover */
+#bar{flex:1;height:18px;border:1px solid var(--rule);padding:2px}
+#bar span{display:block;height:100%;width:0;background:var(--ink);print-color-adjust:exact;transition:width .4s}
+#percent{font-weight:bold;min-width:3.2em;text-align:right}
+@media(prefers-reduced-motion:reduce){#bar span{transition:none}}
+@media(min-width:800px){.paperrow{justify-content:space-between}}   /* wide enough for one row: text left, controls right */
+
+/* the popup */
+.popup body{width:260px}
+.popup main{padding:8px 14px 8px}
+.popup .logo{font-size:50px;border-bottom:4px double var(--rule);padding-bottom:4px}
+.first{padding:14px 0 10px;text-align:center}
+.first button{width:100%;padding-inline:8px}
+.row{display:flex;justify-content:space-between;width:100%;border:0;border-top:1px solid var(--rule);padding:8px 8px;font-size:17px;text-decoration:none;text-align:left}
+a.row:hover{background:var(--ink);color:var(--paper)}
+.row:focus-visible{outline-offset:-3px}
+.popup footer{border-top:4px double var(--rule);padding-top:4px;text-align:center;font-style:italic;font-size:13px}
+
+/* the Follow page */
+.follow h1{font-size:28px;line-height:1.2;text-align:center;text-wrap:balance}
+.follow .address{text-align:center;margin:4px 0 16px;padding-bottom:10px;border-bottom:4px double var(--rule)}
+.address{color:var(--soft);font-size:14px}
+.say{margin:0 0 14px}

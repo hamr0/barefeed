@@ -19,8 +19,12 @@ export function pageSignals(document, opts = {}) {
   };
 }
 
-const FEED_TYPES = [[/application\/rss\+xml/, 'rss'], [/application\/atom\+xml/, 'atom'], [/application\/(?:feed\+json|json)/, 'json'], [/^text\/xml$|^application\/xml$/, 'rss']];
-const formatOf = (type) => { for (const [re, f] of FEED_TYPES) if (re.test(type)) return f; return null; };
+// Matched against the whole media type, parameters aside: "application/json+oembed" is no feed.
+const FEED_TYPES = [[/^application\/rss\+xml$/, 'rss'], [/^application\/atom\+xml$/, 'atom'], [/^application\/(?:feed\+)?json$/, 'json'], [/^(?:text|application)\/xml$/, 'rss']];
+const essence = (type) => type.split(';')[0].trim();
+const formatOf = (type) => { for (const [re, f] of FEED_TYPES) if (re.test(essence(type))) return f; return null; };
+// Plain JSON is how JSON Feed 1.0 was advertised, and also how a site points at its API: taken only when nothing else is a feed.
+const vague = (l) => Number(essence(l.type) === 'application/json');
 const COMMENTS = /comment|reactie|repl/i;
 
 function detectBluesky(s) {
@@ -45,10 +49,22 @@ function detectMastodon(s) {
 }
 
 function detectFeed(s) {
-  const feeds = s.links.map((l) => ({ ...l, format: formatOf(l.type) })).filter((l) => l.format && /^https?:/.test(l.href));
+  const feeds = s.links.map((l) => ({ ...l, format: formatOf(l.type) })).filter((l) => l.format && /^https?:/.test(l.href)).sort((a, b) => vague(a) - vague(b));
   if (!feeds.length) return null;
   const f = feeds.find((l) => !COMMENTS.test(l.title)) || feeds[0];
   return { route: 1, feedUrl: f.href, format: f.format, title: f.title, others: feeds.filter((x) => x !== f).map((x) => x.href) };
+}
+
+// The main label of a host's domain: what the reading's posts carry as their source.
+export const siteOf = (host) => { const p = host.replace(/^www\./, '').split('.'); return (p.length > 1 ? p[p.length - 2] : p[0]).replace(/[^a-z0-9-]/gi, '') || 'site'; };
+// The name over the reading: what the page calls itself (og:site_name, without a trailing note in brackets) when that is a short
+// line, else the main label of its domain with a capital. An IP address or localhost stays as it is.
+export function siteTitle(ogName, host) {
+  const own = String(ogName || '').replace(/\s+/g, ' ').trim().replace(/ ?(?:\([^()]*\)|\[[^[\]]*\])$/, '');
+  if (own && own.length <= 60) return own;
+  if (!host || host === 'localhost' || /^[\d.]+$|:/.test(host)) return host;
+  const label = siteOf(host.replace(/\.(?:co|com|org|net|ac|gov|edu)(\.[a-z]{2})$/i, '$1'));   // example.co.uk is Example, not Co
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export const detectRoute = (s) => detectBluesky(s) || detectMastodon(s) || detectFeed(s) || { route: 'page' };

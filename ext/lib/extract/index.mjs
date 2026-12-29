@@ -17,7 +17,6 @@ import { buildDraft, contextsOf, skipRef, publish, postKey } from './post.mjs';
 
 export { toMarkdown, postToMarkdown } from './markdown.mjs';
 export { IN_PAGE, readFields } from './page-fields.mjs';
-export { treeTextFromPage } from './tree.mjs';
 export { findShape, readShape, shapeExpression } from './shape.mjs';
 export { readPage, domRoute } from './pipeline.mjs';
 export { createShapeSession } from './shape-session.mjs';

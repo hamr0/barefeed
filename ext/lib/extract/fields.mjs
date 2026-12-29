@@ -50,11 +50,17 @@ export function videosOf(stills, files, link) {
 // ---------- relative time ----------
 // The short units ("19m", "21 hr.", "3 uur"), for every rule that reads a time written this way.
 export const REL_UNITS = 's|mins?|m|hrs?|h|uur|u|d|w|mo|y';
+// A line that IS a time or reading time: number and unit, then at most "ago" / "geleden" (and "by" one name) or the words of a
+// reading time, then the end, a separator ("3h • Edited"), a star or an edit note ("(edited)", "- updated"). Any other words
+// going on after it make a sentence ("3 hrs ago I went to the harbour", "3 hrs a day of practice").
+const AFTER_TIME = String.raw`(?:\s+(?:ago|geleden)(?:\s+(?:by|door)\s+[^\s.,!?]+$)?|\s+(?:read(?:\s+more)?|lezen|leestijd))?`;
+const TIME_END = String.raw`\s*(?:$|[•·|]|\*+$|(?:[(,\-–—]\s*)?(?:edited|updated|bewerkt|aangepast)\)?\s*\*?$)`;
+export const TIME_LINE = new RegExp(String.raw`^\d+\s*(${REL_UNITS})\b\.?` + AFTER_TIME + TIME_END, 'i');
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
 // seconds in each unit, short or written out; which of them a rule accepts is up to its pattern
 export const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000, second: 1, sec: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
 const MONTHS = { jan: 0, feb: 1, mar: 2, mrt: 2, apr: 3, may: 4, mei: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, okt: 9, nov: 10, dec: 11 };
-function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or last year if that would be in the future
+export function absDay(t) {   // "Dec 5", "5 dec." -> noon UTC that day, this year, or last year if that would be in the future
   const m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})$/) || t.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?$/);
   if (!m) return null;
   const [mon, day] = /^\d/.test(m[1]) ? [m[2], +m[1]] : [m[1], +m[2]];
@@ -83,7 +89,7 @@ export function relTime(block) {
 }
 
 // ---------- author ----------
-// "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"; a context header is never an author.
+// "View Testa Sampleson’s profile" (aria-label of a profile anchor) -> "Testa Sampleson"; a context header is never an author.
 const NOT_AN_AUTHOR_RE = /^(?:please reload|sponsor\b|view profile|view .{1,40} profile$|follow\b|sign in|log in|skip to|share$|more$)/i;
 export function cleanAuthor(a) {
   if (!a) return null;

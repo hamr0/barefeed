@@ -3,51 +3,81 @@
 // (and the discussion link), the author, the time, and the text.
 //
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
-import { splitPictures, videosOf, UNIT } from './fields.mjs';
+import { splitPictures, videosOf, UNIT, TIME_LINE, absDay } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
+import { holds, inProfile, isProfilePage, authorPages } from './page-fields.mjs';
 import { compose, linesOf } from './rich.mjs';
+import { squash } from './article.mjs';
 
 // ---------- links ----------
-const USER_PATH = /\/(?:users?|u|profile|member|channel|c)\/[^/?#]+|\/@[^/?#]+|\/~[^/?#]+|\/user\?id=|\/(?:in|company)\/[^/?#]+/i;
-// a user link points at the site's own profile page (path + query on the same host, never the query of an outside link)
-export const isUserLink = (href, origin) => { try { const u = new URL(href); return u.origin === origin && USER_PATH.test(u.pathname + u.search); } catch { return false; } };
+// a user or channel link points at or under the site's own profile page (path + query on the same host, never the query of an
+// outside link), or a /c/ page: never the post's own link.
+export const isUserLink = (href, origin) => { try { const u = new URL(href); return u.origin === origin && (inProfile(u.pathname + u.search) || /\/c\/[^/?#]+/i.test(u.pathname)); } catch { return false; } };
 const sameOrigin = (href, origin) => { try { return new URL(href).origin === origin; } catch { return false; } };
 // counters, vote arrows, menu words: never the title
-const NOT_MAIN = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|points?|views?|votes?|answers?)|discuss|comments?|hide|flag|past|favorite|reply|share|save|vote|upvote|downvote|login|more|web|context|parent|prev|next|from|.{0,3})$/i;
+const MENU = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|points?|views?|votes?|answers?)|discuss|comments?|hide|flag|past|favorite|reply|share|save|vote|upvote|downvote|login|more|web|context|parent|prev|next|from)$/i;
+const tooShort = (t) => t.length <= 3;   // too few letters to be picked as a title
 // the link to the conversation about a story: "42 comments", "discuss", "3 replies"
 const DISCUSS = /^(?:\d[\d.,]*\s*)?(?:comments?|discuss|replies|reply|reacties|discussion)$/i;
+
+// a link whose words could name the post: not a user link, a counter, a tag or a login redirect
+export const mayBeTitle = (a, origin) => !tooShort(a.text) && !MENU.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
+
+const bare = (href) => { try { const u = new URL(href); return !u.search && u.pathname.split('/').filter(Boolean).length === 1; } catch { return false; } };
+// a link that reads as the address it leads to ("vim" -> /owner/vim): it names that thing, however short the name
+const readsAsAddress = (a) => { try { return a.text.replace(/^@/, '').toLowerCase() === new URL(a.href).pathname.replace(/\/+$/, '').split('/').pop().toLowerCase(); } catch { return false; } };
 
 // Main link: the title link. A watch link first; else a link inside a heading; else the one with the most text.
 // Never a user link, a counter, a tag or a login redirect.
 export function pickLink(anchors, origin) {
-  const ok = anchors.filter((a) => a.text.length > 3 && !NOT_MAIN.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href));
+  const ok = anchors.filter((a) => mayBeTitle(a, origin));
   const watch = ok.find((a) => /\/watch\?v=|\/shorts\//.test(a.href));
   if (watch) return watch.href;
   const head = ok.filter((a) => a.heading);
   const pool = head.length ? head : ok;
   const best = pool.slice().sort((x, y) => y.text.length - x.text.length)[0];
-  if (best) return best.href;
-  const any = anchors.find((a) => !isUserLink(a.href, origin));   // nothing with a readable title: a thumbnail link, say
-  return any ? any.href : null;
+  // nothing with a readable title: a thumbnail link, say
+  const chosen = best || anchors.find((a) => !isUserLink(a.href, origin));
+  if (!chosen) return null;
+  // A bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item. A place
+  // is written as its address is; an address whose link carries other words ("Quay opens late" -> /quay-opens-late) is a
+  // story's, and what lies under it (its comments, its print view) is about the story.
+  if (!bare(chosen.href) || anchors.some((a) => a.href === chosen.href && a.text && !readsAsAddress(a))) return chosen.href;
+  // a name too short to count as a title still shows itself by reading as its address
+  const held = (a) => holds(chosen.href, [a.href]);
+  return (pool.find(held) || anchors.find((a) => held(a) && !MENU.test(a.text) && readsAsAddress(a)) || chosen).href;
 }
 
 // Discussion link: only when the main link goes elsewhere (an article), and the page has its own page for the conversation:
-// the "N comments" / "discuss" link, else the link on the age ("2 hours ago") that points at the site's own item page.
-export function pickDiscussion(anchors, origin, main) {
+// the "N comments" / "discuss" link, else the link on the age ("2 hours ago", "3h", "Jul 2", or words around a <time>, which the
+// facts' dates hold) that points at the site's own item page.
+// TIME_LINE and absDay read times among a post's words; as the words of a link they need to be surer. A reading time ("12 min
+// read") is no age, and a day of a month names a month, not a word that only starts like one ("Market 5").
+const MONTH_NAME = /^(jan(uar[iy])?|feb(ruar[iy])?|mar(ch)?|mrt|maart|apr(il)?|may|mei|june?|juni|july?|juli|aug(ust|ustus)?|sep(t(ember)?)?|o[ck]t(ober)?|nov(ember)?|dec(ember)?)$/i;
+const isAge = (t) => (TIME_LINE.test(t) && !/\b(?:read|lezen|leestijd)\b/i.test(t)) || (!!absDay(t) && MONTH_NAME.test(t.replace(/[\d.\s]/g, '')));
+
+export function pickDiscussion(anchors, origin, main, dates = []) {
   if (!main || sameOrigin(main, origin)) return null;
-  const own = anchors.filter((a) => sameOrigin(a.href, origin) && a.href !== main && !isUserLink(a.href, origin));
+  const here = anchors.filter((a) => sameOrigin(a.href, origin) && a.href !== main);
+  const own = here.filter((a) => !isUserLink(a.href, origin));
   const c = own.find((a) => DISCUSS.test(a.text) || /^\d[\d.,]*\s*(?:comments?|replies|reacties)$/i.test(a.text));
   if (c) return c.href;
-  const age = own.find((a) => relativeTime(a.text) || iso(a.title));
+  const timed = new Set(dates.filter((d) => d.datetime && d.text).map((d) => d.text));
+  // a post's own address may lie under its author's page (/@ann/123): for the age, only that page itself is left out
+  const hrefs = anchors.map((a) => a.href);
+  const age = here.filter((a) => !isProfilePage(a.href, hrefs)).find((a) => relativeTime(a.text) || isAge(a.text) || timed.has(a.text) || iso(a.title));
   return age ? age.href : null;
 }
 
 export function pickAuthor(anchors, origin) {
-  const u = anchors.find((a) => isUserLink(a.href, origin) && a.text && a.text.length < 60 && !/^\d/.test(a.text));
+  const profile = authorPages(anchors);
+  const u = anchors.find((a) => sameOrigin(a.href, origin) && profile(a.href) && a.text && a.text.length < 60 && !/^\d/.test(a.text));
   return u ? u.text.replace(/^@/, '') : null;
 }
 
 // ---------- time ----------
+// a calendar date with its year somewhere in a tooltip ("Created: Dec 4, 2026 6:16 pm ...")
+const HAS_DATE = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?)\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/i;
 const ISO = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?/;
 export const iso = (s) => {
   const m = String(s || '').match(ISO);
@@ -56,7 +86,8 @@ export const iso = (s) => {
   return Number.isNaN(+d) ? null : d.toISOString();
 };
 // Relative time in words ("2 hours ago", "3 days ago", "Streamed 5 minutes ago"). A bare "1M" / "87K" / "12m" is a count, never a time.
-const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/i;
+// "ago" ends the phrase (or a "by ..." or punctuation follows): "3 hrs ago I went to the harbour" is a sentence, not a time.
+const REL_WORDS = /(?:^|\s)(?:an?|\d+)\s+(second|sec|minute|min|hour|hr|day|week|month|year)s?\.?\s+ago\b(?!\s+(?!by\b)\p{L})|^(?:\d+)\s*(s|m|min|h|hr|d|w|mo|y)\.?\s+ago$/iu;
 export function relativeTime(t, now = Date.now()) {
   t = String(t);
   const m = t.match(REL_WORDS);
@@ -81,7 +112,7 @@ export function pickTime(fieldsTime, dates, segs) {
 const UI = /^(?:hide|flag|past|web|favorite|discuss|vote|upvote|downvote|reply|share|save|more|by|via|on|from|to|ago|new|live|now playing|watch later|add to queue|no comments?|built by|score of -?\d+|reputation score [\d.,]+[kKmM]?|asked|answers?|views?|votes?|-\d+|\d[\d.,]*\s+stars?(?:\s+today)?|feed post|\d+\.|[|•·\-–—.:,()/]+|\d[\d.,]*\s*[kKMm]?|\d[\d.,]*\s*(?:votes?|answers?|answer|vote|views?|comments?|replies|reply|stars?|forks?|points?)|(?:authored|submitted|posted|asked|answered|modified) (?:by|\d.*)|\(?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?\)?|\d{1,2}:\d{2}(?::\d{2})?|please reload this page\.?|sponsor(?: @\S+)?|view profile|sign in|log in)$/i;
 
 function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
-  const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || !!relativeTime(t);
+  const chrome = (t) => t.length < 2 || UI.test(t) || isEngagement(t) || (author && t === author) || (time_text && t.includes(time_text.text)) || TIME_LINE.test(t) || !!relativeTime(t);
   const kept = new Set(segs.filter(({ t }) => !chrome(t) && !side.has(t)));
   const chars = [...kept].reduce((n, s) => n + s.t.length, 0);
   return { chars, blocks: compose(segs, kept, chrome, { once: true, own }) };
@@ -91,7 +122,7 @@ function blocksOfSegs(segs, { author, time_text, side = new Set(), own }) {
 export function buildDomPost(site, f, facts, origin, owner = null) {
   const link = pickLink(facts.anchors, origin) || f.link || null;
   const author = pickAuthor(facts.anchors, origin) || owner || null;
-  const discussion = pickDiscussion(facts.anchors, origin, link);
+  const discussion = pickDiscussion(facts.anchors, origin, link, facts.dates);
   const { time, time_text } = pickTime(f.time, facts.dates, facts.segs);
   const { images, stills } = splitPictures(f.images, f.posters);
   // other links in the item (tags, domain, comment count, channel names) are metadata, not post text
@@ -100,5 +131,13 @@ export function buildDomPost(site, f, facts, origin, owner = null) {
   const post = { source: site, author, time, time_text, text, images, videos: videosOf(stills, f.files, link), link, link_kind: link ? 'post' : null, headlines: f.headlines };
   if (blocks.length) Object.assign(post, { blocks, chars });
   if (discussion) post.discussion = discussion;
+  // a link to another site is the post's title link only where its words are a whole line of the post (a link list's story);
+  // a link written inside a sentence is not. '' = no such line. The paper takes its headline from this.
+  if (link && !sameOrigin(link, origin)) {
+    const words = new Set(facts.anchors.filter((a) => a.href === link).map((a) => squash(a.text)));
+    post.titleLine = text.split('\n').find((l) => words.has(squash(l))) || '';
+  }
+  if (f.comment) post.comment = true;
+  if (facts.dates.some((d) => HAS_DATE.test(d.title))) post.dated = true;   // the row says when, in words no time is read from
   return post;
 }

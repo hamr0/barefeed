@@ -74,7 +74,7 @@ test('non-post notice among dated posts is dropped; a list where nothing has an 
 const bare = (text, o) => post({ author: null, time: null, time_text: null, text, ...o });
 const stories = (n) => many(n, (i) => ({ author: null, time: null, text: `A full headline about story number ${i} of the day` }));
 test('label cards are non-posts: "Topic: War", "Analysis by Name", a kicker over a section name, the label read again as the author', () => {
-  const labels = [bare('Topic: War'), bare('Topic:\nAI'), bare('Analysis by Courtney Gould'), bare('Analysis\nAustralian cricket'), bare('Topic: Cyber Crime', { author: 'Topic:Cyber Crime' }), bare('Analysis by Daniel Ziffer', { author: 'DAnalysis by Daniel Ziffer' })];
+  const labels = [bare('Topic: War'), bare('Topic:\nAI'), bare('Analysis by Casey Sample'), bare('Analysis\nAustralian cricket'), bare('Topic: Cyber Crime', { author: 'Topic:Cyber Crime' }), bare('Analysis by Dummy Zedsample', { author: 'DAnalysis by Dummy Zedsample' })];
   for (const l of labels) { const r = splitNonPosts([...stories(6), l]); assert.equal(r.posts.length, 6, l.text); assert.deepEqual(r.dropped, [l]); }
 });
 test('label cards: a short text repeated across many posts is a label whatever its shape; the same text from different authors is not', () => {

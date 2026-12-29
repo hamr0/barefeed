@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { treeTextFromPage } from '../lib/extract/tree.mjs';
+import { treeTextFromPage } from './helpers.mjs';
 
 const [site, url, screensArg] = process.argv.slice(2);
 if (!site || !url) { console.error('usage: capture-heldout.mjs <site> <url> [screens]'); process.exit(2); }
@@ -17,7 +17,7 @@ const AX = fs.readFileSync(path.join(HERE, '../vendor/ax-inpage.js'), 'utf8');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-held-'));
-const proc = spawn(process.env.CHROMIUM || 'chromium-browser', ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=1280,1000', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' });
+const proc = spawn(process.env.CHROMIUM || 'chromium-browser', ['--headless=new', '--disable-gpu', '--window-size=1280,1000', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' });
 try {
   let port;
   for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }

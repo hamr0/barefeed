@@ -1,0 +1,86 @@
+// Which story comes next (lib/paper/choose.mjs): turns, no story twice, reading further down, failed pages. All invented.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createChooser, pool, WANTS } from '../lib/paper/choose.mjs';
+
+const post = (site, n) => ({ text: `Invented story number ${n} of the ${site} page, long enough to be known by`, link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [] });
+const range = (site, to) => Array.from({ length: to }, (_, i) => post(site, i + 1));
+const follow = (...sites) => sites.map((s) => ({ url: `https://${s}.example/`, name: s, way: 'tab' }));
+// pages: { site: how many posts it has in all, or a fail sentence }
+function make(pages, { before = [] } = {}) {
+  const reads = [], printedLinks = new Set(before.map((p) => p.link));
+  const chooser = createChooser({
+    follows: follow(...Object.keys(pages)),
+    read: async (source, want) => {
+      reads.push([source.name, want]);
+      const has = pages[source.name];
+      return typeof has === 'string' ? { reason: has, posts: [] } : { reason: '', posts: range(source.name, Math.min(want, has)) };
+    },
+    printed: async (posts) => posts.map((p) => printedLinks.has(p.link)),
+  });
+  return { chooser, reads };
+}
+const names = async (chooser, n = 1e4) => { const out = []; for (let x; out.length < n && (x = await chooser.next());) out.push(x.source.name + x.post.link.split('/').pop()); return out; };
+
+test('turns: round the followed pages, the next from the top of each; a page with no more is passed over', async () => {
+  const { chooser } = make({ a: 3, b: 1, c: 2 });
+  await chooser.start();
+  assert.deepEqual(await names(chooser), ['a1', 'b1', 'c1', 'a2', 'c2', 'a3']);
+});
+
+test('no story twice in a paper: the same address or words from two pages is one story', async () => {
+  const shared = post('a', 1);
+  const chooser = createChooser({ follows: follow('a', 'b'), printed: async (p) => p.map(() => false), read: async (s) => ({ reason: '', posts: s.name === 'a' ? [shared] : [{ ...shared, link: shared.link + '?utm_source=b' }, post('b', 2)] }) });
+  await chooser.start();
+  assert.deepEqual(await names(chooser), ['a1', 'b2']);
+});
+
+test('the entries of one page and two threads with one opening are each their own story', async () => {
+  const open = 'The invented weekly thread of the harbour club, where members say what they are building and reading, and ask the others for help. Please be kind. This week: ';
+  const posts = [
+    { ...post('a', 1), link: 'https://a.example/log#v2' }, { ...post('a', 2), link: 'https://a.example/log#v3' },
+    { ...post('a', 3), text: `${open}tide tables` }, { ...post('a', 4), text: `${open}rope knots` },
+  ];
+  const chooser = createChooser({ follows: follow('a'), printed: async (p) => p.map(() => false), read: async () => ({ reason: '', posts }) });
+  await chooser.start();
+  assert.equal((await names(chooser)).length, 4);
+});
+
+test('no story of an earlier paper: the page is read further down until it brings something new, and no more', async () => {
+  const { chooser, reads } = make({ a: 80 }, { before: range('a', 60) });
+  await chooser.start();
+  assert.deepEqual(await names(chooser, 3), ['a61', 'a62', 'a63']);
+  assert.deepEqual(reads, [['a', 25], ['a', 50], ['a', 100]]);
+});
+
+test('a page read to its end stops being read; with everything printed before there is nothing', async () => {
+  const { chooser, reads } = make({ a: 30 }, { before: range('a', 30) });
+  await chooser.start();
+  assert.equal(await chooser.next(), null);
+  assert.deepEqual(reads, [['a', 25], ['a', 50], ['a', 100]], 'the third read brought no more than the second');
+  assert.equal(await chooser.next(), null);
+  assert.equal(reads.length, 3);
+});
+
+test('a page is never read further down than the last step', async () => {
+  const { chooser, reads } = make({ a: 100000 });
+  await chooser.start();
+  assert.equal((await names(chooser)).length, WANTS.at(-1));
+  assert.equal(reads.length, WANTS.length);
+});
+
+test('a page that cannot be read is kept with its reason; the others go on', async () => {
+  const { chooser, reads } = make({ a: 'The page showed no posts.', b: 2 });
+  const seen = [];
+  await chooser.start((done, of) => seen.push([done, of]));
+  assert.deepEqual(await names(chooser), ['b1', 'b2']);
+  assert.deepEqual(chooser.sources.map((s) => s.failure), ['The page showed no posts.', '']);
+  assert.equal(reads.filter((r) => r[0] === 'a').length, 1);
+  assert.deepEqual(seen, [[1, 2], [2, 2]]);
+});
+
+test('pool: every job has ended before a failure is passed on', async () => {
+  const ended = [];
+  await assert.rejects(pool([1, 2, 3, 4], 2, async (x) => { await new Promise((r) => setTimeout(r, x)); ended.push(x); if (x === 1) throw new Error('one'); }), /one/);
+  assert.deepEqual(ended.sort(), [1, 2, 3, 4]);
+});

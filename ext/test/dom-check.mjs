@@ -16,7 +16,7 @@ export function readPageFields(site, refs, chromium = 'chromium-browser') {
   const probe = `<script>(()=>{let r;try{r=${IN_PAGE}(${JSON.stringify(reqs)});}catch(e){r={error:String(e)};}const p=document.createElement('pre');p.id='bf-out';p.textContent=JSON.stringify(r);document.documentElement.appendChild(p);})()</script>`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-dom-'));
   const file = path.join(dir, 'page.html');
-  fs.writeFileSync(file, html.replace(/<\/body>(?![\s\S]*<\/body>)/i, probe + '</body>') + (html.includes('</body>') ? '' : probe));
+  fs.writeFileSync(file, html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => probe + '</body>') + (html.includes('</body>') ? '' : probe));
   const dump = execFileSync(chromium, ['--headless', '--no-sandbox', '--disable-gpu', '--window-size=1920,1080', '--virtual-time-budget=3000', '--dump-dom', 'file://' + file], { maxBuffer: 1 << 28, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
   const m = dump.match(/<pre id="bf-out">([\s\S]*?)<\/pre>/);

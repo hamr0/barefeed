@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>barefeed: Newspaper</title>
+<link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<main id="stage" aria-live="off"></main>
+<nav class="controls" aria-label="Paper controls">
+<a href="../dashboard/dashboard.html">Dashboard</a>
+<button id="prev" type="button" disabled>Previous page</button>
+<span id="where"></span>
+<button id="next" type="button" disabled>Turn page</button>
+<button id="ink" type="button" aria-pressed="false">Black and white</button>
+</nav>
+<section id="issues" aria-labelledby="issueshead" hidden>
+<h2 id="issueshead">The last 7 newspapers</h2>
+<ul></ul>
+<button type="button" id="closeissues">Close</button>
+</section>
+<p id="toast" role="status" hidden></p>
+<script type="module" src="paper.js"></script>
+</body>
+</html>

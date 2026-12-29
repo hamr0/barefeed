@@ -1,5 +1,5 @@
 // Shared M0 extractor. One generic extractor, no per-site selectors. No Node-only imports:
-// run.mjs (barebrowse test bench) and ext/bg.js (Firefox extension test bench) both import this file.
+// run.mjs (barebrowse test bench) imports this file; so did the Firefox test bench add-on, deleted when M0 was done.
 //
 // Pipeline per screen:
 //   1. pruned accessibility tree as text (barebrowse snapshot({mode:'read'}) or, in the extension,
@@ -334,7 +334,7 @@ export function relTime(block) {
   return hit;
 }
 
-// "View Avishek Ghoshal’s profile" (aria-label of a profile anchor) -> "Avishek Ghoshal"
+// "View Testa Sampleson’s profile" (aria-label of a profile anchor) -> "Testa Sampleson"
 export const cleanAuthor = (a) => {
   if (!a) return null;
   let t = a.replace(/^(?:View company|View page|Bekijk bedrijf):\s*/i, '');

@@ -8,7 +8,7 @@ import { dedupeImages, imageKey, videosOf, safeUrl } from './fields.mjs';
 export const ARTICLE = { minChars: 1500, minParas: 4, minShort: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.4, maxArticles: 3 };
 const READ_WPM = 230;   // reading time: words / 230 a minute, rounded, at least 1
 const validTime = (v) => { const d = new Date(v || ''); return Number.isNaN(+d) ? null : d.toISOString(); };
-const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+export const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'I', 'INS', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR', 'BR']);
 const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS']);
 
@@ -44,6 +44,37 @@ function tidy(runs) {   // whitespace squashed across run boundaries, both ends 
 export const leaf = (tag, runs) => { const r = tag === 'pre' ? runs : tidy(runs), text = plain(r).trim(); return text ? { tag, runs: r, text } : null; };
 // every text-carrying leaf of a block list, in order, whatever it sits in (list item, quote, table cell)
 export const leaves = (bs) => bs.flatMap((b) => (b.items ? b.items.flatMap(leaves) : b.quote ? leaves(b.quote) : b.table ? b.table.flat().filter((c) => c.text).map((c) => ({ tag: 'p', text: c.text })) : b.text ? [b] : []));
+
+// ---- code blocks, read off the page itself before Readability sees a copy: a parsed copy has no styles ----
+// is this element set on a line of its own: a div, a block span, an item of a column or of a one-column grid
+const ownLine = (e) => {
+  if (/^(inline|contents|none|table-cell)/.test(getComputedStyle(e).display)) return false;
+  const p = getComputedStyle(e.parentElement);
+  if (/flex/.test(p.display)) return /^column/.test(p.flexDirection);
+  return !/grid/.test(p.display) || p.gridTemplateColumns.split(' ').length === 1;
+};
+// The words of a code block with the line breaks it shows: a <br> is one, and so is the edge of a line of its own.
+function linesShown(el) {
+  let out = '', edge = false;
+  const add = (t) => { if (!t) return; if (edge && out && !out.endsWith('\n') && !t.startsWith('\n')) out += '\n'; edge = false; out += t; };
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) add(c.nodeValue);
+      else if (c.nodeType !== 1) continue;
+      else if (c.tagName === 'BR') { if (edge && out && !out.endsWith('\n')) out += '\n'; edge = false; out += '\n'; }
+      else { const line = ownLine(c); edge ||= line; walk(c); edge ||= line; }
+    }
+  };
+  walk(el);
+  return out;
+}
+// A listing's line numbers in a column of their own are not code: a table cell holding only consecutive whole numbers, one beside
+// a cell with a code block.
+const isGutter = (cell) => {
+  if (![...cell.parentElement.children].some((o) => o !== cell && o.querySelector('pre'))) return false;
+  const n = linesShown(cell).trim().split(/\s+/);
+  return n.length > 1 && n.every((t, i) => /^\d+$/.test(t) && +t === +n[0] + i);
+};
 
 // Readability's cleaned HTML -> ordered blocks, as data only (never inserted as HTML):
 //   { tag: 'h'|'p'|'pre'|'cap', runs, text } | { img } | { list: 'ul'|'ol', items: [[block]] } | { quote: [block] }
@@ -116,6 +147,14 @@ const commonBox = (els) => {
   return box;
 };
 
+// The element that shows the page's title `name` says (rules at readArticle). skip(h) rules a heading out.
+export function titleHeading(document, name, skip = () => false) {
+  const seen = (h) => !skip(h) && h.checkVisibility() && squash(h.textContent).length > 3;
+  const named = (h) => { const a = squash(h.textContent).toLowerCase(), t = squash(name).toLowerCase(); return !!t && seen(h) && (t.includes(a) || a.includes(t)); };
+  const h1s = [...document.querySelectorAll('h1')];
+  return h1s.find(named) || h1s.find(seen) || [...document.querySelectorAll('h2')].find(named);
+}
+
 // Does this piece of the meta line name only the calendar day the byline already shows (as a date, not as text)?
 const sameDay = (piece, time) => {
   const iso = dateOf(piece), t = new Date(time || NaN);
@@ -148,8 +187,16 @@ function headerOf(title, firstPara, time) {
 
 export function readArticle(document, { site, base, lib } = {}) {
   const parse = (doc) => { try { return new lib.Readability(doc).parse(); } catch { return null; /* a page Readability cannot parse is not an article */ } };
-  // a <br> in a code block is a line break, set as one before Readability sees it (it takes two <br> in a row for a paragraph break)
-  const copy = () => { const c = document.cloneNode(true); c.querySelectorAll('pre br').forEach((b) => b.replaceWith('\n')); return c; };
+  // the copy Readability reads: each code block's line breaks written into its text (it takes two <br> in a row for a paragraph
+  // break), line-number columns left out
+  const copy = () => {
+    const c = document.cloneNode(true), pres = document.querySelectorAll('pre'), cells = document.querySelectorAll('tr > td');
+    c.querySelectorAll('pre').forEach((p, i) => { if (!p.querySelector('img')) p.textContent = linesShown(pres[i]); });
+    c.querySelectorAll('tr > td').forEach((td, i) => { if (isGutter(cells[i])) td.remove(); });
+    // an <article> inside an <article> is a part of it (an embedded file, a quoted card): marked here, while the outer one still shows
+    c.querySelectorAll('article article').forEach((e) => e.setAttribute('data-bf-inner', ''));
+    return c;
+  };
   let r = parse(copy());
   if (!r || !r.content) return null;
   // Readability keeps its top block and only the siblings that score >= 10; a body cut into chunks by ad slots under deep wrappers (BBC)
@@ -191,10 +238,7 @@ export function readArticle(document, { site, base, lib } = {}) {
   // the title element: the visible <h1> the page's own title (Readability's, from og:title / <title> / JSON-LD) agrees with: a section
   // heading set in an <h1> inside the post (Substack) comes first on the page but is not the title. Else the first visible <h1>, else
   // an <h2> the page title contains (a page whose title is an <h2>)
-  const seen = (h) => h.checkVisibility() && squash(h.textContent).length > 3;
-  const named = (h) => { const a = squash(h.textContent).toLowerCase(), t = squash(r.title).toLowerCase(); return !!t && seen(h) && (t.includes(a) || a.includes(t)); };
-  const h1s = [...document.querySelectorAll('h1')];
-  const h1 = h1s.find(named) || h1s.find(seen) || [...document.querySelectorAll('h2')].find(named);
+  const h1 = titleHeading(document, r.title);
   const title = squash(h1 ? h1.textContent : r.title).replace(/^Post Title:\s*/i, '');
   const text = blocks.filter((b) => b.img || b.text !== title);
   // the page's own elements for the first and last paragraph (a text-only <div> counts: not every page marks paragraphs up)
@@ -221,13 +265,15 @@ export function readArticle(document, { site, base, lib } = {}) {
     if (!shown.has(k)) { shown.add(k); body.push({ img: best.get(k) }); }
   }
   const when = f.time || validTime(r.publishedTime), head = headerOf(h1, live[0], when);
+  const isShown = renderedText(document);
   const all = leaves(body), words = all.reduce((n, b) => n + b.text.split(/\s+/).length, 0);
   const byline = squash(r.byline);
   return {
     // what the decision needs: how much text, in how many paragraphs, how much of it links, whether the page says "article"
     facts: {
       chars: paras.reduce((n, b) => n + b.text.length, 0), paras: paras.length,
-      readerable: !!lib.isProbablyReaderable(document), linkShare, docArticles: document.querySelectorAll('article').length, wrapped: !!wrap, articles: cdoc.querySelectorAll('article').length,
+      shown: paras.filter((b) => isShown(b.text)).reduce((n, b) => n + b.text.length, 0),
+      readerable: !!lib.isProbablyReaderable(document), linkShare, docArticles: document.querySelectorAll('article').length, wrapped: !!wrap, articles: cdoc.querySelectorAll('article:not([data-bf-inner])').length,
       og: /article/i.test((document.querySelector('meta[property="og:type"]') || {}).content || ''),
     },
     post: {
@@ -239,20 +285,42 @@ export function readArticle(document, { site, base, lib } = {}) {
   };
 }
 
+// The text of the page's elements that are not rendered (a closed tab, a menu, a second layout for another width) and of those
+// that are. Readability reads both; the list readers see only what is rendered. White space is taken out, so that a paragraph is
+// found however its elements split it.
+function renderedText(document) {
+  const bare = (s) => s.replace(/\s+/g, '');
+  let shown = '', hidden = '';
+  (function walk(node) {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) shown += c.nodeValue;
+      else if (c.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(c.tagName)) continue;
+      else if (getComputedStyle(c).display === 'none') hidden += c.textContent + '\n';
+      else walk(c);
+    }
+  })(document.body);
+  shown = bare(shown); hidden = bare(hidden);
+  return (text) => { const t = bare(text); return shown.includes(t) || !hidden.includes(t); };
+}
+
 // Is the page one article rather than a list? Readability must find a main text that is not mostly links and not a run of <article>
 // elements (that is a feed), then one of two things must hold:
 //   - the page says it is an article (og:type, or the text sits in one <article> element) and Readability finds a long, readable text: whatever the list readers found is the
-//     article's own paragraphs, related teasers, comments or a sidebar;
+//     article's own paragraphs, related teasers, comments or a sidebar. A page that says it both ways needs less text (minShort);
 //   - the page says nothing, and the list reading is small next to the text, and the page is not a run of <article> rows (a timeline
 //     that opens with few posts next to a long notice): the Reddit post page, a plain blog post. Few posts, unless the text is long and
 //     readable by the same test as above: then a long list is the article's own references or footnotes (an encyclopedia page).
+//     The text is weighed like the list, by what the page shows: a closed tab's stories are not this page's text.
 // A list of posts as long as the text is a feed, whatever Readability found.
 export function articleBeats(art, posts) {
   if (!art) return false;
   const f = art.facts;
   if (f.linkShare > ARTICLE.maxLinkShare || f.articles >= ARTICLE.maxArticles) return false;
-  const long = f.readerable && f.chars >= ARTICLE.minChars && f.paras >= ARTICLE.minParas;
-  if ((f.og || f.wrapped) && long) return true;
+  const readable = (min) => f.readerable && f.chars >= min && f.paras >= ARTICLE.minParas;
+  const long = readable(ARTICLE.minChars);
+  if (f.og && f.wrapped ? readable(ARTICLE.minShort) : (f.og || f.wrapped) && long) return true;
   const read = posts.reduce((n, p) => n + (p.chars ?? String(p.text || '').length), 0);
-  return f.docArticles < ARTICLE.maxArticles && f.chars >= ARTICLE.minShort && (posts.length <= ARTICLE.maxPosts || long) && f.chars >= ARTICLE.ratio * read;
+  const weight = f.shown ?? f.chars;
+  return f.docArticles < ARTICLE.maxArticles && weight >= ARTICLE.minShort
+    && (posts.length <= ARTICLE.maxPosts || (long && weight >= ARTICLE.minChars)) && weight >= ARTICLE.ratio * read;
 }

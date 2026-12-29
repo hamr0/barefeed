@@ -1,5 +1,6 @@
 // DOM-shape feed finder (route 4, "unlabelled page"): finds the feed from the page's DOM alone, with no accessibility tree
-// and no site labels. The feed is the container whose children repeat in shape, scored by item count x rendered area, and
+// and no site labels. The feed is the container whose children repeat in shape, scored by item count x rendered area (of what
+// is in view sideways: slides beyond a slider's frame count for neither), and
 // which carries links and text. Handles one item made of several sibling rows (Hacker News: story row + subtext row),
 // grids (YouTube), open shadow roots; nothing inside nav / header / footer / aside is a feed.
 //
@@ -11,6 +12,8 @@ import { readFields } from './page-fields.mjs';
 
 // -> candidates, best first: { container (element), path, ids, items, layout, how, K, off, score, withLink, withTime, withImage, groups: [[element]] }
 //   opts.only = { ids, how } : look at that container only (a feed learned on an earlier read), with the same grouping.
+//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links; opts.art : the selector of a declared composition
+//   (both from page-fields.mjs, handed in by readShape).
 export function findShape(document, opts = {}) {
   const MIN = opts.min || 4, DEPTH = opts.depth || 3, TOP = opts.top || 5, RUNS = opts.runs || [1, 2, 3];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'SVG', 'PATH', 'BR', 'HR']);
@@ -106,7 +109,24 @@ export function findShape(document, opts = {}) {
     const hasLink = real.length > 0;
     const hasTime = els.some((e) => e.querySelector('time')) || els.flatMap((e) => Array.from(e.querySelectorAll('[title],a,span'))).some((x) => x.children.length === 0 && REL.test(x.textContent) && x.textContent.length < 30);
     const imgs = els.reduce((n, e) => n + e.querySelectorAll('img,picture,video,svg image').length + (e.matches('img,video') ? 1 : 0), 0);
-    return { len: text.length, hasLink, hasTime, images: imgs, rect: unionRect(els), nodes: els };
+    const box = unionRect(els);
+    return { len: text.length, hasLink, hasTime, images: imgs, rect: box, seen: inFrame(els[0], box), nodes: els };
+  }
+
+  // The part of an item's box a reader can see without scrolling anything sideways: cut to the page's left edge and to every
+  // ancestor that clips or scrolls its width (a slider's frame). null when less than half of what would fit there shows.
+  // Height is not cut: a list in its own scroll box, or below the fold, is still the list.
+  const clips = new WeakMap();
+  const clipsWidth = (a) => { let v = clips.get(a); if (v === undefined) { const s = getComputedStyle(a); v = s.overflowX !== 'visible' && s.display !== 'contents'; clips.set(a, v); } return v; };
+  function inFrame(el, box) {
+    let l = -(document.defaultView.scrollX || 0), r = Infinity;
+    for (let a = el.parentElement || el.getRootNode().host; a && a !== document.body && a !== document.documentElement; a = a.parentElement || a.getRootNode().host) {
+      if (!clipsWidth(a)) continue;
+      const q = rect(a);
+      l = Math.max(l, q.left); r = Math.min(r, q.right);
+    }
+    const w = Math.min(box.x + box.w, r) - Math.max(box.x, l);
+    return w > 0 && w >= Math.min(box.w, r - l) / 2 ? { w, h: box.h } : null;
   }
 
   function layoutOf(items) {
@@ -117,13 +137,14 @@ export function findShape(document, opts = {}) {
     const similar = rs.filter((r) => Math.abs(r.w - mw) <= mw * 0.15).length / rs.length;
     const lefts = new Set(rs.map((r) => Math.round(r.x / 20)));
     const tops = new Set(rs.map((r) => Math.round(r.y / 20)));
-    const area = rs.reduce((n, r) => n + r.w * r.h, 0);
+    const shown = items.filter((i) => i.seen && i.rect.h > 0);
+    const area = shown.reduce((n, i) => n + i.seen.w * i.seen.h, 0);
     let kind;
     if (lefts.size <= 1) kind = 'list';
     else if (tops.size <= rs.length * 0.8 && lefts.size <= 8) kind = 'grid';   // several columns and fewer rows than items
     else if (lefts.size <= 1 + rs.length * 0.1) kind = 'list';                  // slightly indented / staggered column
     else kind = 'scattered';
-    return { kind, area: Math.round(area), similarWidth: +similar.toFixed(2) };
+    return { kind, area: Math.round(area), shown: shown.length, similarWidth: +similar.toFixed(2) };
   }
 
   const cands = [];
@@ -138,7 +159,7 @@ export function findShape(document, opts = {}) {
     if (lay.kind === 'scattered') return;
     if (lay.kind !== 'unknown' && lay.similarWidth < 0.6) return;
     const textTotal = items.reduce((s, i) => s + i.len, 0);
-    const score = lay.area ? n * lay.area : n * textTotal;
+    const score = lay.area ? lay.shown * lay.area : n * textTotal;
     cands.push({ container, how, K, items, n, lay, score, withLink, groups: items.map((i) => i.nodes) });
   }
 
@@ -201,7 +222,8 @@ export function findShape(document, opts = {}) {
   // An item that holds several stories (each its own link with a headline-sized text) is cut into them: the units are the highest
   // descendants holding exactly one link target; units with the same target (picture link + headline link) stay together.
   const hrefKey = (a) => { const h = (a.getAttribute('href') || '').replace(/#.*$/, ''); return h && !/^javascript:/i.test(h) ? h : null; };
-  const hrefsIn = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map(hrefKey).filter(Boolean));
+  const linksIn = (n) => Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []);
+  const hrefsIn = (n) => new Set(linksIn(n).map(hrefKey).filter(Boolean));
   const textOfNode = (n) => (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
   function unitsOf(el) {
     const by = new Map();
@@ -218,15 +240,69 @@ export function findShape(document, opts = {}) {
     for (const els of us) { const k = sig(els[0]); shapes.set(k, (shapes.get(k) || 0) + 1); }
     return Math.max(0, ...shapes.values()) >= 2 ? us : [];
   }
+  // An item that declares its stories by their headlines (two or more headlines linking to different addresses) is cut at the
+  // highest boxes that hold one of them each. It stays one story where a headline lies bare beside other things, here or in any
+  // box below (it heads a part of a running text), where the item is an <article> with a headline of its own, and where only one
+  // box holds a headline of the highest rank (a title and the parts under it). Nor is a post with words of its own beside the
+  // stories it shows (link previews), which a cut would lose: running text outside links, in a paragraph or a headline's length
+  // of it, in a part with no heading (one with a heading titles a section or is an entry of its own). -> null for that post: no
+  // cut of any kind.
+  const HEADING = 'h1,h2,h3,h4,h5,h6,[role="heading"]', LABEL = 'a,button,time,' + HEADING;
+  const running = (x) => {
+    if (x.nodeType === 3) return x.textContent.trim();
+    if (x.nodeType !== 1 || SKIP.has(x.tagName.toUpperCase()) || x.matches(LABEL) || !x.checkVisibility()) return '';
+    return Array.from(x.childNodes, running).join(' ').trim();
+  };
+  const says = (x) => {
+    const el = x.nodeType === 1, t = running(x);
+    if (el && (x.matches(HEADING) || x.querySelector(HEADING))) return false;
+    return t.length >= UNIT_TEXT || (!!t && el && (x.matches('p') || !!x.querySelector('p')));
+  };
+  function storiesOf(el) {
+    const heads = opts.heads ? opts.heads(el) : [];
+    if (!heads.length) return [];
+    const within = (n) => heads.filter((x) => n.contains(x.h));
+    const loneHead = (n, mine) => !n.matches('li,' + opts.art) && !n.querySelector('img,picture,video') && textOfNode(n) === textOfNode(mine[0].h);
+    const addr = (n) => new Set(linksIn(n).map((a) => String(a.href).replace(/#.*$/, '')));   // in full, as the headlines' are
+    let spoken = false;
+    const cut = (n) => {   // -> [{ to, nodes }]: the stories in n, or n alone when it is one; null when n is a running text
+      const mine = within(n), one = [{ to: mine[0].to, nodes: [n] }];
+      if (new Set(mine.map((x) => x.to)).size < 2 || (n.matches(opts.art) && mine.some((x) => x.h.closest(opts.art) === n))) return one;
+      const all = kids(n), boxes = all.filter((c) => within(c).length);
+      if (boxes.some((c) => loneHead(c, within(c)))) return null;
+      const parts = boxes.map(cut);
+      if (parts.includes(null)) return null;
+      const rank = Math.min(...mine.map((x) => x.level));
+      if (boxes.length > 1 && boxes.filter((c) => within(c).some((x) => x.level === rank)).length < 2) return one;
+      const units = parts.flat();
+      // a box with no headline that leads to one story only is that story's (its picture, its "read more")
+      for (const c of all) {
+        if (boxes.includes(c)) continue;
+        const to = addr(c), own = units.filter((u) => to.has(u.to));
+        if (new Set(own.map((u) => u.to)).size === 1) own[0].nodes.push(c);
+        else if (says(c)) spoken = true;
+      }
+      if (Array.from(n.childNodes).some((c) => c.nodeType === 3 && says(c))) spoken = true;
+      return units;
+    };
+    const by = new Map();   // the same story twice (a picture box and a headline box) is one
+    for (const u of cut(el) || []) by.set(u.to, (by.get(u.to) || []).concat(u.nodes));
+    if (spoken) return null;
+    return [...by.values()].map((nodes) => nodes.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)));
+  }
   const UNIT_TEXT = 20, SPLIT_SHARE = 0.1, SPLIT_SIZE = 2;
   function split(c) {
-    // only items far longer than a typical single card are looked at: a story card that is several cards is much longer than its
-    // siblings. The reference is the lower quartile, not the median: on a page of sections (2 to 10 stories each) the median item is
+    // an item's headlines say it outright; without them, only items far longer than a typical single card are looked at: a story
+    // card that is several cards is much longer than its siblings. The reference is the lower quartile, not the median: on a page of sections (2 to 10 stories each) the median item is
     // already a section, and nothing is far longer than that.
     const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 2] || 1;
-    const parts = c.groups.map((g, i) => (g.length === 1 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    const told = c.groups.map((g) => (g.length === 1 ? storiesOf(g[0]) : []));
+    const guessed = c.groups.map((g, i) => (g.length === 1 && told[i] && told[i].length < 2 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    // the guess by length is trusted only where enough items look compound
+    const long = guessed.filter((u) => u.length >= 2).length >= c.n * SPLIT_SHARE;
+    const parts = told.map((u, i) => (u?.length >= 2 ? u : long ? guessed[i] : []));
     const compound = parts.filter((u) => u.length >= 2).length;
-    if (compound < c.n * SPLIT_SHARE) return c;
+    if (!compound) return c;
     const groups = c.groups.flatMap((g, i) => (parts[i].length >= 2 ? parts[i] : [g]));
     const items = groups.map(item);
     return { ...c, items, n: items.length, groups, withLink: items.filter((i) => i.hasLink).length, split: compound };
@@ -282,8 +358,9 @@ export function findShape(document, opts = {}) {
 //        items: [{ key, fields }] (unseen only, fields = readFields result with facts), owner }
 export function readShape(find, read, opts = {}) {
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  let cands = opts.learned ? find(document, { only: opts.learned }) : [];
-  if (!cands.length) cands = find(document, {});
+  const { storyHeads: heads, ART: art } = read('helpers', { base: opts.base });
+  let cands = opts.learned ? find(document, { only: opts.learned, heads, art }) : [];
+  if (!cands.length) cands = find(document, { heads, art });
   const top = cands[0];
   const meta = (sel) => { const m = document.querySelector(sel); return m ? squash(m.getAttribute('content')) : ''; };
   // a profile page (og:type "profile": a YouTube channel) has one owner: its name is the author of items that show none

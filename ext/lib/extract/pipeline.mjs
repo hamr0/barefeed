@@ -7,9 +7,9 @@
 //     fetchFields(reqs) -> readFields results for tree blocks         (page-fields.mjs, called with { base })
 //     readShape(opts)   -> readShape result                          (shape.mjs, shapeExpression)
 import { createFeedSession } from './index.mjs';
-import { AD_RE, CONTEXT_RE, contextKind } from './filters.mjs';
+import { AD_RE, headerLine, contextKind } from './filters.mjs';
 import { buildDomPost } from './dom-post.mjs';
-import { normPost, splitNonPosts } from './normalize.mjs';
+import { normPost, splitNonPosts, headlineLinked } from './normalize.mjs';
 import { chooseRoute } from './route.mjs';
 import { buildStats } from './stats.mjs';
 
@@ -24,7 +24,8 @@ async function treeRoute(site, trees, fetchFields) {
   const s = createFeedSession({ site, fetchFields });
   for (let n = 0; n < trees.length; n++) await s.read(trees[n], n);
   const res = s.result();
-  return { posts: res.kept.map((p) => normPost({ ...p, time_text: p.time_text || null }, 3)), drops: treeDrops(res), session: s, container: `${res.feed.layer}:${res.feed.container}` };
+  // a post's headline link is its link from here on: the route rule counts it like any other
+  return { posts: res.kept.map((p) => headlineLinked(normPost({ ...p, time_text: p.time_text || null }, 3))), drops: treeDrops(res), session: s, container: `${res.feed.layer}:${res.feed.container}` };
 }
 
 // Route 4: the DOM finder's items -> posts. Same ad / activity filters as route 3, read from the item's own text lines.
@@ -33,9 +34,9 @@ export function domRoute(site, shape, origin) {
   const posts = [], seen = new Set();
   for (const { fields: f } of shape.items) {
     if (!f || f.missing) continue;
-    const short = f.facts.segs.filter((s) => s.t.length <= 80);
+    const segs = f.facts.segs, short = segs.filter((s) => s.t.length <= 80);
     if (short.some((s) => AD_RE.test(s.t))) { drops.ads++; continue; }
-    const ctx = short.find((s) => CONTEXT_RE.test(s.t));
+    const ctx = short.find((s) => headerLine(s.t, !!s.head || !!s.path?.some((x) => x.k === 'h'), segs.slice(0, segs.indexOf(s)).filter((b) => !b.sr).map((b) => b.t), !!s.path?.some((x) => x.k === 'a')));
     if (ctx) { drops[contextKind(ctx.t) === 'repost' ? 'repost' : 'social']++; continue; }
     const p = normPost(buildDomPost(site, f, f.facts, origin, shape.owner), 4);
     const key = p.link || p.text;

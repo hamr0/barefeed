@@ -1,0 +1,41 @@
+# Building Barefeed from this source
+
+## What you need
+
+- Node 22.23.4 with npm 10.9.9 (https://nodejs.org/). Node 24.14.0 with npm 11.9.0 gives the same files. Any OS; made on Linux x86_64.
+- Network access to the npm registry, for `npm ci`.
+
+## Build
+
+```
+cd ext
+npm ci
+node build.mjs     # writes ext/vendor/ and ext/dist/barefeed.js
+node pack.mjs      # the same build, then ext/out/barefeed-<version>.zip and ...-source.zip
+```
+
+## What the build does
+
+No minifier, transpiler or template engine. `build.mjs` copies three files of barebrowse into `vendor/`, takes one function from a fourth, puts Mozilla Readability in one
+function there, and `bundle.mjs` (our own, about 60 lines) joins `layer/run.mjs` and everything it imports into one script,
+`dist/barefeed.js`, the one the extension injects into a page. Every other file in the extension is shipped exactly as it is in `ext/`.
+
+`dist/` and `vendor/` come out byte for byte the same from any folder.
+
+## Third party
+
+Pinned with checksums in `ext/package-lock.json`, from the public npm registry. Used only to build; `npm ci` also installs their own
+dependencies (`ws`, `wearehere`), of which nothing goes into the extension.
+
+| What | Version | Source |
+|---|---|---|
+| Mozilla Readability | 0.6.0 | https://github.com/mozilla/readability/tree/0.6.0 |
+| barebrowse | 0.31.1 | https://github.com/hamr0/barebrowse/tree/v0.31.1 |
+
+In the extension as a file: the Chomsky 2.3 font, unmodified from https://github.com/ctrlcctrlv/chomsky/blob/v2.3/dist/Chomsky.otf
+
+The licences are listed in `NOTICE`.
+
+The two warnings of Mozilla's linter (`UNSAFE_VAR_ASSIGNMENT`, innerHTML) are inside the unmodified Readability in `dist/barefeed.js`.
+They work on a clone of the page; what Readability returns is parsed into a separate, inert document and rebuilt node by node,
+never inserted as HTML (see `lib/extract/article.mjs`).

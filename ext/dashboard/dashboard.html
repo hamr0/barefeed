@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>barefeed: Dashboard</title>
+<link rel="stylesheet" href="../ui.css">
+</head>
+<body>
+<main class="wide">
+<header>
+<h1 class="logo">Barefeed</h1>
+<p class="sub">The Dashboard</p>
+<div class="dateline">
+<span class="version"></span>
+<span><span id="monthname"></span><select id="month" aria-label="Month" hidden></select></span>
+</div>
+</header>
+<section id="paper" aria-labelledby="paperhead">
+<h2 id="paperhead">Latest paper</h2>
+<div id="paperidle">
+<div class="paperrow">
+<p><span id="paperline"></span> <button type="button" id="paperdelete" hidden>Delete</button></p>
+<div class="acts">
+<a class="button main" id="paperopen" href="../paper/paper.html" hidden>Open newspaper</a>
+<button type="button" id="generate">Generate</button>
+<label>Pages <select id="pages"></select></label>
+</div>
+</div>
+<p class="note" id="papersay" role="status"></p>
+</div>
+<div id="making" hidden>
+<div class="paperrow">
+<p id="makingline"></p>
+<div class="progress"><div id="bar" role="progressbar" aria-labelledby="makingline" aria-valuemin="0" aria-valuemax="100"><span></span></div><span id="percent"></span></div>
+<button type="button" id="stop">Stop</button>
+</div>
+<p class="note" id="doing"></p>
+</div>
+<p id="earlier" hidden>Earlier papers: <span id="earlierlist"></span></p>
+</section>
+<dl class="totals" id="totals"></dl>
+<div class="columns">
+<section class="col" aria-labelledby="followhead">
+<h2 id="followhead" tabindex="-1">Pages you follow</h2>
+<p class="note" id="more" hidden>More than 20 pages is possible, but makes the paper slower to build.</p>
+<div id="follows"></div>
+</section>
+<div class="col" id="counts"></div>
+</div>
+<footer class="foot"><p>Kept in this browser.</p><button type="button" id="clear" hidden>Clear counts</button></footer>
+</main>
+<script src="../version.js"></script>
+<script src="dashboard.js"></script>
+<script type="module" src="paper.js"></script>
+</body>
+</html>

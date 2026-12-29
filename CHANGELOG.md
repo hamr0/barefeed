@@ -2,6 +2,85 @@
 
 Notable changes to barefeed, newest first.
 
+## [1.0.0] - 2026-12-29
+
+First full release. Barefeed now does two things: it reads the page you are on as clean posts or an article, and it makes a newspaper from the pages you follow. It is packaged as a real add-on for Firefox 148 or newer, under its own permanent ID.
+
+### Added
+
+#### Reading a page
+
+- A Read button in the address bar that reads the page in one click.
+- The site's name as a heading above the posts.
+- A page that is one post shows that post alone, whole, and never its comments.
+
+#### Following pages
+
+- A + button in the reading bar follows the page. Barefeed first opens the page by itself, in a background tab or briefly in a window of its own, and adds it only when it reads well; otherwise it says why. Firefox asks once for access to all sites, and you can take it back.
+
+#### The newspaper
+
+- A newspaper made from the pages you follow, only when you press Generate: 1 to 50 pages (6 to start with), in a classic layout, with a progress bar and Stop. You can close the Dashboard while it is being made.
+- Stories are taken in turn from the top of each followed page, and a story already printed is not normally printed again. Articles run in full, long posts are cut short, and a page that could not be read is named in the paper and on the Dashboard.
+- Turn the pages with the buttons or arrow keys, or switch to black and white. A post opens its original; an article, or a link in a post, opens in Barefeed's clean view.
+- The last 7 newspapers are kept, and each can be opened or deleted.
+
+#### The Dashboard
+
+- One page with your latest paper, the pages you follow (with Unfollow) and monthly counts per site: posts and articles read, ads hidden, how pages were read and where reading failed. Counts are kept for 12 months, hold only site names and numbers, and can be cleared.
+
+#### Look and packaging
+
+- An icon: a blackletter "b" seal.
+
+### Changed
+
+- The add-on is now called Barefeed (it was "barefeed preview").
+- The toolbar button now opens a small menu (Read this page, Newspaper, Dashboard) instead of reading the page at once.
+- The keyboard shortcut is now Alt+Shift+U (was Alt+Shift+B, which Firefox uses for its Bookmarks menu).
+- The reading bar has a new newspaper-style look. A small label says how the page was read and warns when the reading is in doubt; press it for the details that used to be always on screen.
+- Barefeed now keeps data in your browser: the pages you follow, your last 7 newspapers, a short fingerprint of each printed story and the monthly counts. Nothing is sent to any server of ours, and nothing is counted or followed from private windows.
+
+### Fixed
+
+#### Reading a page
+
+- Post titles that are links are no longer missing (for example on dev.to's front page).
+- Cards link to the story itself more often, not to a category, author, comments or share page.
+- An author is shown only when the page marks one. A headline is no longer taken for the author, and cards no longer say "Unknown".
+- Several stories run together in one card on news front pages are now split apart.
+- A news front in a narrow window is no longer taken for one article, and DEV articles with embedded files or short bullet-point articles are no longer taken for a list of posts.
+- Headlines or sentences ending in words such as "boosted" or "follows" are no longer taken for reposts and dropped.
+- Stray counters, time lines and empty "More" rows are left out of posts more reliably.
+- Picture addresses that contain commas are no longer broken.
+- Code in articles keeps the line breaks the page shows, without line numbers mixed in.
+- A page with loose text inside a list no longer makes reading fail.
+- Pages with many picture or video posts are no longer judged unreadable just because those posts have no text.
+
+#### Loading more, feeds and checks
+
+- "Load more" no longer gets stuck when the next posts are all reposts or ads, or when the next page never answers, and it no longer presses a post's own "Show more" button.
+- Closing the reading while a next page is still loading no longer adds its items to the site's page, and closing puts the page's scroll positions back.
+- Embed links and other data links are no longer mistaken for a feed, and an empty feed leaves the page reading in place.
+- Feeds and next pages that are not UTF-8 show accented letters correctly.
+
+#### Closing and keyboard
+
+- Esc and Close work while the page is still being read, and on more pages that open their own dialogs or frames over the reading.
+- Space scrolls the reading and no longer presses Close, and screen readers announce the reading as "barefeed".
+
+### Known issues
+
+- Some pages cannot be read, or are read wrongly; a few news front modules still come out as one card.
+- On some pages Close or Esc can still fail, and on heavy pages it can take a few seconds.
+- A page that loads more only as you scroll can stop early in a background tab, so a newspaper can be shorter than you asked for.
+- A long newspaper takes many minutes to make. After 40 minutes Barefeed stops collecting and prints what it has.
+- Some sites block or limit automatic visits, and their terms may not allow them.
+- A story whose address or wording changes can, in some cases, be printed twice.
+- Barefeed reads the view you are on: for a newest-first feed, choose that view on the site first. LinkedIn posts link to the author, not the post.
+- Streaming video is shown as a still picture with a link.
+- Firefox hides the address bar button in narrow windows (600 px or less); use the toolbar button or the shortcut.
+
 ## [0.1.0] - 2026-12-23
 
 First release: a preview that reads the page you are on and shows just the posts or the article in a clean layer. It is loaded temporarily in Firefox 148 or newer; there is no store package.

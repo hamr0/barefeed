@@ -1,30 +1,58 @@
 // Post building: one tree block + what the page-side reader found -> a draft carrying the filter flags;
 // publish() turns a draft that passed the filters into the post other code sees.
-import { squash, textOf, firstHeading } from './tree.mjs';
+import { squash, textOf, firstHeading, walk } from './tree.mjs';
 import { AD_RE, adMarker, notFollowed, socialContext, isEngagement } from './filters.mjs';
-import { cleanAuthor, relTime, splitPictures, videosOf, REL_UNITS } from './fields.mjs';
+import { cleanAuthor, relTime, splitPictures, videosOf, TIME_LINE } from './fields.mjs';
 import { htmlToText, hasMarkup } from '../routes/text.mjs';
-import { compose, matchPieces, linesOf } from './rich.mjs';
-
-// A line that IS a time or reading time: number and unit, then at most "ago" / "geleden" / "read", then the end or a separator
-// ("3h • Edited"). Words going on after it make a sentence ("3 hrs a day of practice").
-const TIME_LINE = new RegExp(`^\\d+\\s*(${REL_UNITS})\\b\\.?(\\s+(ago|geleden|read))?\\s*($|[•·|])`, 'i');
+import { compose, matchPieces, linesOf, lineOf, SENTENCE_MIN } from './rich.mjs';
+import { mayBeTitle } from './dom-post.mjs';
 
 const COUNT_LINK = /^[\d.,]+[kKM]?(\s|$)/;   // "0 Go to comments": a counter, not text
 // a text leaf that is not post text: counters, times, the author echo, markers, engagement lines
 const isChrome = (t, author) => /^Item \d+ of \d+$/.test(t) || t.length <= 1 || /^[\d.,kKM]+$/.test(t) || TIME_LINE.test(t) || t === author
   || /^(r\/|u\/)\S+$/.test(t) || AD_RE.test(t) || isEngagement(t);
 
+// A title set as a plain link, in no heading: pruned like a heading, the tree keeps its name only. It is a link with a title's
+// worth of words (not a bare address) that the tree holds nowhere else, on a line of its own, ahead of the post's running text,
+// in a post whose headings name no title; of several, the
+// one that leads to the post's own address (`own`), else the one with most words. -> { node, pieces } or null.
+function titleLink(block, segs, own) {
+  const links = [], said = new Set();
+  let body = false, headed = false;
+  walk(block, (n) => {
+    if (n.role === 'heading' && squash(n.name).length >= SENTENCE_MIN) headed = true;
+    if (n.role === 'StaticText') { said.add(squash(n.name)); if (squash(n.name).length >= 2 * SENTENCE_MIN) body = true; }
+    if (!body && n.role === 'link' && n.name && !textOf(n)) links.push(n);
+  });
+  if (headed || !segs) return null;
+  const found = links.map((node) => {
+    const at = (s) => s.path.find((x) => x.k === 'a' && x.ref === node.ref), pieces = segs.filter((s) => !s.sr && at(s));
+    const lines = new Set(pieces.map(lineOf)), text = pieces.map((s) => s.t).join(' ');
+    const alone = pieces.length > 0 && segs.every((s) => s.sr || !lines.has(lineOf(s)) || at(s));
+    const href = alone && at(pieces[0]).href;
+    return href && text.length >= SENTENCE_MIN && text.includes(' ') && !said.has(squash(text)) && mayBeTitle({ href, text }, new URL(href).origin) ? { node, pieces, href, text } : null;
+  }).filter(Boolean);
+  return found.find((f) => f.href === own) || found.sort((a, b) => b.text.length - a.text.length)[0] || null;
+}
+
 // Text of a post: StaticText leaves outside buttons, without the author echo, counters, relative times, markers,
-// engagement lines, and the activity header (skipNode).
-export function postText(block, author, skipNode = null) {
+// engagement lines, and the activity header (skipNode). A named heading with no text leaves below it (its name is made from its
+// content) is read from the page's text pieces (segs): the linked ones, a title, and not the screen-reader-only ones. Unlinked
+// headings stay out: a hidden card label is not always recognisable as hidden. So is a title that is a plain link (titleLink).
+export function postText(block, author, skipNode = null, segs = null, own = null) {
   const parts = [];
+  const add = (raw, inBtn) => {
+    let t = squash(raw);
+    if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
+    if (!inBtn && !isChrome(t, author)) parts.push(t);
+  };
+  const title = titleLink(block, segs, own);
   const rec = (n, inBtn) => {
     if (n === skipNode) return;
-    if (n.role === 'StaticText') {
-      let t = squash(n.name);
-      if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
-      if (!inBtn && !isChrome(t, author)) parts.push(t);
+    if (title && n === title.node && !(author && n.name.startsWith(author))) { for (const s of title.pieces) add(s.t, inBtn); return; }
+    if (n.role === 'StaticText') { add(n.name, inBtn); return; }
+    if (n.role === 'heading' && n.name && !textOf(n)) {
+      for (const s of segs || []) if (s.head === n.ref && !s.sr && s.path.some((x) => x.k === 'a')) add(s.t, inBtn);
       return;
     }
     n.children.forEach((c) => rec(c, inBtn || n.role === 'button'
@@ -59,9 +87,10 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     ad: adMarker(block), heading: firstHeading(block), context: ctx ? ctx.line : null, notFollowed: notFollowed(block),
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
-    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null), m.segs, author, m.link ? [m.link] : []),
+    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs, m.link || m.headLink), m.segs, author, m.link ? [m.link] : []),
     images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
+    ...(m.headLink ? { headLink: m.headLink } : {}), ...(m.comment ? { comment: true } : {}),
     time: m.time || null,
     y: m.y, h: m.h, x: m.x, w: m.w, dbg: m.dbg,
     time_text: relTime(block), source: site, headlines: m.headlines,

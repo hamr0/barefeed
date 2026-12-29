@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { treeTextFromPage } from '../lib/extract/tree.mjs';
+import { treeTextFromPage } from './helpers.mjs';
 import { pageSignals, detectRoute } from '../lib/routes/detect.mjs';
 import { CORPUS, RESERVE } from './survey-corpus.mjs';
 
@@ -26,7 +26,7 @@ export const blockedReason = (status, bytes, title, url = '') => (/^chrome-error
 
 async function captureSite(site, url, kind, screens = 2) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-surv-'));
-  const proc = spawn(process.env.CHROMIUM || 'chromium-browser', ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=1280,1000', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(process.env.CHROMIUM || 'chromium-browser', ['--headless=new', '--disable-gpu', '--window-size=1280,1000', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' });
   try {
     let port;
     for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }

@@ -12,6 +12,7 @@ Source: live curl from the laptop, main session.
 - barebrowse `src/ax-snapshot.js` already builds the accessibility tree inside the page (Firefox code, no CDP), so it can run in an extension. It needs a rendered page (it checks computed style), so a page parsed from fetched HTML is not enough.
 - barebrowse `src/data.js` collapses repeated same-shape siblings (rules R1–R3), which is feed-item detection, but it drops images (`SKIP` includes `img`, `image`).
 - FreshRSS was tried on localhost and removed. Ideas worth keeping from it: feed autodiscovery, OPML, XPath-style scraping as a fallback when there is no feed, per-feed cookies.
+- AT Protocol standardisation (noted in the PRD's open questions, not part of the curl run): the IETF chartered an ATP working group on 2026-03-19, first session at IETF 126; no RFC yet. It does not cover app APIs such as Bluesky's public AppView, which route 2 uses.
 
 ## 2026-12-08: M0 run 1 and run 2 (barebrowse, copied cookies)
 
@@ -27,7 +28,7 @@ Source: m0/run.mjs, commits 222b705 and 347d82a.
 
 ## 2026-12-08: M0 in-browser runs on the chronological views, layered feed detection
 
-Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-25, linkedin-07-51-45 (Downloads/barefeed-m0, private). Uncommitted work committed after this entry.
+Source: m0/ext (deleted in 97d92f2, in git history) test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-25, linkedin-07-51-45 (Downloads/barefeed-m0, private). Uncommitted work committed after this entry.
 
 - Layered feed detection works on all three. Reddit and X label each post as `article` (layer "labels"). LinkedIn labels nothing; the feed is the container that grew while scrolling (3 → 5 posts), sidebars never grew and were dropped. A column check (same x and width) keeps blocks in the feed column.
 - Every earlier run had been on the algorithm view (Reddit For You, X For you, LinkedIn Most relevant first), and manual switching did not stick. The bench now detects the view from the tree and switches itself: X Following tab, then its sort menu → Recent; LinkedIn "Select feed view" → Most recent first. Reddit's Following tab works, but its "Sort by" menu items are not reachable from the extension; set Sort by: New by hand once (Reddit keeps it).
@@ -39,6 +40,8 @@ Source: m0/ext test bench in the user's Firefox, runs reddit-07-58-14, x-07-51-2
   - X (Following, Recent): 8/8 in order (reposts carry the original's time), 1 "Ad" dropped, 0 leaked, author/text/link 8/8, time relative only. Pass with that caveat.
   - LinkedIn (Most recent first): 7/7 in order, 0 ads, author/text/time 7/7, post links 0/7 (author profile links only). Fails on links.
 - Verdict: go. Open: LinkedIn post links, X repost time and header, larger samples (more screens), in-feed "Search jobs" promo on LinkedIn's algorithmic view.
+- Figures recorded in the PRD at M0 close: X (Following, Recent) 13 posts in order, ads and reposts dropped, links 13/13 (the run above had 8).
+- Reddit home: the Following tab shows joined communities only (no Join buttons on 28 posts).
 
 ## 2026-12-08: Reddit private RSS, render comparison, "only posts" filter
 
@@ -77,6 +80,8 @@ Source: m0 extension runs 08:46–08:51 on nine public pages (Downloads/barefeed
 - Two layouts need a new generic rule: items split across table rows, and picture grids with little text.
 - Busy news homepages with many sections are better served by their RSS.
 - These runs plus the three social sites become the M1 test set (PRD, M1).
+- Generic fixes listed for M1 step 2 from this run: "Reposted by" and wording beyond "reposted"; raw HTML leaking into text; author picked from page text ("Please reload this page", "Sponsor @…", "View profile"); count lines ("Score of 1", "0 answers"); item links to the story or question, not only to the author; view counts ("1M") never read as time; non-post items dropped (LinkedIn "Start a post", X promo blocks).
+- Site gaps listed at the same time: YouTube author from the page or channel title; Hacker News and Lobsters keep both the article link and the discussion link. Table layouts and picture grids are covered by the DOM-shape finder.
 
 ## 2026-12-08 — M1 POCs: DOM-shape finder, open protocols, combined four routes
 
@@ -169,6 +174,17 @@ Hard-coded in the POC (to become detection in M1):
 - Which sites use route 1 and route 2 (a per-site table).
 - Each site's origin, used to resolve relative links.
 
+### Known gaps of the card output (2026-12-08 run)
+
+Gaps not already given in the tables above (moved from `docs/wiki/layout.md`).
+
+- YouTube: time is relative ("4d ago"). The author is now the channel name from the page (a profile page's `og:title`). Collaboration credits ("and NASA Johnson") stay as a text line.
+- GitHub Trending: the page shows no author and no time; the repo name is the title.
+- Hacker News, Lobsters: fixed in M1 step 2, `link` is the article and `discussion` the item page.
+- LinkedIn: items link to the author's profile (M0 deviation), and most items in the saved page have no link at all.
+- X, LinkedIn (saved pages): the feeds remove earlier posts from the page as you scroll, so the saved HTML no longer holds their links. Settled only by live-page runs.
+- X: time is relative ("1h", "Dec 6").
+
 ## 2026-12-08 — Breakage survey, comparison reader, automatic flow
 
 Source: ext/test/survey scripts (85ffe66), page harness fix (1b401e4), poc/compare (dad5017), poc/flow (5389dec). Outputs are gitignored: `ext/test/out-survey/catalogue.md`, `poc/compare/out/summary.md`, `poc/flow/out/calibration.md` and `simulation.md`. Field priority for all scoring (decided by the user): text + pictures/video + link first, author only if the page shows it, time not a focus.
@@ -234,6 +250,8 @@ Failure kinds, posts hit over the 21 sites:
 **Golden regressions** (the accepted private reference, first posts of each page): Reddit author became the subreddit; Stack Overflow and Lobsters kept chrome with varying numbers ("1 answer", "3 comments" are not identical, so the repeat test misses them); X and LinkedIn link became the profile link. In the flow scoring Reddit, X and LinkedIn drop from 1.00 to 0.70, 0.40 and 0.20.
 
 **Honest note on the 7 rules:** the comparison rules were adjusted after looking at the DEV failures, so DEV numbers are partly fitted. 32 thresholds are listed in `poc/compare/out/summary.md` (chrome share 0.6, floor 0.9 and 0.05, and so on). Only the SEALED run can say what is real.
+
+Later (round 7): ABC Australia (`abcau`) and Medium (`medium`), both on the sealed list, no longer count as unseen. The first was used in development by mistake; Medium's saved page was read during development.
 
 ### Automatic flow (5389dec)
 
@@ -316,7 +334,7 @@ Round 1 problems: YouTube thumbnails missing; Lobsters video stills missing; "Lo
 
 ### Not yet verified live
 
-LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1.
+LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it); BBC Load more; the signed-in Reddit feed after the picture fix; and all of rounds 2 to 4 in real Firefox. They passed in headless tests only. The preview was first run in Firefox in round 1. Later: see "2026-12-23: M1 live checks in real Firefox".
 
 ### What this means for the new priority (Reddit, Instagram, Facebook, Threads)
 
@@ -343,6 +361,21 @@ LinkedIn Load more; the Lobsters next-page fetch (the headless harness blocks it
 - Measured on the 104 saved pages (not the sealed set): the article pages above plus one Blogger post became articles; no other page changed caption or card count. Not run: apnews and a few others (the headless harness times out on them with the old build too).
 - Readability drops pictures that sit above the chosen text (Reddit post media), so pictures standing before the first paragraph are read by the usual picture rules when Readability found none of its own. The line beside the title (byline, place, team) and the page's own button (Apply) come from the block that holds the title.
 
+## 2026-12-23: M1 live checks in real Firefox
+
+Source: the user's live runs of the preview (recorded in the PRD status, round 9).
+
+- **Reading:** Reddit and X (reading, Load more, pictures once, Reddit video plays). X posts link to the post itself, which closed that open M1 item.
+- **Also confirmed:** YouTube (thumbnails, Load more on home), Al Jazeera (RSS and Arabic layout), BBC front page (separate stories, partial accepted), Bluesky (page reading), HN, Lobsters, YC jobs.
+- **Since round 7b:** articles read as one card (Wikipedia, Medium, Substack, BBC, Lever-style pages), an Amazon page, Close and Esc in all the cases (page dialog over the layer, layer left after an add-on reload, mid-load), and an Arabic article laid out right to left.
+- Lemmy, Bluesky and Mastodon read as pages (Page · DOM) in the preview, as designed.
+- **Since the first round 7c write-up:** the caption pill (the tag that starts the caption); a BBC article whose body is split by ad slots reads in full (Readability re-reads the article's gathered blocks); the Load more button no longer shows under article cards.
+- Posts keeping their structure (lists, bold, links, quotes, code) is confirmed on Reddit and X. Reddit home is confirmed as a page reading (the merged-post check passes it). NSFW posts showed no warning on Reddit, and that is fine (covers are a non-goal).
+- All live checks for M1 are done. Gates (/self-review, /branch-review) done the same day; M1 merged to m0 after.
+- Lesson: text shape alone cannot tell a long post from merged posts; structure can.
+- Reddit video plays from the progressive mp4 the page lists (`packaged-media-json`), so no library is needed; its HLS/DASH streams stay still plus link.
+- Gaps left and accepted (round 7c): Al Jazeera's Arabic date repeats in the article subtitle line (no Arabic date reader); a picture wrapped in a link is still dropped from article cards.
+
 ## 2026-12-23: branch review before the M1 merge
 
 Found by reproduction on synthetic pages and saved public pages; none blocks M1, all are open.
@@ -353,3 +386,617 @@ Found by reproduction on synthetic pages and saved public pages; none blocks M1,
 - **A JSON link is not a feed.** An oEmbed link counts as one, and an empty feed replaces the page reading.
 - **Load more can press a button inside the last post** ("Show more" on the post itself).
 - **Feeds are decoded as UTF-8 only.**
+
+Later: all six are fixed in commit 133c93a (next entry but one).
+
+## 2026-12-24: feed first by link match, no-go
+
+**Question and rule.** Can the links on a page tell whether an advertised feed is that page's own feed? Rule, written before any score was seen: count the feed items whose own address is among all links on the page (open shadow roots included, addresses normalised), not among the posts our reader found.
+
+| Pairs | Right feeds rejected | Wrong feeds accepted |
+|---|---|---|
+| Saved pages, share ≥ 7% and count ≥ 2 (threshold set from these) | 0 of 14 | 0 of 755 unrelated |
+| Live, same threshold | 5 of 13 | 11 of 24 |
+
+- **Wrong feeds pass** because pages link the site's own wider feed items in sidebars and lists: section, tag, author and archive pages accepted the site-wide feed, and single articles accepted it too.
+- **Right feeds fail** because BBC and NOS feeds use other addresses than their pages (0 matches), and dev.to's pages are ranked while its feed is newest first.
+- A stricter 80% share let through no wrong feed among those the page advertises first. It would also reject two of the eight right advertised feeds (dev.to front, a YouTube channel), was chosen after looking, and is untested on fresh pages.
+- **What the right feed costs and gains.** NPR: 24 posts to 10, and no pictures. The Verge front: 21 to 10. Hackaday front: 5 slider items to the 7 latest stories.
+- **Reddit home is not settled:** its advertised feed matched 0 of 21 on saved pages, but the feed was fetched later than the pages were saved, and live Reddit showed a bot check. X advertises no feed.
+- The detector takes the first advertised feed, while the section's own feed is sometimes listed second.
+
+**Verdict: no-go as the first step.** The page is read first; the feed stays the backup.
+
+## 2026-12-24: review bugs fixed, and what was still wrong
+
+Source: commit 133c93a, its test run, the user's live Firefox check, session notes.
+
+- Fixed: missing titles on the labelled route (dropped without a warning, seen on dev.to's front page) and the six bugs from the branch review above.
+- Tests: 216, 215 pass, 0 fail, 1 skipped. Regression run: no differences.
+- Live check passed, except hackaday.com, which was already wrong before.
+- Still wrong afterwards:
+  - rich.mjs `tidyUp` crashes on the saved lemonde page.
+  - "reactions" / "comments" lines keep live dev.to at 11% chrome against the 10% floor, so it opens on its feed.
+  - A card without an author link takes the title as author.
+  - The hackaday.com front page slider is taken as the list.
+  - The next page is decoded as UTF-8 only (unverified).
+
+## 2026-12-25: tab test (go/no-go for the newspaper), first runs
+
+Source: poc/tabs (deleted in 97d92f2, in git history) (commit 72c87b9), scripts and results in the private stash (.claude/stash/tabtest-files/).
+
+**Question.** Can sites, Reddit and X with the user's login included, be loaded and read in tabs the user is not looking at, then closed?
+
+**Ways.** A: a front tab. B: a background tab. C: at first a minimised window of its own (old), then a visible window of its own per site, at most 3 at once (new). Each read takes a first reading, then asks for about 5 more posts by scrolling.
+
+**Pass marks, set before the run:**
+
+- Reddit and X: at least one non-front way gives at least 80% of the posts the front tab gives.
+- The other six sites (npr, theverge, bbc, hackaday, dev.to, YouTube): at least five reach 80%.
+- Articles: at least two of three opened come through as full text.
+- All tabs it opened are closed, none of the user's touched.
+- If Reddit or X fails, stop and talk before building the newspaper.
+
+### Run 1: virtual screen, old minimised way
+
+Public, no login, Firefox 162.0 in a virtual KWin, 302 s, 21 tabs opened and 21 closed.
+
+| Site | A front | B background | C minimised |
+|---|---|---|---|
+| npr | 21 | 0, not done at 60 s | 0, not done at 60 s |
+| theverge | 26 | 26, not done at 60 s | 26 in 80 s |
+| bbc | 7 | 7 | 7 |
+| hackaday/blog | 7 | 7 | 7 |
+| dev.to (feed, check failed) | 12 | 12 | 12 |
+
+- Articles from background tabs: bbc 3 of 3, dev.to 3 of 3. npr, theverge and hackaday gave no article links; the link filter was changed after this run.
+- **Cause found:** Firefox slows timers in hidden tabs. A 25 ms wait took up to 15 s on heavy pages, and the reader has many short waits.
+- A minimised window did not always stay minimised on the virtual KWin, and minimising is unreliable on KDE Wayland (the user's desktop). Way C was changed to a visible own window.
+- Shows: hidden tabs can be too slow on heavy public pages. Does not show: anything about logged-in sites, or about the new way C.
+
+### Run 2: virtual screen, own windows
+
+Public, no login, Firefox 162.0.2, 434 s, 30 tabs opened and 30 closed. "Own link" is the share of posts whose link is the story's own.
+
+| Site | A front | B background | C own window |
+|---|---|---|---|
+| npr | 38, check failed, load timed out | tab could not be read | 37, check failed, load timed out |
+| theverge | 26 (own link 19%) | 0, not done at 60 s | 6 (own link 6 of 6), load timed out |
+| bbc | 7 | 7, load timed out | 7 |
+| hackaday/blog | 7 (own link 0%) | 7 (0%) | 7 (0%) |
+| dev.to (feed, check failed) | 12 | 12 | 12 |
+
+- Articles in own windows: 12 of 15 full text. npr 3/3, bbc 3/3, dev.to 3/3, theverge 3/3 (1676 to 2116 characters; two of the three loads timed out), hackaday 0/3 (each link opened a 7-post listing).
+- The Verge went wrong in its own window: 6 of the front tab's 26. Only 19% of those 26 had their own story link, against all 6 in the window. Cause found later: window width (see "Follow-up: causes found, fixes and a rerun (2026-12-25)" below).
+- Shows: on public pages an own window is visible and keeps full-speed timers. Does not show: that it gives the same posts as a front tab (npr failed the check both ways, theverge differed).
+
+### Covered window, with its minimised control
+
+Local test page whose list grows on scroll, virtual KWin. A maximised window was put over the add-on's own window; the compositor's stacking order showed it on top. The control minimised that window instead.
+
+| Case | Way | Visibility | 25 ms timer | Added by scroll | Total |
+|---|---|---|---|---|---|
+| covered | A front | visible | 29 ms | 8 | 26.2 s |
+| covered | B background | hidden | 1000 ms | 4 | 37.5 s |
+| covered | C own window | visible | 26 ms | 8 | 25.9 s |
+| minimised | A front | visible | 26 ms | 8 | 26 s |
+| minimised | B background | hidden | 1013 ms | 4 | 37.7 s |
+| minimised | C own window | hidden | 1000 ms | 4 | 34 s |
+
+- A covered window stays visible and at full speed. A minimised one drops to background speed.
+- Proven on a virtual KWin only, not on the user's desktop.
+- The add-on's own proof on local pages also passed, headless and on the virtual screen: lazy list added A 8, B 0, C 8; a hanging page cut off; login page flagged; no press reached the server; 24 tabs opened and 24 closed, at most 3 at once; afterwards only the tabs from before.
+
+### Run 3: live, the user's own Firefox, logged in
+
+Firefox 162.0.2, add-on 72c87b9, 535 s, at most 3 tabs open, 39 opened and 39 closed, finished. Counts and timings only. "n.f." means not finished after 60 s.
+
+| Site | A front | B background | C own window |
+|---|---|---|---|
+| Reddit | 0, hidden, n.f. | 27, n.f. (scrolling) | 8 (5 added by scroll) |
+| X | 12 (7 added) | 4 (0 added), n.f. | 12, text 92%, check failed (8 added) |
+| YouTube | could not read the tab | 0, check failed, n.f. | could not read the tab |
+| npr | 24, hidden | 24 | 24 |
+| theverge | 41 | 41, turned visible mid-read | 1, read as a single article |
+| bbc | 7 | 7, turned visible mid-read | 7 |
+| hackaday | 7 | 7 | 7 |
+| dev.to | 19 | 19 | 19 |
+
+- npr and hackaday posts had no own story link (0%) in any way. Fixed later (see the follow-up below).
+- The front tab read of X went by the tree finder (route 3), the own-window read by the DOM finder (route 4).
+- **X:** 12 of 12 posts in its own window, but the reader's own quality check failed on that read. Cause unknown.
+- **Reddit:** no valid front number, because its front tab was hidden. The own window gave 8; the background tab gave 27 but had not finished. The test asked for only about 5 more posts by scrolling, so 8 is not a limit.
+- **YouTube:** not read in front or in its own window, failing step unknown; background gave 0. The test now names the failed step (see the follow-up below).
+- **The Verge:** wrong in its own window again (1 of 41). Cause found later: window width (see the follow-up below).
+- **npr:** its front tab was hidden too, so its 24 is not a front number.
+- **theverge and bbc background:** the tabs turned visible during the read, so these are not purely hidden reads.
+
+Articles, all in own windows (characters):
+
+| Site | Full text | Note |
+|---|---|---|
+| theverge | 3/3 (7024, 12735, 1297) | links taken from the background reading |
+| bbc | 3/3 (6767, 16729, 5410) | |
+| dev.to | 3/3 (3803, 6708, 4620) | |
+| hackaday | 0/3 | opened 7-post listings: link choice |
+| npr | 0/3 | opened listings of 10, 22 and 21: link choice |
+
+- 9 of 15, under the two-in-three mark. npr and hackaday failed on link choice (links the reader did not file as the post's own), not on the way of opening. The link rule was fixed later (see the follow-up below).
+
+**Verdict after this run: neither pass nor no-go.** Fixes and a short rerun followed (final verdict under "Run 4" below). Some causes were found since: see the follow-up below. Others stay unknown.
+
+### Follow-up: causes found, fixes and a rerun (2026-12-25)
+
+Source: scripts and results in the private stash (.claude/stash/tabtest-files/fourth/), the uncommitted changes in ext and poc/tabs (deleted in 97d92f2, in git history).
+
+**Causes found.**
+
+- **The Verge: window width.** One load per width in an own window, each read twice 25 s apart. At 1600 px: 27 posts. At 1100 px: 1 post, read as a single article (the two finders had 3 and 5 items). Waiting did not change it. Way C now copies the front window's size.
+- **Still open:** the reader itself misreads this front page at about 1100 px, so a half-screen window would hit it. Why the finder ranks 6-item blocks above a 42-item one there is unknown.
+- **NPR and Hackaday story links.** The labelled route had no rule for a headline's link, so dated addresses fell back to a category link.
+- **First script call.** The test's 5 s cap failed on a page that was busy for 12 s. It is 20 s now. This is not shown to be YouTube's cause.
+
+**Reader fix.**
+
+- When the page marks no permalink, the reader now takes the link of the post's first headline.
+- It does so after the route is chosen. Doing it before flipped routes and failed 2 tests.
+- Post links went from 0% to 100% on npr and hackaday.
+- Regression, golden, held-out and survey console output is unchanged. On tildes, links matching its own feed went from 18 to 33 of 33.
+- Confirmed live by the user on 2026-12-26.
+- Watch for: a post without a permalink taking the link of a link card's heading, and a heading that links to a site's front page.
+
+**Test changes.**
+
+- It names the failed step and the failed quality check.
+- It marks hidden front reads and repeats them.
+- It asks every way for 25 posts.
+- It works out a ladder pick: B, then A, then C. A rung passes if it finished, the check is ok, it has at least 5 posts and it is not a single article.
+
+**Final public run.** Virtual screen, no login, Firefox 162.0.2, 302 s, 30 tabs opened and 30 closed. Posts per way:
+
+| Site | A front | B background | C own window | Ladder picks |
+|---|---|---|---|---|
+| npr | 24 | 24 (time cap) | 24 | B |
+| theverge | 27 | 27 | 27 | B |
+| bbc | 7 | 7 | 7 | B |
+| hackaday/blog | 7 | 7 | 7 | B |
+| dev.to (feed, check failed) | 12 | 12 | 12 | none |
+
+- Articles: 13 of 15. Two NPR articles did not load within 20 s. Cause unknown.
+- The machine was under heavy load, so the timings of this run are unreliable.
+- **dev.to:** the page check fails on 42% repeated chrome, although its feed gave 12 posts each way. The ladder picks none. It needs a rule for this.
+- NPR in the background ended on the time cap but had all 24 posts.
+
+**Tests.** 218 tests: 217 pass, 0 fail, 1 skipped. Add-on proof: 35 pass headless, 26 pass on the virtual screen.
+
+**Next:** the user's live rerun on Reddit, X and YouTube (Run 4 below).
+
+### Run 4: live rerun, Reddit, X and YouTube
+
+The user's own Firefox 162.0.2, logged in, with the follow-up fixes, 106 s, at most 3 tabs open, 9 opened and 9 closed, finished. Each way asked for 25 posts. Counts and timings only. Source: live2-user-firefox.md in the private stash.
+
+Each cell: posts (percent of the front count), pictures, total seconds.
+
+| Site | A front | B background | C own window | Ladder picks |
+|---|---|---|---|---|
+| Reddit | 28, 54%, 14.3 s | 28 (100%), 46%, 20 s | 28 (100%), 50%, 15 s | B |
+| X | 13, 92%, 11.9 s | 13 (100%), 38%, 49.8 s | 13 (100%), 85%, 16.9 s | B |
+| YouTube | 100, 100%, 10.7 s | 0, check failed (no posts found), 19.4 s | 100 (100%), 100%, 19.7 s | A |
+
+**Verdict: go**, with the caveats below. Against the pass marks:
+
+- **Reddit and X: pass.** Background and own window each gave 100% of the front count (28 of 28, 13 of 13).
+- **Other six sites: pass.** All six reach 100% of the front count in their own window. Only YouTube was measured live with the fixed test. The five public sites were on the virtual screen. dev.to's posts came from its feed, after its page check failed.
+- **Articles: pass, on the virtual screen.** 13 of 15 after the fix. Live it was 9 of 15 before the fix, and articles were not rerun live.
+- **Tabs: pass.** 9 opened, 9 closed.
+
+What the counts hide:
+
+- **X pictures in a hidden tab.** It gave all 13 posts, but only 38% had pictures, against 92% in front and 85% in its own window. Reddit differed little (46%, 54%, 50%). Likely pictures load late in hidden tabs; not checked. The ladder's rule does not look at pictures, so it picked the hidden tab for X.
+- **YouTube in a hidden tab** gave no posts, against 100 in front and in its own window. Cause unknown.
+- **X stopped at 13** of the 25 asked for in every way ("nothing more"). Whether X had no more to show or the reader stopped early is unknown. Added 2026-12-26: Load more had a fault at the time that stopped it on dropped posts (see "2026-12-26: Load more stuck on dropped posts"). It is the likely reason, not proven: the tab test was not rerun.
+- **Live run 1's failures** (YouTube unreadable in front and in its own window, X's quality check failing in its own window) did not come back. The cause of X's failure was never seen, so it is not proven fixed.
+- **The Verge** in the last public run had no pictures in any way, and 63% of its posts had their own story link. That run read it by route 3 (27 posts). In live run 1, the front and background reads (route 4, 41 posts) had 100% own story links and 37% with pictures. Cause unknown. On 2026-12-26 the user, asked whether The Verge shows pictures, said "all worked" (the user's word, not measured). Why the virtual screen had none is still unknown.
+
+## 2026-12-26: Load more stuck on dropped posts
+
+**Symptom, live on X (Following).** It opened with 7 posts, filled itself to 15, then said "+0 posts, nothing new in 3 tries". The tab test's X runs stopped at 13 in the same way (likely the same fault, not proven).
+
+**Cause.**
+
+- Every round went back to the last kept post and moved 0.6 of a screen on.
+- A round whose new items were all dropped (reposts, ads) counted as idle.
+- So a long enough dropped run was never passed.
+
+**Evidence, on a local X-like page.**
+
+- No dropped run: it loaded 51, then 102.
+- 6 dropped in a row, with 600 px kept rendered beyond the screen: it stayed at 15. After the fix: 52, then 103.
+- A run of 30 also passes.
+- With 1500 px rendered beyond the screen, a run of 3 did not stick, even before the fix.
+
+**Fix** (commit ec57494), on both the labelled and the DOM route:
+
+- A step never moves the page back.
+- A round that read any new item counts as progress.
+
+**Tests.** 5 new ones, failing before and passing after. Full suite: 223 tests, 222 pass, 0 fail, 1 skipped. Confirmed live by the user on 2026-12-26, asked about X and Reddit.
+
+**Known limits, not fixed.**
+
+- (a) A page may keep already read dropped items on the page well past the point where it asks for more. Then the load can still end early. A second press carries on.
+- (b) On the DOM route, dropped cards with other markup than kept ones can take over the learned shape. Kept cards beside them are then read late or missed (seen in a probe).
+- (c) Closing may not put an inner scroll box back exactly, because its position is noted after the first move (from reading the code, not tested).
+- (d) The dropped counts in the strip update only when a kept post arrives. Fixed in 9f1bd9c.
+
+## 2026-12-26: pill, JSON and stats built
+
+**Built** (commit 9f1bd9c): a small pill instead of the technical strip (pressing it shows the details), one small JSON of counts per site and month, and a "barefeed stats" page with a Clear button. The site's name shows as a plain heading above the posts (45814bd, 02394c0).
+
+**Live.** Confirmed by the user on 2026-12-26.
+
+**Tests at commit 02394c0.** ext layer: 111 pass. Other ext: 136 pass, 1 skipped. Regress: no differences. m0: 38 pass, 1 skipped. poc/flow: 19 pass.
+
+**Known limits.**
+
+- "Posts read" counts the posts loaded (about 50 load by themselves), and the same page opened again counts again.
+- Ad counts can be slightly off when a site redraws or removes ads.
+- The site name is the page's own `og:site_name` when it gives one. Only without it is the name taken from the address, and only then can it look odd (news.ycombinator.com gives Ycombinator).
+
+## 2026-12-26: mark test (permission for +, time for 20 pages)
+
+Source: a throwaway test add-on. Its copy, scripts and the live result are in the private stash (.claude/stash/marktest-files/). `poc/mark/` is deleted.
+
+**Question.** Can + bring up Firefox's permission question from the overlay, and how long do 5, 10 and 20 pages take?
+
+### Permission
+
+Proven in headless Firefox and on a virtual screen, with real clicks, on a plain page and a strict CSP page:
+
+- Asking from the overlay through the background is refused ("may only be called from a user input handler").
+- An add-on frame inside the overlay has no `browser.permissions`.
+- The add-on's own page with an Allow button works, and a tab the add-on opens afterwards can be read.
+
+Live, in the user's Firefox, the frame (button 2) gave the same error. Access to the site was there after the user had accepted a Firefox question from the add-on.
+
+So following a page takes + and then Allow.
+
+### Time for 20 pages
+
+**Pass marks, set before the run:** at least 18 of 20 pages read; every opened tab closed; 20 pages within 300 s.
+
+**Result,** live in Firefox 162.0.2, logged in, three pages at a time. Tabs opened 25, closed 25; own windows opened 5, closed 5; the front window lost focus once and got it back; the front tab was never taken.
+
+| Pages | Time |
+|---|---|
+| 5 | 57.3 s |
+| 10 | 98 s |
+| 20 | 188.9 s |
+
+| Site | Way that worked | Posts | With pictures | Seconds | Why |
+|---|---|---|---|---|---|
+| reddit.com #1 | hidden tab | 45 | 44% | 29.4 | |
+| x.com | hidden tab | 11 | 0% | 39 | |
+| youtube.com | own window | 44 | 100% | 31.1 | hidden tab: no posts found |
+| npr.org | hidden tab | 22 | 95% | 66.8 | |
+| theverge.com | hidden tab | 40 | 30% | 12.1 | |
+| bbc.com | hidden tab | 18 | 67% | 19.4 | |
+| theguardian.com | hidden tab | 46 | 67% | 14.1 | |
+| aljazeera.com | hidden tab | 7 | 14% | 19.1 | |
+| apnews.com | hidden tab | 113 | 27% | 23.4 | |
+| dw.com | failed | 2 | 0% | 22.4 | both ways: under 5 posts |
+| arstechnica.com | hidden tab | 20 | 100% | 16.2 | |
+| hackaday.com | hidden tab | 7 | 86% | 12.7 | |
+| dev.to | hidden tab | 20 | 5% | 28.5 | |
+| jvns.ca | hidden tab | 188 | 0% | 8.7 | |
+| reddit.com #2 (r/linux) | hidden tab | 27 | 70% | 22.2 | |
+| news.ycombinator.com | hidden tab | 30 | 0% | 7.6 | |
+| lobste.rs | hidden tab | 25 | 0% | 7 | |
+| lemmy.world (c/technology) | failed | 0 | - | 26 | both ways: no posts found |
+| bsky.app | own window | 35 | 43% | 62.4 | hidden tab: 100% of the posts have no link |
+| mastodon.social | own window | 10 | 30% | 35.9 | hidden tab: under 5 posts |
+
+18 of 20 read (pass), every tab closed (pass), 188.9 s (pass). **Verdict: go.**
+
+**What the counts hide.**
+
+- X gave 0% pictures in the hidden tab (tab test: 38% hidden, 85% own window). The ladder must notice missing pictures and use an own window there.
+- YouTube, Bluesky and Mastodon needed their own window.
+- dw.com (2 posts) and the Lemmy community (0 posts) failed both ways. Cause unknown, not looked at.
+- Al Jazeera gave only 7.
+- It measures front pages only. Opening articles for the newspaper comes on top.
+- One run, one time of day. The three-at-a-time pass was the only one run live.
+
+## 2026-12-26: author guessing removed
+
+Source: saved pages only, headless Chromium with the network off. Confirmed live by the user on 2026-12-26, commit 8b6db1f.
+
+**Fault.** With no author mark, the reader took the first short link in a card as the author. On the saved pages, 95 of 673 authors were the text of a link in the post's own heading, on 7 pages. Headlines, section labels and categories showed as authors, and a headline that became the author was gone from the text.
+
+**New rule.** An author comes from an explicit mark (author attribute, rel=author, itemprop=author), from a link to a person's own page (`/u/`, `/user/`, `/@name` and the like), or from a bare `/name` link with proof: the card shows `@name`, or the link reads exactly like its address and the card links to pages under it. A `/c/` page counts only when its picture links there too and no person link exists. No author is fine; a wrong one is not.
+
+Also changed: a lone short headline gives the post its link; counter lines ("88 reactions") are dropped even when the page sets the number and the word apart; a short "Word: Title" row that shows a date is a topic, not a label; a row with a link and nothing to show is no post; time lines are dropped on the DOM route too; a crash on lists with loose content is fixed.
+
+**Result.** Headline authors 95 to 0. Authors on the six social sites unchanged. Posts 1425 to 1438, posts with an own link 1294 to 1356.
+
+| Page | Posts / authors / own links, before | After |
+|---|---|---|
+| Ars Technica | 36 / 7 / 36 | 36 / 0 / 36 |
+| NPR | 26 / 25 / 24 | 26 / 0 / 24 |
+| Tildes | 50 / 50 / 46 | 50 / 18 / 50 |
+| Slashdot | 13 / 13 / 13 | 13 / 13 / 13 (domains replaced by the submitter) |
+| PeerTube | 25 / 25 / 25 | 25 / 24 / 25 |
+| Rclone forum | 30 / 30 / 30 | 30 / 0 / 30 |
+| Python forum | 30 / 30 / 30 | 30 / 0 / 30 |
+| Discourse | 30 / 30 / 30 | 30 / 0 / 30 |
+| jvns | 38 / 38 / 0 | 42 / 0 / 42 |
+| TED | 22 / 22 / 22 | 24 / 0 / 24 |
+| Verge (sectioned) | 27 / 19 / 7 | 27 / 0 / 7 |
+| AP (sectioned) | 9 / 6 / 4 | 8 / 0 / 8 |
+| WordPress | 4 / 4 / 2 | 4 / 0 / 4 |
+| Le Monde | crash | 8 / 0 / 8 |
+
+Counts are from the page reading alone, without the article view.
+
+**Why some pages changed route.** The tree reader used to score points for false authors and their links. Without them the DOM reader wins more often (jvns, TED, WordPress, AP).
+
+**Known limits.**
+
+- AP: with the page reading alone, merged sections became single headlines and fewer posts have a time. In the add-on the page went from nothing read to 8 posts with a "merged" warning.
+- WordPress: the DOM reader picks a side list, one line per post. Neither version reads the main list.
+- Le Monde: no crash, but the page reading is 8 section links, and the add-on reads it as one article.
+- PeerTube: one card showed a placeholder letter as author; now none, although the channel name is there.
+- A bare `/name` author with no `@name` shown is missed.
+- On a card with no byline, a profile link in the body text could be taken as the author.
+- A lone short section heading could become the post link.
+- A Hacker News story whose title is shorter than its domain link is read with empty text (older fault).
+
+**Lemmy.** The community in the mark test shows a robot check page first. The reader sees no posts there. The page clears after some waiting, confirmed by the user in their own Firefox. Not handled yet.
+
+**DW.** The address in the mark test, `/en/top-stories`, is a 404 page. The right one is `/en/top-stories/s-9097`. There part of the posts look merged. Not looked at.
+
+## 2026-12-26: following pages live, and one approval for all sites
+
+**Live.** The user confirmed that following pages works in their own Firefox (commit 12a1672). No per-site detail was given.
+
+**Change (user's decision).** Firefox's approval is asked once, for all sites, instead of once per site. The check on every follow stays.
+
+**Real headless Firefox, local made-up pages, throwaway profiles** (copies of .claude/stash/follow-files/, adapted):
+
+- The first + asks once, for all sites: "Access your data for all websites". Then Added.
+- A + on another site shows no button, asks nothing, and is Added.
+- The permission stays after unfollowing everything, after a failed check, after the barefeed tab is closed and after the add-on is reloaded midway.
+- A one-site permission from the old code still works after the update, with no question. A new site asks once.
+- The same main script fails 7 checks on the old code.
+
+Confirmed live by the user on 2026-12-26 (commit d437576).
+
+## 2026-12-26: Bluesky refused by the check behind +
+
+**Seen.** The user got "Not added. The reading was not good enough: posts missing text." for https://bsky.app/.
+
+**Cause, proven signed out** (real headless Firefox): the feed holds posts that are a picture and nothing else. The reader read them correctly. The quality floor counted each as a post with no text: 3 of 24 posts, so 87.5% had text against a floor of 90%. **Signed in it is inferred, not checked.**
+
+**Second fault, on profile pages.** The check read as soon as the page reported it was loaded, before the list had filled in. It read the side list instead (10 items with no link) and never read again, because it had found posts. A profile that reads well in front (60 posts) was refused with "posts missing links".
+
+**Fix 1** (`ext/lib/extract/quality.mjs`): a post has content when it has a text or a picture/video; at least 90% must have content, and at least half must have a text. The second rule keeps catching a reader that misses the text and finds only the thumbnails.
+
+**Fix 2** (`ext/lib/follow/check.mjs`): the check reads again, within the same waits as before, while the reading is not good enough, not only while it has no posts. Lost pictures still go straight to the own window.
+
+**Results.** Real headless Firefox with the built add-on, signed out:
+
+| Page | Result | Time |
+|---|---|---|
+| bsky.app | + on, Added, hidden tab | 17.5 s |
+| Bluesky profile of a news organisation | + on, Added, hidden tab | 25.6 s |
+| Bluesky profile behind a sign-in gate | + off; the check says Not added, "posts missing links" | 71.4 s |
+
+Saved pages (network off): 69 read with the old and the new quality rule, no verdict changes; 50 pass under both. One more saved page gave no output.
+
+A local page that shows a side list first and the real list 8 s later: Added in the hidden tab (13.9 s); the old code refuses it.
+
+**Limits.**
+
+- A page where the reader misses the text of up to half the posts, and finds their pictures, now passes.
+- A feed where more than half the posts are picture-only is still refused.
+- A page that is really bad now takes the full wait before Not added: about a minute.
+- A single article opened by the check is also read again until the wait ends.
+- Pressing the barefeed button before a slow page has drawn its posts still says "barefeed could not read this page" (seen on Bluesky home in headless Firefox on a busy machine: posts appeared after about 13 s). Close and press again.
+
+Confirmed live by the user on 2026-12-26 (commit fffc9c6), no per-page detail given.
+
+## 2026-12-26: sample newspaper (poc/paper)
+
+**Question (go/no-go).** Can mechanical rules place stories of any length without holes or lost text? **Go.** The user approved the look on 2026-12-27.
+
+**Limits, set beforehand.** Blank at most 10% on every page but the last; page height at most 2.1 screens; compose at most 5 s.
+
+**Results.** Four story sets and a 3-page limit all pass in headless Firefox and Chromium. Blank at most 5.4% before the last page in Firefox; the last page is 11 to 60% blank. Height 1.99 screens. Compose 0.3 to 1.6 s in Firefox in the last run.
+
+**Faults found.**
+- About 40 posts and a few articles filled only about 3 pages; 6 pages took 49 posts and 16 articles.
+- Posts run out around page 4.
+- Firefox and Chromium break lines differently, so an edition must be composed in the browser that shows it.
+
+**Not verified.** Browser zoom, touch, real stories (all were invented).
+
+## 2026-12-27: storing newspapers built (ext/lib/paper/store.mjs)
+
+**Choice.** `storage.local`, not IndexedDB: one `set()` of paper, list and printed stories is one transaction (Firefox 162, `ExtensionStorageIDB.set` aborts on the first failed put), no new permission, same fake in tests as the counts. Raw IndexedDB was faster but the difference does not matter next to a build of minutes.
+
+**Measured** (headless Firefox 162, fresh profile, invented text, medians of 5; machine under load). 6 pages (65 stories): 133 kB as JSON, save 38 ms, list 1 ms, read 3 ms. 50 pages (541 stories): 1.11 MB, save 228 ms, read 32 ms. With the printed list full (100,000 hashes): save 529 ms and 698 ms, lookup of one paper's stories 118 to 138 ms. Raw IndexedDB put/read: 2/3 ms and 16/15 ms.
+
+**Not measured.** Picture files (only addresses are stored). The real `storage.local` limit. Chrome.
+
+## 2026-12-27: test paper from real pages (newspaper go/no-go step 1)
+
+**Question (go/no-go).** Can the followed pages, read by barefeed itself, fill a paper that looks like the approved sample? **Go.** The user's verdict: "looks great".
+
+**The user's run, signed in** (live Firefox, a throwaway generator): 206.6 s, 6 pages, 109 posts, 5 articles, 30 tabs, blank share per page 1.4 / 0 / 1.1 / 3.1 / 0.7 / 10.2 %, no source failed. Posts by source: X 30, two Reddit pages 33 and 5, dev.to 19, Bluesky 42, Hacker News 30, Lemmy 40.
+
+**Found.** 11 of 18 dev.to articles were over the test's 7,500 character limit (the built newspaper prints articles in full). The 5 "posts" were comments, most likely from a followed single Reddit post; that led to the fix that a single post's page shows the post, never its comments.
+
+## 2026-12-27: the newspaper built (ext/lib/paper, ext/paper)
+
+**Measured** in headless Firefox 162 with a fresh profile. Invented sites unless said; the machine is shared, so times vary.
+
+| Run | Result |
+|---|---|
+| 6 pages, 5 followed pages (one blank) | 92 to 124 s; 6 pages, 126 posts, 6 articles; no page over 1.8 % blank; at most 3 of barefeed's tabs |
+| Dashboard closed, slow sites | 211 s, background running at all 20 samples, 12 of 12 pages |
+| Add-on reloaded midway | no tab left, nothing half stored, said as not finished |
+| 50 pages asked, 6 followed pages | 158 s; 42 pages, 483 posts, 37 articles, 0.59 MB as JSON; a page turn 10 to 21 ms; longest wait without the bar moving 24 s; worst page 19.9 % blank |
+| Public, signed out: BBC, Hacker News, Bluesky, Ars Technica | 118 s; 6 pages, 100 posts, 4 articles; blank 1 / 0.5 / 2.8 / 0.3 / 1.6 / 9.9 %; no source failed |
+| Public, signed out: NPR, Mastodon explore, The Guardian, DEV | 158 s; 4 of 6 pages, 34 posts, 1 article; blank 7.5 / 23.1 / 12.2 / 40.9 %; NPR ("posts merged together") and Mastodon (1 post) failed |
+
+**The background survives** a run: a background page stops after about 30 s without events, also with only `storage.local` writes; `runtime.getPlatformInfo()` every 10 s keeps it.
+
+**Layout in the background page** measures as a visible page does: 600 paragraphs and headlines, no difference at normal and HiDPI scale, at most 0.02 px in all at 1.25 and 1.33 zoom.
+
+**Found and open.**
+- **A feed that loads as it is scrolled stops early in a hidden tab**, which is not drawn. The same invented feed: hidden tab 30 to 70 posts, then "nothing new"; front tab 30 to 200 in 5 s. This is why 50 pages came out as 42: every such feed stopped at 90 posts. It limits how far a second paper of the day can go. Loading further down in a window would take the focus; not done.
+- **Few, tall posts leave holes** when nothing else is to be had. Holes that more stories can fill are closed (see "a page is tried before it is kept" below).
+- DEV's posts loaded further down come as one block of several cards' dates and tags; The Guardian's front reads as whole sections. Both are the page reader's.
+- Discussion links by the post's age (the DOM route): on 64 saved pages, 1559 posts, one link added (a post's permalink), none removed or changed.
+
+## 2026-12-27: list or article on news pages (ledger: narrow window, slider, topic page, grouped sections)
+
+Causes, measured (saved pages at 1600, 1100 and 800 px; synthetic pages):
+
+- Narrow window (The Verge): below about 1200 px the long stream sits in a closed tab (`display: none`). The list readers see only what shows (6 top stories), Readability reads hidden text too (6812 of its 11443 characters were in the closed tab), so the "page says nothing" test took the short list next to the long "text" and called the page one article. The finder's scores had no part in it.
+- Slider: a candidate's area counted slides outside the slider's frame.
+- Topic page (Medium, saved copy): not the same cause. It holds no story previews, only topic descriptions and "Couldn't load stories" notices, with no links. Left as it is.
+- Grouped sections (tagesschau): not the same cause. Its items are whole teaser groups and `split()` only opens items at least twice the lower-quartile length. Left as it is.
+
+Rules changed:
+
+- `articleBeats`, "page says nothing" branch: the text is weighed by the paragraphs the page shows (only those found solely under `display: none` are left out). The `og:type` / one-`<article>` branch and what the article card holds are unchanged.
+- Finder score: was all items x area of all items; now items in view sideways x their visible area (cut at the page's left edge and at ancestors that clip or scroll their width; an item counts when at least half of what would fit shows). Height is not cut.
+
+Effect on 80 saved pages at three widths (sealed set not opened): changed readings are The Verge at 1100 and 800 px (article to a list of 5 posts) and the saved Blogger capture, which is a browser error page (article to "Can't read this page cleanly"; 170 of its 527 characters show). No other page changed kind, count, merged count, check or post order. No saved page holds the slider case, so it rests on synthetic pages; the live Hackaday front page also keeps its real list in an `<aside>`, which the finder skips, so this change alone does not fix that page.
+
+## 2026-12-27: reading faults closed before publishing (ledger 3, 7, 9, 10, 14, 22, 24, 26)
+
+- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The released feed decoder used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
+- **A post's own link**: this site (and its subdomains) first; another site's post-like address only when it is the headline, or, with no headline, stands on its own line. The first version of the rule treated a subdomain as another site and sent 10 Slashdot links to their comments.
+- **The route rule counts a labelled post's headline link as its link.** Without it, removing a wrong outside link could leave a labelled feed counted as empty while the other finder read nothing. No post changed on 71 saved pages.
+- **Activity headers**: "boosted", "follows", "likes this" after a name count only when the line is a link or the name stood before it; every named header on the saved social pages is one. An unlinked one-piece "Name likes this" would now be kept as a post.
+- **Weak single card (ledger 1): no warning added.** On 16 saved single cards no paragraph appears three times or more, except 3% of one large page; "mostly short pieces" does not separate (a saved Reddit post has 37%). The only page showing the fault is in the sealed set, so no sign could be shown to catch it.
+- **Saved pages** (71, sealed sites left out): 29 posts changed by the eight fixes, all judged right: 25 titles that were missing from the text, 4 project cards linking the project instead of its owner.
+- **Left**: in post cards a newline between two coloured words becomes a space, and one element per line makes one box per line; plain-link titles under 20 characters or of one word are still missed; on the labelled route a card with no post link still links its author.
+
+## 2026-12-27: a page is tried before it is kept (ext/lib/paper)
+
+The runner gathered stories until their total area looked like a page, then set it whatever hole resulted. Now `layout.page()` sets a trial and keeps it only when it falls short by at most 2 % of the sheet (blank, plus the posts it lacked where articles took more than their share), or when 12 more stories have not made the best trial better by 0.5 %. Otherwise it answers "give more". `enough()`, `stock()` and their area rules are gone. A trial changes nothing that the next one reads.
+
+**The end of a paper.** When nothing more is coming, the last pages that would be over 10 % blank are left off and their stories stay unprinted for the next paper; never the first page, nor one an article runs on into. Only trailing pages: a page over 10 % with good pages after it stays, so that a paper is still only shorter when there is no more.
+
+**What bounds the cost.** A page takes at most 17 stories past its last improvement (12, plus the rest of a batch of 6). A story already read costs no load. Reading further down a followed page stays at 4 steps per page per paper, and an article is opened only while the pages left have room for it.
+
+**Measured** with the real runner and layout over invented followed pages (headless Chromium, two seeds; blank is per page, before -> after).
+
+| Stories | Blank before | Blank after |
+|---|---|---|
+| Mixed or short posts | 0 to 0.8 % | 0 to 1.4 % |
+| Tall posts, small ones further down | up to 21.5 % | up to 1.4 % |
+| Posts, articles and tall posts | up to 23.7 % | up to 1.4 % |
+| Two sources of articles only | up to 19.1 % | up to 8.8 % |
+| One long article and posts | up to 14.8 % (last page) | up to 1.9 % |
+| One source tall posts, one with only 12 small | up to 25.1 % | up to 12.5 % |
+| Tall posts only | up to 29 % | up to 29 % |
+
+**Real headless Firefox** (before -> after).
+
+| Run | Blank per page | Time |
+|---|---|---|
+| `full`, 6 pages, invented sites | 0.4 0.3 1.8 0 1.7 1 -> 0.8 0.7 1.8 0 2.5 1.5 | 103 -> 95 s |
+| `big`, 50 pages asked (run before the end rule) | 43 pages, worst 22.2 % -> 42 pages, worst 19.9 % | 222 -> 201 s |
+| Public BBC, Hacker News, Bluesky, Ars Technica (run before the end rule) | 1 0.5 2.8 0.3 1.6 9.9 -> 0 0.8 1.7 0.7 1.1 1.9 | 118 -> 191 s |
+| Public NPR, Mastodon, The Guardian, DEV | 4 pages, up to 40.9 % -> 6 pages, 0.5 1.6 1.2 1.4 1.5 0.8 | 158 -> 376 s |
+
+`big` runs out of posts near page 23 (the feeds stop early in a hidden tab), so its holes are on pages of articles alone, old and new alike. The public "before" runs were earlier in the day and the sites gave different amounts, so the public times do not compare. Layout time over 50 invented pages: 1.4 to 2.9 s before, 1.6 to 3.0 s after (218 trials instead of 50), on a loaded machine.
+
+2 % and 12 were chosen by measuring: taking any page under 10 % left pages at 6 to 10 % where about 1 % could be had, and a patience of 6 left pages at 11 and 25 % that 12 fills.
+
+**Tried and dropped:** accepting 10 % blank whenever the next story needed a page load. It saved about 5 % of loads (synthetic reads further down 89 -> 84, article tabs 123 -> 118; `full` 20 -> 14 and 25 -> 24; `big` 19 -> 18) and left visible holes (up to 9.3 % invented, 7.6 % public).
+
+**What becomes of an article tab** (`full`, 25 tabs; public DEV run, 21): printed 14 and 7; the page read as a list, not one article, 0 and 10; read and still waiting when the paper ended 5 and 1; longer than the paper or the pages left 2 and 3; a probe whose story never came up (second and third paper of the day) 4 and 0. Left as it is: no rule in the runner can tell these before opening without losing printed articles. The list readings are the page reader's.
+
+**Still open.**
+- Stories that do not fit still leave holes on pages before the end once nothing else is to be had.
+- Where a page cannot be made good, up to about 12 stories a page are taken and wait for later pages; at the paper's end they are unprinted and stay for the next one.
+
+## 2026-12-27: articles read as a bare post or as a list (DEV)
+
+Measured signed out in headless Firefox at 1600 px: 12 DEV articles and 6 Guardian pages from their front pages. DEV: 4 read as an article, 6 as a "post" of 80 to 140 characters, 2 as a list. The Guardian: 5 of 5 articles read as articles (the sixth page was a section front, rightly a list). The newspaper counts only an article, so a bare post is not printed either.
+
+Causes:
+
+- Bare post (6): `readThread` gave up Readability's article when any one paragraph of it was found inside any reply's text. A word, or a list item or line of 1 to 22 characters, of the article's own is in some reply of a long thread. The post card it fell back to was the box around the page's link to itself.
+- List (1): embedded files are `<article>` elements inside the article; 18 of them tripped "3 or more `<article>` is a feed".
+- List (1): a declared article of 1253 characters is under the 1500 that "long" asks, and its own bullet points read as 13 posts. The saved copy of this page reads as an article even before the change, so only the live run and the synthetic test show it.
+
+Rules changed:
+
+- A paragraph shorter than `REPLY_MIN` (30) is no sign of a reply, as a shorter marked element already is no comment.
+- The feed guard counts `<article>` elements that are not inside another one.
+- A page that says article both ways (`og:type` and the text in one `<article>`) needs `minShort` (500) characters, not `minChars`.
+
+Guard: all saved development pages (sealed set not opened) plus the 18 pages above, 117 pages at 1600 and 1100 px. The only changed readings are 7 of the DEV pages (6 post to article, 1 list of 18 to article); no other page changed kind, count, text length or check.
+
+Left: a reply that quotes a sentence of 30 characters or more of the article still sends a thread with comment marks to the post card (not seen on these pages).
+
+## 2026-12-28: what makes two posts the same story (ext/lib/paper/store.mjs)
+
+A post matches an earlier one by its address or by its words. An `#anchor` is part of the address (the entries of a changelog or live blog), except `#comment(s)`, `#replies`, `#respond`, `#disqus_thread` and `#top`. With an address, all the words count; with none, only the first 120 letters and digits, because further down stand ages and counts (9 of 15 saved Stack Overflow posts with no address of their own). Still wrong: identical full text (or, with no address, an identical start) makes two stories one; one story at two addresses with differently cut excerpts, or with and without an address, or at another anchor with other words, is printed twice.
+
+## 2026-12-28: several stories in one card on news fronts
+
+- **Cause.** The DOM-shape finder's `split()` only looked at items at least twice as long as a typical one, only when at least 10% of the list looked compound, and cut at "one link target" boxes. Packages of stories on a front (a featured area, a teaser group) are often no longer than that, or too rare to pass the share. The check counts stories by their headlines, so it saw merged cards that the finder never tried to cut.
+- **Rule.** An item with two or more headlines that link to different addresses is cut at the highest boxes holding one of them each, with no length or share test. It stays whole where a headline lies bare beside other things, in it or in a box below (a running text), where it is an `<article>` with a headline of its own, or where only one box holds a headline of the highest rank. A post with words of its own beside the stories it shows stays whole too. The length guess stays for items without such headlines. Finder and check now take "headline" from one definition (`page-fields.mjs`).
+- **Saved pages** (42 without the sealed and held-out sets; 2 give no output before and after): 36 identical. Merged cards before and after: SMH 6 of 23 to 0 of 49, tagesschau 8 of 39 to 0 of 60, XenForo index 2 of 101 to 0 of 76 (one card per forum). NPR's front, saved signed out: 5 of 39 to 1 of 51. An AP figure given here before (7 of 8 to 1 of 80) could not be reproduced: the saved AP front reads as 30 cards, none merged, at 1280 and 1600 px, both just before the rule and with it.
+- **Live, signed out.** NPR: 53 cards, 1 merged, in headless Chromium and Firefox (old code the same day: 39 cards, 5 merged, check passed at 13% of a 15% limit, so the refusal depends on the day's page). tagesschau and Ars Technica: 20 cards, none merged.
+- **Still wrong.** A module whose section name is a bare linked heading above its stories stays one card (NPR, one card). Where the same story shows twice on a page (a headline list, then a teaser with text), the first is kept, so tagesschau loses two teaser texts it showed inside merged cards. Tiles with headings under 20 characters beside cut stories are not shown (tagesschau's programme list).
+- **Not fixed: a section heading or a crosspost counted as a second story.** A bare unlinked heading under a linked title looks the same as an unlinked second headline, and a crosspost's linked title the same as a related story in the card. No general rule by structure was found; an `<article>` around a post already excuses its section headings.
+
+## 2026-12-28: counter words, time lines with notes, short project names (ext/lib/extract)
+
+- **A counter's label** is told by its number: a line, and now also a link outside running text (see below), whose whole visible text is a number and a counter word goes as a whole, even when a button-like link sets the two on lines of their own. A counter word with no number beside it stays (not known to be a label). The word list did not grow.
+- **A time line** may end in "ago by <one name>", a reading time ("min lezen", "leestijd", "read more"), a star or an edit note ("(edited)", "- updated"). Any other words after it make it a sentence and it stays.
+- **A project name of one to three letters** was too short to count as a title, so the card linked the owner. A link that reads exactly as its address, under the chosen bare name, now takes the link (narrowed below).
+- Saved development pages (sealed and held-out not opened; 41 of 43 read, two time out or give nothing before and after): 13 lone "comments" lines gone from the saved DEV preview, two "upvotes comments" lines lost their second word on a saved Reddit page, no other line or link changed. No saved page holds the new time forms; they rest on invented text. Live signed-out Codeberg explore page: 19 of 20 cards link the project.
+- Still wrong: a card with no heading can take a longer link written in its description (1 of 20 on live Codeberg); the labelled route's one-line-per-leaf fallback still keeps "reactions" and "comments"; DEV was not loaded live (it is on the held-out list).
+
+## 2026-12-28: two wrong messages and three risks of the newspaper, before the first release
+
+**Fixed.** (1) Generate in a private window said a paper might already be printing; the Dashboard now says that none is made from a private window, and no longer stores the chosen page count there. (2) A post of many short lines passes `POST_MAX` and was still taller than any column: it was never placed, and alone it gave "an earlier paper has printed everything". The layout now takes lines off its end until it fits a column it can be placed in (see below), ends it in "…" and keeps its link line. (3) With storage failing, the Dashboard stayed on "Printing" for good (seen on a real full disk), or showed nothing, and a failed Delete was silent. The Dashboard now asks the runner for its state instead of reading the stored copy, `start()` answers only once the run is told, and Delete says when it could not be stored.
+
+**Four faults in the above, fixed** (invented pages and stories).
+
+- **Link under a story.** A bare one-segment address is taken for a place, and a link under it preferred, only when its links read as that address. A headline with `/…/comments` or `/…/print` under it stays the link. Still wrong: an owner shown by a display name keeps the card's link; a one-word title that is its own address can lose to a link named `amp` or `print`.
+- **Link previews.** A cut that would leave out words of the post's own (outside links, in a paragraph or 20 characters or more, in a part with no heading) is not made, and no cut is guessed for that card. Still wrong: a shorter line in no paragraph is lost; a section label or intro with no heading beside a package keeps it merged; a post with previews that have no heading elements still depends on the length guess. SMH, tagesschau, XenForo, NPR and Codeberg saved pages: same cards, links and text as before.
+- **Counters in a sentence.** A counter link is part of its line when the line has other words: in a paragraph, quote, list item or heading any, elsewhere 20 characters or more.
+- **Tall posts.** In a paper of two or more pages a post is cut only past a later page's column (1304 px). Where nothing can go on the first page and no more is coming, it is cut to that column (1146 px). Still so: a tall post alone on a last page that is mostly blank is left off with that page and waits for a later paper.
+
+**Firefox killed midway** (Developer Edition 163 with the unsigned add-on installed for good, a throwaway profile with session restore on, `kill -9`, three runs; release Firefox refuses an unsigned install). barefeed's background tab and own window come back with their mute and its reason; the start-up sweep closed them in all three, left the user's tabs (one muted by hand) and the run read as interrupted; a new Generate finished. With the sweep switched off both came back, so the run can fail. Not covered: a kill between opening a tab and muting it, and a session so large that tabs are restored after the background has started.
+
+**Storage full** (throwaway profile on a small tmpfs of its own, filled to the last byte). Nothing stored before was lost or half written, + said it could not be saved, and with room again Generate and Delete worked. Unfollow and Clear still fail without a word (what they would remove stays on screen).
+
+**50 pages** (headless Firefox 162; the machine is shared).
+
+| Run | Result |
+|---|---|
+| 16 invented followed pages, everything already in the page | 50 of 50 pages in 2.6 min; 899 posts, 38 articles; memory of all Firefox processes 1.2 GB before, 1.8 GB peak; paper 0.73 MB as JSON; opens in 0.6 s, page turn 47 ms |
+| 12 public sites, signed out | 50 of 50 pages in 22.5 min; 807 posts, 31 articles; memory 1.2 GB before, 3.6 GB peak; paper 0.78 MB as JSON; opens in 0.4 s, page turn 87 ms; worst page 33 % blank; DW and LWN not read, Mastodon and Phoronix not further down |
+
+Seven kept papers of this size are about 5.5 MB as JSON (11 MB was the whole extension storage folder on disk after the public run, 2.3 MB after the invented one). "Up to 50" holds as a ceiling when the followed pages have enough new stories; it is not a promise for a few pages or a second paper the same day.
+
+## 2026-12-29 — Close and Esc getting stuck
+
+Five causes, all reproduced with real keys and clicks in headless Firefox on saved or invented pages. (1) The reading ran as long unbroken stretches, so a key or click waited for them (seconds on the saved development pages). (2) Closing had two owners: a page that stopped the Esc key press left the browser to hide the dialog while the run went on reading and scrolling. (3) A page that stopped the click killed the Close button. (4) A frame of another site that took the keyboard was often not noticed. (5) A page dialog inside a shadow root covered Close unnoticed. **Design now:** one `close()`, reached from the button, Esc, a second press and the dialog's own `close` event; Close is also a `method="dialog"` submit; `scheduler.yield()` between the steps of the first read and of each Load more round; one function keeps the layer on top and the keyboard in it while the tab is in front, run when a page dialog opens and twice a second; where it puts the keyboard itself, that is the dialog, never a button (it replaced the `toggle` and window `blur` listeners; the timer alone failed against a page that re-opens its own dialog). **What can still go wrong:** the longest single step still blocks (Readability, the tree reader, one read in a Load more round); the page can change between steps; a page that cancels and stops the click together kills the Close button (Esc still works), and one that cancels and stops the Esc press at once kills Esc (Close still works); a dialog inside a shadow root that re-opens every 300 ms leaves Close clicks dead (Esc works); with text selected in the layer, a frame that takes the keyboard keeps it, so the first Esc does nothing (a click on Close works); a frame's theft is put right within half a second, not at once.
+
+**Checked.** Keyboard tests with real keys: in the old code Space closed the layer after it took the top again over a page dialog, and did not scroll the layer after Load more or after a frame's theft; with the keyboard on the dialog all four new tests pass. Delay from press to gone, old against new, saved pages, headless Firefox 162, one browser at a time, 5 Esc and 5 clicks per page, ms, median (worst): reddit Esc 120 (425) to 113 (203), click 130 (431) to 131 (136); youtube Esc 39 (575) to 60 (210), click 50 (474) to 64 (140); tagesschau Esc 863 (1513) to 41 (427), click 833 (1728) to 151 (1302); apnews Esc 1651 (2278) to 283 (534), click 1542 (2526) to 241 (1081); smh Esc 673 (1375) to 107 (777), click 634 (1719) to 272 (1158). Every press closed the layer in both. The longest single unbroken step is unchanged (up to about 3.1 s on apnews), so an unlucky press can still wait for it. Full suite: 499 tests, 496 pass, 3 skipped (saved samples missing), 0 fail.
+
+**Corrected the same day.** Until this fix the plain opening still put the keyboard on Close, so Space or Enter pressed right after opening closed the layer, and the four tests above did not cover it. It now opens on the dialog, by an explicit focus: headless Chromium ignores `autofocus` on the dialog itself. The dialog is named "barefeed" for screen readers (not tried with one).
+
+**Counter links in a sentence, measured.** The rule that keeps a counter link beside other words (rich.mjs, `running`) changes no card on the saved pages: 53 pages with cards, 1,932 cards, old against new, 0 differ; sealed and held-out pages left out. On invented lines it also keeps a count beside a meta line ("Posted under Local News 42 comments"). Seven simple rules tried on 11 invented lines (words on both sides, words after, at least 2, 3, 4 or 5 words, 20 characters) each got at least 2 wrong, so none was chosen; it waits for a real case. Limits: mostly list pages, one saved run per signed-in site, headless Chromium, no Load more.

@@ -19,6 +19,20 @@ test('discussion: the "N comments" link wins over the age link; none when the ti
   assert.equal(pickDiscussion(so, 'https://so.test', 'https://so.test/questions/1/how'), null);
 });
 
+test('the discussion link by its age: short and dated forms, on the site only, never a person’s page or the main link', () => {
+  const at = (text, href = 'https://s.test/p/1', dates) => pickDiscussion([{ href, text }], 'https://s.test', 'https://far.test/a', dates);
+  for (const age of ['3h', '2d • Edited', 'Jul 2', '2 Jul']) assert.equal(at(age), 'https://s.test/p/1', age);
+  assert.equal(at('yesterday', undefined, [{ datetime: '2026-07-02T10:00:00Z', text: 'yesterday' }]), 'https://s.test/p/1');
+  assert.equal(at('3h', 'https://other.test/p/1'), null, 'another site');
+  for (const person of ['/user/ann', '/@ann', '/u/ann/', '/user?id=ann']) assert.equal(at('3h', `https://s.test${person}`), null, person);
+  assert.equal(at('3h', 'https://s.test/@ann/123'), 'https://s.test/@ann/123', 'a post under its author’s page');
+  assert.equal(at('3h', 'https://far.test/a'), null, 'the main link');
+  assert.equal(at('3 hrs a day of practice'), null, 'a sentence');
+  for (const reading of ['12 min read', '5 min read • Harbour']) assert.equal(at(reading), null, `an article's reading time: ${reading}`);
+  for (const word of ['Market 5', 'Decks 12', '5 Juniors', 'Sector 9']) assert.equal(at(word), null, `starts like a month only: ${word}`);
+  for (const day of ['May 5', 'Sept 3', 'December 27', '5 mrt.', '3 augustus']) assert.equal(at(day), 'https://s.test/p/1', day);
+});
+
 test('link choice: a watch link beats other links; a heading link beats longer text', () => {
   assert.equal(pickLink([a('Channel name here', 'https://yt.test/@x'), a('Video title', 'https://yt.test/watch?v=abc')], 'https://yt.test'), 'https://yt.test/watch?v=abc');
   const withHeading = [a('A much longer link text that is not the title', 'https://s.test/other'), a('Real title', 'https://s.test/real', { heading: true })];
@@ -30,6 +44,8 @@ test('time: view counts are never a time ("1M", "87K", "12m"); words are', () =>
   assert.equal(relativeTime('2 hours ago').text, '2 hours ago');
   assert.equal(relativeTime('3d ago').text, '3d ago');
   assert.equal(relativeTime('Streamed 5 minutes ago').text, '5 minutes ago');
+  assert.equal(relativeTime('3 hours ago by sam').text, '3 hours ago by sam');
+  assert.equal(relativeTime('3 hrs ago I went to the harbour to look.'), null);
   const t = pickTime(null, [], [{ t: '1M', b: 0 }, { t: '87K views', b: 0 }, { t: '4 days ago', b: 1 }]);
   assert.equal(t.time_text.text, '4 days ago');
   assert.deepEqual(pickTime(null, [], [{ t: '1M', b: 0 }]), { time: null, time_text: null });
@@ -58,4 +74,30 @@ test('buildDomPost: author from the same-origin user link, else the page owner; 
   const yt = buildDomPost('yt', f, { anchors: [a('Video title here', 'https://yt.test/watch?v=1')], segs: [{ t: 'Video title here', b: 0 }, { t: '4 days ago', b: 1 }], dates: [] }, 'https://yt.test', 'NASA');
   assert.equal(yt.author, 'NASA');
   assert.equal(yt.discussion, undefined);
+});
+
+test('pickAuthor: a person\'s own page only: not a category, a group or a post under a profile', () => {
+  for (const list of [
+    [a('Help and Support', `${O}/c/support/6`)],
+    [a('~games', `${O}/~games`), a('A topic', `${O}/~games/1x/a-topic`)],
+    [a('A story title', `${O}/@ann/a-story`)],
+  ]) assert.equal(pickAuthor(list, O), null, list[0].href);
+  assert.equal(pickAuthor([a('Films', `${O}/c/films`), a('', `${O}/c/films`)], O), null);
+  assert.equal(pickAuthor([a('', `${O}/c/films`), a('Films', `${O}/c/films`)].map((x, i) => ({ ...x, picture: i === 0 })), O), 'Films');
+});
+
+test('buildDomPost: a row whose tooltip holds a date is marked as dated', () => {
+  const f = { images: [], posters: [], time: null };
+  const post = (title) => buildDomPost('s', f, { anchors: [a('A topic title', `${O}/t/1`)], segs: [{ t: 'A topic title', b: 0 }], dates: [{ datetime: '', title, text: '' }] }, O);
+  assert.equal(post('Created: Dec 4, 2026 6:16 pm').dated, true);
+  assert.equal(post('this topic has been viewed 181 times').dated, undefined);
+});
+
+test('a story with a one-segment address stays the link, not the page under it that reads as its own address', () => {
+  for (const title of ['Quay opens late', 'Harbour']) for (const word of ['comments', 'reply', 'share', 'amp', 'print']) {
+    if (title === 'Harbour' && (word === 'amp' || word === 'print')) continue;   // a one-word title reads as its address: only menu words are told apart
+    const slug = title.toLowerCase().replace(/ /g, '-');
+    const card = [a(title, `${O}/${slug}`), a(word, `${O}/${slug}/${word}`)];
+    assert.equal(pickLink(card, O), `${O}/${slug}`, `${title} ${word}`);
+  }
 });
