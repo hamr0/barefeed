@@ -241,7 +241,21 @@ export function findShape(document, opts = {}) {
   // An item that declares its stories by their headlines (two or more headlines linking to different addresses) is cut at the
   // highest boxes that hold one of them each. It stays one story where a headline lies bare beside other things, here or in any
   // box below (it heads a part of a running text), where the item is an <article> with a headline of its own, and where only one
-  // box holds a headline of the highest rank (a title and the parts under it).
+  // box holds a headline of the highest rank (a title and the parts under it). Nor is a post with words of its own beside the
+  // stories it shows (link previews), which a cut would lose: running text outside links, in a paragraph or a headline's length
+  // of it, in a part with no heading (one with a heading titles a section or is an entry of its own). -> null for that post: no
+  // cut of any kind.
+  const HEADING = 'h1,h2,h3,h4,h5,h6,[role="heading"]', LABEL = 'a,button,time,' + HEADING;
+  const running = (x) => {
+    if (x.nodeType === 3) return x.textContent.trim();
+    if (x.nodeType !== 1 || SKIP.has(x.tagName.toUpperCase()) || x.matches(LABEL) || !x.checkVisibility()) return '';
+    return Array.from(x.childNodes, running).join(' ').trim();
+  };
+  const says = (x) => {
+    const el = x.nodeType === 1, t = running(x);
+    if (el && (x.matches(HEADING) || x.querySelector(HEADING))) return false;
+    return t.length >= UNIT_TEXT || (!!t && el && (x.matches('p') || !!x.querySelector('p')));
+  };
   const ART = 'article,[role="article"]';
   function storiesOf(el) {
     const heads = opts.heads ? opts.heads(el) : [];
@@ -249,6 +263,7 @@ export function findShape(document, opts = {}) {
     const within = (n) => heads.filter((x) => n.contains(x.h));
     const bare = (n, mine) => !n.matches('li,' + ART) && !n.querySelector('img,picture,video') && textOfNode(n) === textOfNode(mine[0].h);
     const addr = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map((a) => String(a.href).replace(/#.*$/, '')));
+    let spoken = false;
     const cut = (n) => {   // -> [{ to, nodes }]: the stories in n, or n alone when it is one; null when n is a running text
       const mine = within(n), one = [{ to: mine[0].to, nodes: [n] }];
       if (new Set(mine.map((x) => x.to)).size < 2 || (n.matches(ART) && mine.some((x) => x.h.closest(ART) === n))) return one;
@@ -264,11 +279,14 @@ export function findShape(document, opts = {}) {
         if (boxes.includes(c)) continue;
         const to = addr(c), own = units.filter((u) => to.has(u.to));
         if (new Set(own.map((u) => u.to)).size === 1) own[0].nodes.push(c);
+        else if (says(c)) spoken = true;
       }
+      if (Array.from(n.childNodes).some((c) => c.nodeType === 3 && says(c))) spoken = true;
       return units;
     };
     const by = new Map();   // the same story twice (a picture box and a headline box) is one
     for (const u of cut(el) || []) by.set(u.to, (by.get(u.to) || []).concat(u.nodes));
+    if (spoken) return null;
     return [...by.values()].map((nodes) => nodes.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)));
   }
   const UNIT_TEXT = 20, SPLIT_SHARE = 0.1, SPLIT_SIZE = 2;
@@ -278,10 +296,10 @@ export function findShape(document, opts = {}) {
     // already a section, and nothing is far longer than that.
     const lens = c.items.map((i) => i.len), med = lens.slice().sort((a, b) => a - b)[lens.length >> 2] || 1;
     const told = c.groups.map((g) => (g.length === 1 ? storiesOf(g[0]) : []));
-    const guessed = c.groups.map((g, i) => (g.length === 1 && told[i].length < 2 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
+    const guessed = c.groups.map((g, i) => (g.length === 1 && told[i] && told[i].length < 2 && lens[i] >= SPLIT_SIZE * med ? unitsOf(g[0]) : []));
     // the guess by length is trusted only where enough items look compound
     const long = guessed.filter((u) => u.length >= 2).length >= c.n * SPLIT_SHARE;
-    const parts = told.map((u, i) => (u.length >= 2 ? u : long ? guessed[i] : []));
+    const parts = told.map((u, i) => (u?.length >= 2 ? u : long ? guessed[i] : []));
     const compound = parts.filter((u) => u.length >= 2).length;
     if (!compound) return c;
     const groups = c.groups.flatMap((g, i) => (parts[i].length >= 2 ? parts[i] : [g]));

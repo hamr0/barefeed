@@ -15,7 +15,7 @@ export const ART_SHARE = 0.55;            // the most of a page the articles tak
 const COL_HIGH = SHEET.h - SHEET.foot - SHEET.running;
 export const PAGE_AREA = SHEET.cols * COL_HIGH;   // column pixels of one page
 const BLOCK_AREA = ART_SHARE * PAGE_AREA;
-const POST_HIGH = SHEET.h - SHEET.foot - SHEET.mast;   // the shortest whole column, the first page's: no post is taller
+const POST_HIGH = SHEET.h - SHEET.foot - SHEET.mast;   // the first page's whole column; a later page's is COL_HIGH
 const SHEET_AREA = SHEET.w * SHEET.h;
 const PICTURE_HIGH = 220;                 // the tallest picture of a one-column post
 const HOLE = 24;                          // blank up to this between two things in a column is ordinary spacing
@@ -281,19 +281,25 @@ export async function createLayout({ maxPages, css }) {
     // an article's height set in one column: what the article blocks have to give it
     return { h: story.blocks.reduce((h, b, i) => h + blockHeight(story, i, 0, wordsOf(b).length), 0) + 120 + (story.pic ? 200 : 0) };
   }
-  // A post of many short lines is under POST_MAX (story.mjs) and still taller than any column, so it could never be placed.
-  // It gives up lines from its end until it fits, and ends in "…"; the line of the link it carries stays.
-  function fitted(story) {
+  // A post of many short lines is under POST_MAX (story.mjs) and can still be taller than any column it could be placed in.
+  // It gives up lines from its end until it is `high`, and ends in "…"; the line of the link it carries stays.
+  function fitted(story, high) {
     if (story.kind !== 'post') return story;
     const link = story.blocks.filter((b) => b.t === 'link');
     let out = story;
-    for (let n = story.blocks.length - link.length - 1; n >= 0 && measure(out).h > POST_HIGH; n--) {
+    for (let n = story.blocks.length - link.length - 1; n >= 0 && measure(out).h > high; n--) {
       const kept = story.blocks.slice(0, n);
       if (n) kept[n - 1] = { ...kept[n - 1], text: `${kept[n - 1].text} …` };
       out = { ...story, blocks: [...kept, ...link] };
     }
     return out;
   }
+  // a post, cut where it is taller than `high`, and its size
+  const hold = (whole, high) => {
+    const story = fitted(whole, high);
+    stories.set(story.id, story);
+    sizes.set(story.id, measure(story));
+  };
   const queue = (to, id) => {
     if (stories.get(id).kind === 'post') to.shorts.push(id);
     else to.arts.push({ id, cur: { b: 0, w: 0 }, from: 0, order: order++ });
@@ -305,10 +311,8 @@ export async function createLayout({ maxPages, css }) {
     pages,
     // how much of the page being made the best trial so far has filled, 0 to 1
     get filled() { return best ? Math.max(0, 1 - best.short) : 0; },
-    add(whole) {
-      const story = fitted(whole);
-      stories.set(story.id, story);
-      sizes.set(story.id, measure(story));
+    add(story) {
+      hold(story, maxPages > 1 ? COL_HIGH : POST_HIGH);
       added.push(story.id);
       queue(state, story.id);
     },
@@ -327,7 +331,13 @@ export async function createLayout({ maxPages, css }) {
     page({ final = false } = {}) {
       if (pages.length >= maxPages) return null;
       const n = pages.length, isLast = n === maxPages - 1;
-      const trial = tryPage(state, n, isLast);
+      let trial = tryPage(state, n, isLast);
+      // Nothing can go on the first page and nothing more is coming, so there is no second: what waits is too tall for the
+      // first page's column, and is cut to it.
+      if (!n && final && !trial.pieces.length) {
+        for (const id of state.shorts) hold(stories.get(id), POST_HIGH);
+        trial = tryPage(state, n, isLast);
+      }
       // a newer trial takes over when it is better by BETTER; once nothing more is coming, also when it is no worse by that
       if (trial.pieces.length && (!best || trial.short < best.short + (final ? BETTER : -BETTER))) best = { ...trial, had: [state.shorts.length, state.arts.length], at: added.length };
       if (!best || (!final && best.short > GOOD && added.length - best.at < PATIENCE)) return null;

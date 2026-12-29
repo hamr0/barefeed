@@ -51,15 +51,18 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     items.get(it.list).set(it.li, items.get(it.list).get(it.li) || (kept.has(s) && !at(s, 'a') && /\p{L}/u.test(s.t)));
   }
   const inList = (s) => { const it = itemOf(s), all = it && [...items.get(it.list).values()]; return !!it && (items.get(it.list).get(it.li) || all.filter(Boolean).length > all.length / 2); };
-  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote); in a list item
-  // that has words of its own, or whose list is part of the text (a bullet that is only a link); elsewhere only in a line with a
+  // Running text is where a link stands among other words on its line: any paragraph or quote; a list item or heading with words
+  // outside its links; any other line with a sentence's worth of them (fewer is a label beside a counter).
+  const running = (s) => !!at(s, 'p', 'quote') || (words.get(lineOf(s)) || 0) >= (at(s, 'li', 'h') ? 1 : SENTENCE_MIN);
+  // Part of a kept sentence though not a leaf of its own. A link: anywhere in running text (a paragraph or quote), a counter in
+  // any running text; else in a list item that has words of its own, or whose list is part of the text (a bullet that is only a link); elsewhere only in a line with a
   // sentence's worth of kept words around it (else it is a tag, an author or a counter beside a label). The last two only when the
   // caller's line filters do not call it chrome. In running text also the punctuation and numbers those filters take when they
   // stand alone.
   const inSentence = (s) => {
     if (s.btn || s.sr) return false;
     const a = at(s, 'a');
-    if (a) return !!at(s, 'p', 'quote') || ((words.get(lineOf(s)) >= SENTENCE_MIN || (readable.has(a.id) && inList(s))) && !chrome(linked.get(a.id)));
+    if (a) return !!at(s, 'p', 'quote') || (running(s) && isCounter(linked.get(a.id))) || ((words.get(lineOf(s)) >= SENTENCE_MIN || (readable.has(a.id) && inList(s))) && !chrome(linked.get(a.id)));
     return lines.has(lineOf(s)) && !!at(s, 'p', 'h', 'li', 'quote', 'pre') && (s.t.length < 2 || /^[\d.,]+[kKM]?$/.test(s.t));
   };
   // A counter set in two elements ("88" and "reactions") reaches the line filters as two pieces: the number goes and the word
@@ -72,7 +75,7 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
     if (s.sr) continue;
     row.push(s); rows.set(s, row);
     const a = at(s, 'a');
-    if (a && !at(s, 'p', 'quote')) links.set(a.id, [...(links.get(a.id) || []), s]);
+    if (a && !running(s)) links.set(a.id, [...(links.get(a.id) || []), s]);
   }
   const onlyCounter = (r) => !!r && r.length > 1 && isCounter(r.map((x, i) => (i && (x.sp || lineOf(x) !== lineOf(r[i - 1])) ? ' ' : '') + x.t).join(''));
   const counter = (s) => onlyCounter(rows.get(s)) || onlyCounter(links.get(at(s, 'a')?.id));

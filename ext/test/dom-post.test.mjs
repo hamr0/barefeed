@@ -92,3 +92,12 @@ test('buildDomPost: a row whose tooltip holds a date is marked as dated', () => 
   assert.equal(post('Created: Dec 4, 2026 6:16 pm').dated, true);
   assert.equal(post('this topic has been viewed 181 times').dated, undefined);
 });
+
+test('a story with a one-segment address stays the link, not the page under it that reads as its own address', () => {
+  for (const title of ['Quay opens late', 'Harbour']) for (const word of ['comments', 'reply', 'share', 'amp', 'print']) {
+    if (title === 'Harbour' && (word === 'amp' || word === 'print')) continue;   // a one-word title reads as its address: only menu words are told apart
+    const slug = title.toLowerCase().replace(/ /g, '-');
+    const card = [a(title, `${O}/${slug}`), a(word, `${O}/${slug}/${word}`)];
+    assert.equal(pickLink(card, O), `${O}/${slug}`, `${title} ${word}`);
+  }
+});

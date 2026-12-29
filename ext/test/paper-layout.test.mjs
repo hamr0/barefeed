@@ -146,6 +146,23 @@ test('a post of many short lines, taller than any column, is printed cut to fit,
   assert.ok(o.h > 1000 && o.h <= 1400 - 40 - 214, String(o.h));
 });
 
+test('a post that only the later, taller columns can take is printed whole; alone, it is cut and still printed', { skip: skipChromium }, () => {
+  const o = run(`const tall = (lines) => ({ id: 't1', kind: 'post', source: 'Feed', by: 'A Writer', url: 'https://a.example/t', blocks: Array.from({ length: lines }, (_, i) => ({ t: 'li', text: 'item ' + i })) });
+    const L0 = await paper.createLayout({ maxPages: 2 });
+    let lines = 30, h = 0;   // the fewest lines that stand taller than the first page's column
+    for (; h <= 1400 - 40 - 214; lines++) { const e = document.body.appendChild(paper.pieceEl(tall(lines), { kind: 'post', w: paper.COLW })); e.parentElement.classList.add('sheetlike'); h = e.getBoundingClientRect().height; e.remove(); }
+    lines--; L0.close();
+    const set = async (pages, list) => { const r = await setPaper(pages, ((q) => () => q.shift())([...list])); return { ...check(r), where: r.result.pages.findIndex((p) => p.pieces.some((x) => x.id === 't1')), blocks: r.result.stories.t1?.blocks.length }; };
+    let i = 0; const many = Array.from({ length: 150 }, () => post(++i));
+    return { lines, h: Math.ceil(h), two: await set(2, [tall(lines), ...many]), alone: await set(3, [tall(lines)]), one: await set(1, [tall(lines)]) };`);
+  assert.ok(o.h > 1400 - 40 - 214 && o.h <= 1400 - 40 - 56, String(o.h));
+  assert.deepEqual([o.two.bad, o.two.where, o.two.blocks], [[], 1, o.lines], 'on page two, whole');
+  for (const x of [o.alone, o.one]) {
+    assert.deepEqual([x.bad, x.pages, x.where], [[], 1, 0]);
+    assert.ok(x.blocks < o.lines, String(x.blocks));
+  }
+});
+
 // ---- the runner and the layout together: how full the pages are, and what it costs to fill them ----
 // in the page: the real runner over invented followed pages. sources = { name: [tall|short, how many posts] }; papers: made in turn
 const RUNNER = `

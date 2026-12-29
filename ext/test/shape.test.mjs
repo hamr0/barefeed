@@ -170,3 +170,16 @@ test('one long post with several linked headings stays one post', { skip: skipCh
     assert.equal(r.found, 8, post(0));
   }
 });
+
+test('a post with its own words and two link previews is not cut into the previews', { skip: skipChromium }, () => {
+  const preview = (n) => `<a href="https://elsewhere.test/${n}"><img src="/t/${n}.jpg" width="300" height="200"><h3>Invented headline number ${n} about the harbour</h3></a>`;
+  const post = (i, words, previews = '') => `<div class="post"><div><a href="/u/ann">Ann Example</a> <a href="/p/${i}">2h ago</a></div>${words}${previews}</div>`;
+  const plain = Array.from({ length: 7 }, (_, i) => post(i, `<p>Own words of invented post ${i}.</p>`)).join('');
+  for (const words of ['<p>Look at these two.</p>', '<div>Two reports that say quite different things about the quay.</div>', '<div><div><p>Look at these.</p></div></div>']) {
+    const r = read(page(`<div id="list">${plain}${post(7, words, preview(1) + preview(2))}</div>`));
+    assert.equal(r.found, 8, words);
+    const last = r.items[7].fields;
+    assert.ok(last.facts.segs.some((s) => words.includes(s.t)), `${words} ${JSON.stringify(last.facts.segs.map((s) => s.t))}`);
+    assert.ok(links(r).includes('https://site.test/p/7'), words);
+  }
+});

@@ -60,3 +60,19 @@ test('card blocks: a link that is only a counter goes, though the number and the
   const kept = new Set(segs.filter((s) => !/^\d+$/.test(s.t) || s.path[0].k === 'p'));
   assert.equal(linesOf(compose(segs, kept, (t) => /^\d+$/.test(t))), 'A post about something\nComments\non the harbour plan\ncomments\nThe thread drew\n88\ncomments');
 });
+
+test('card blocks: a counter link among other words on its line stays in the sentence, in a list item or heading too', () => {
+  const li = [{ id: 1, k: 'ul', block: true }, { id: 2, k: 'li', block: true }], h = [{ id: 3, k: 'h', block: true }], div = [{ id: 4, block: true }];
+  const link = (at, id) => [...at, { id, k: 'a', href: `https://example.test/${id}` }];
+  for (const [what, at] of [['list item', li], ['heading', h], ['plain line', div]]) {
+    const segs = [{ t: 'The thread drew', path: at }, { t: '300 replies', sp: true, path: link(at, 9) }, { t: 'in one busy night', sp: true, path: at }];
+    // the reader's line filters call the link's words chrome, or do not
+    for (const chrome of [(t) => /^\d+ replies$/.test(t), () => false]) {
+      const kept = new Set(segs.filter((s) => !chrome(s.t)));
+      assert.equal(linesOf(compose(segs, kept, chrome)), 'The thread drew 300 replies in one busy night', what);
+    }
+  }
+  // alone on its line it is a counter, in a list item too
+  const segs = [{ t: 'A post about something', path: div }, { t: '300 replies', path: link(li, 9) }];
+  assert.equal(linesOf(compose(segs, new Set([segs[0]]), (t) => /^\d+ replies$/.test(t))), 'A post about something');
+});

@@ -15,16 +15,17 @@ import { squash } from './article.mjs';
 export const isUserLink = (href, origin) => { try { const u = new URL(href); return u.origin === origin && (inProfile(u.pathname + u.search) || /\/c\/[^/?#]+/i.test(u.pathname)); } catch { return false; } };
 const sameOrigin = (href, origin) => { try { return new URL(href).origin === origin; } catch { return false; } };
 // counters, vote arrows, menu words: never the title
-const NOT_MAIN = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|points?|views?|votes?|answers?)|discuss|comments?|hide|flag|past|favorite|reply|share|save|vote|upvote|downvote|login|more|web|context|parent|prev|next|from|.{0,3})$/i;
+const MENU = /^(?:\d[\d.,]*\s*(?:[kKMm]\s*)?(?:comments?|replies|reacties|points?|views?|votes?|answers?)|discuss|comments?|hide|flag|past|favorite|reply|share|save|vote|upvote|downvote|login|more|web|context|parent|prev|next|from)$/i;
+const tooShort = (t) => t.length <= 3;   // too few letters to be picked as a title
 // the link to the conversation about a story: "42 comments", "discuss", "3 replies"
 const DISCUSS = /^(?:\d[\d.,]*\s*)?(?:comments?|discuss|replies|reply|reacties|discussion)$/i;
 
 // a link whose words could name the post: not a user link, a counter, a tag or a login redirect
-export const mayBeTitle = (a, origin) => a.text.length > 3 && !NOT_MAIN.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
+export const mayBeTitle = (a, origin) => !tooShort(a.text) && !MENU.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
 
 const bare = (href) => { try { const u = new URL(href); return !u.search && u.pathname.split('/').filter(Boolean).length === 1; } catch { return false; } };
 // a link that reads as the address it leads to ("vim" -> /owner/vim): it names that thing, however short the name
-const readsAsAddress = (a) => { try { return a.text.toLowerCase() === new URL(a.href).pathname.replace(/\/+$/, '').split('/').pop().toLowerCase(); } catch { return false; } };
+const readsAsAddress = (a) => { try { return a.text.replace(/^@/, '').toLowerCase() === new URL(a.href).pathname.replace(/\/+$/, '').split('/').pop().toLowerCase(); } catch { return false; } };
 
 // Main link: the title link. A watch link first; else a link inside a heading; else the one with the most text.
 // Never a user link, a counter, a tag or a login redirect.
@@ -38,11 +39,13 @@ export function pickLink(anchors, origin) {
   // nothing with a readable title: a thumbnail link, say
   const chosen = best || anchors.find((a) => !isUserLink(a.href, origin));
   if (!chosen) return null;
-  if (!bare(chosen.href)) return chosen.href;
-  // a bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item;
+  // A bare name with something under it among the links ("owner" beside "owner/project") names the place, not the item. A place
+  // is written as its address is; an address whose link carries other words ("Quay opens late" -> /quay-opens-late) is a
+  // story's, and what lies under it (its comments, its print view) is about the story.
+  if (!bare(chosen.href) || anchors.some((a) => a.href === chosen.href && a.text && !readsAsAddress(a))) return chosen.href;
   // a name too short to count as a title still shows itself by reading as its address
   const held = (a) => holds(chosen.href, [a.href]);
-  return (pool.find(held) || anchors.find((a) => held(a) && readsAsAddress(a)) || chosen).href;
+  return (pool.find(held) || anchors.find((a) => held(a) && !MENU.test(a.text) && readsAsAddress(a)) || chosen).href;
 }
 
 // Discussion link: only when the main link goes elsewhere (an article), and the page has its own page for the conversation:
