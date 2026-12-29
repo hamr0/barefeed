@@ -1256,13 +1256,14 @@ const sent = 'out.msgs = globalThis.__msgs;';
 test('pill: by default only it and the controls show; pressing it shows and hides the details; "Dashboard" asks for the Dashboard', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(listPage('', false), scenario(`${pillFacts} const r = layerOf(), p = r.querySelector('.pill'), d = r.querySelector('.details');
     const state = () => [p.getAttribute('aria-expanded'), d.checkVisibility()];
-    out.opensOnDialog = r.activeElement === r.querySelector('dialog'); out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
+    out.opensOnDialog = r.activeElement === r.querySelector('dialog'); out.name = r.querySelector('dialog').getAttribute('aria-label'); out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
     p.focus(); out.focused = r.activeElement === p;
     out.bar = [...r.querySelectorAll('.bar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent); out.progress = r.querySelector('.progress').textContent;
     out.a = state(); p.click(); out.b = state(); out.strip = d.textContent; p.click(); out.c = state();
     [...r.querySelectorAll('button')].find((b) => b.textContent === 'Dashboard').click(); ${sent}`, { pre: spy }), NEWS);
   assert.deepEqual(o.pill, ['Page', false]);
   assert.equal(o.opensOnDialog, true);
+  assert.equal(o.name, 'barefeed');
   assert.deepEqual(o.tag, ['BUTTON', 'button', true]);
   assert.equal(o.focused, true);
   assert.deepEqual(o.bar, ['Page', 'Dashboard', 'Close (Esc)']);

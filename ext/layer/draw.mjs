@@ -197,6 +197,7 @@ export function createLayer(handlers) {
   col.append(siteName, msg, posts, more);
   layer.append(strip, col);
   layer.tabIndex = -1;   // can hold the keyboard itself: where the layer puts it of its own accord, no button is under Space or Enter
+  layer.setAttribute('aria-label', 'barefeed');   // the keyboard starts on it: unnamed, a screen reader says only "dialog" when it opens
   root.append(style, layer);
   // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
   // The layer is itself a modal dialog, and shown again when something else has taken the top: the newest modal wins.
