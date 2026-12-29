@@ -181,7 +181,6 @@ export function createLayer(handlers) {
   const closeBtn = btn('Close (Esc)', () => handlers.close());
   // also a method=dialog submit: the browser closes the dialog itself, when a page stops the click before it gets here
   const closeForm = el('form'); closeForm.method = 'dialog'; closeBtn.type = 'submit'; closeForm.appendChild(closeBtn);
-  closeBtn.autofocus = true;   // the dialog opens with the keyboard on Close, not on the first button in the bar
   feedBtn.hidden = pageBtn.hidden = true;
   const details = el('div', 'details'), progress = el('span', 'progress');
   const pill = btn('', () => { details.hidden = !details.hidden; pill.setAttribute('aria-expanded', String(!details.hidden)); });
@@ -201,9 +200,9 @@ export function createLayer(handlers) {
   root.append(style, layer);
   // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
   // The layer is itself a modal dialog, and shown again when something else has taken the top: the newest modal wins.
-  const open = () => { if (layer.isConnected && !layer.open) layer.showModal(); };
+  const open = () => { if (layer.isConnected && !layer.open) { layer.showModal(); layer.focus({ preventScroll: true }); } };   // showModal alone takes the first button
   const buried = () => { const r = closeBtn.getBoundingClientRect(); return layer.open && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== host; };
-  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.focus({ preventScroll: true }); layer.scrollTop = y; };
+  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); open(); layer.scrollTop = y; };
   // text the user has selected in the layer: moving the keyboard would take it away from under them
   const selected = () => { const [r] = document.getSelection().getComposedRanges({ shadowRoots: [root] }); return !!r && !r.collapsed && root.contains(r.startContainer); };
   // However the dialog gets closed (Esc or the form, with the page stopping our listeners), the run ends with it. The event

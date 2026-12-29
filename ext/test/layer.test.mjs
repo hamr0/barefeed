@@ -1256,13 +1256,13 @@ const sent = 'out.msgs = globalThis.__msgs;';
 test('pill: by default only it and the controls show; pressing it shows and hides the details; "Dashboard" asks for the Dashboard', { skip: skipChromium || skipBuild }, () => {
   const o = runInPage(listPage('', false), scenario(`${pillFacts} const r = layerOf(), p = r.querySelector('.pill'), d = r.querySelector('.details');
     const state = () => [p.getAttribute('aria-expanded'), d.checkVisibility()];
-    out.opensOn = r.activeElement.textContent; out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
+    out.opensOnDialog = r.activeElement === r.querySelector('dialog'); out.pill = pill(); out.tag = [p.tagName, p.type, p.getAttribute('aria-controls') === d.id];
     p.focus(); out.focused = r.activeElement === p;
     out.bar = [...r.querySelectorAll('.bar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent); out.progress = r.querySelector('.progress').textContent;
     out.a = state(); p.click(); out.b = state(); out.strip = d.textContent; p.click(); out.c = state();
     [...r.querySelectorAll('button')].find((b) => b.textContent === 'Dashboard').click(); ${sent}`, { pre: spy }), NEWS);
   assert.deepEqual(o.pill, ['Page', false]);
-  assert.equal(o.opensOn, 'Close (Esc)');
+  assert.equal(o.opensOnDialog, true);
   assert.deepEqual(o.tag, ['BUTTON', 'button', true]);
   assert.equal(o.focused, true);
   assert.deepEqual(o.bar, ['Page', 'Dashboard', 'Close (Esc)']);
@@ -1965,7 +1965,7 @@ test('while text is selected in the layer the keyboard is not taken back, even f
 
 // ---- the keys a person scrolls with ----
 // Wherever the layer put the keyboard by itself, it must not be on a button: Space and Enter would press it.
-const SPACE = ' ', PAGEDOWN = '\uE00F', ENTER = '\uE007';
+const SPACE = ' ', PAGEDOWN = '\uE00F', ENTER = '\uE007', TAB = '\uE004';
 const scrolled = `${ROOT}.querySelector('dialog').scrollTop`;
 const firstText = `(() => { const r = ${ROOT}.querySelector('article p').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
 const keysScroll = async (page) => {
@@ -1981,6 +1981,45 @@ const keysScroll = async (page) => {
   assert.equal(await page.value(up), true, 'Enter closed the layer');
 };
 const long = (extra = '') => doc('', `<main>${cardsOf(40)}</main>${extra}`);
+
+test('opening the layer leaves Space and PageDown to scroll it, and Enter to do nothing, without moving the page', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    await page.value('(window.scrollTo(0, 600), true)');
+    await opened(page);
+    assert.equal(await page.value('window.scrollY'), 600);
+    await keysScroll(page);
+  });
+});
+
+test('Space and Enter pressed while the first read is still going do not close the layer', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    // the reading waits at its first step until let go
+    await page.value(`(() => { const gate = new Promise((ok) => { globalThis.__go = ok; }), y = scheduler.yield.bind(scheduler); scheduler.yield = () => gate.then(y); return true; })()`);
+    await page.value(start());
+    await nap(500);
+    for (const key of [SPACE, ENTER]) { await page.key(key); await nap(500); }
+    assert.deepEqual(await page.value(`[${up}, !!globalThis.__ran]`), [true, false]);
+    await page.value('(__go(), true)');
+    await till(page, `!!globalThis.__ran`, 'the first reading');
+    await keysScroll(page);
+  });
+});
+
+test('just opened, the first Tab goes to the first button in the bar', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    await opened(page);
+    await page.key(TAB);
+    assert.equal(await page.value(`${ROOT}.activeElement === ${ROOT}.querySelector('.bar button')`), true);
+  });
+});
+
+test('Esc pressed right after opening closes the layer', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    await opened(page);
+    await page.key(ESC);
+    await gone(page, 'one Esc');
+  });
+});
 
 test('a click on plain card text leaves Space and PageDown to scroll the layer, and Enter to do nothing', firefox, async () => {
   await runInFirefox(long(), async (page) => {
