@@ -20,6 +20,10 @@ import { createLayer } from './draw.mjs';
 const sleep = (ms, sig) => new Promise((r) => { if (sig && sig.aborted) return r(); const t = setTimeout(r, ms); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 const ms = (t) => Math.round(performance.now() - t);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+// A pause that lets waiting input (Esc, a click) through. Not a timer: a hidden tab, where barefeed's own readings run, holds
+// timers back a second each.
+const breathe = () => globalThis.scheduler.yield();
+const CLOSED = new Error('barefeed: closed');   // thrown by a pause after close(), so a reading stops where it stands
 const postKeyOf = (p) => p.link || p.text;
 
 // the page's tree as the tree finder reads it: barebrowse's in-page tree -> prune -> format. Refs keep counting across calls.
@@ -201,7 +205,11 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   if (old) { old.close(); return { closed: true }; }
   // a layer left by an earlier copy of this script (the extension was reloaded: that copy is dead and its buttons do nothing): this press removes it
   const orphan = document.querySelector('#barefeed-layer[data-barefeed]');
-  if (orphan) { orphan.remove(); unmark(document); return { closed: true }; }
+  if (orphan) {   // one that its form or Esc had already closed is not on the screen: this press reads the page
+    const seen = !!orphan.shadowRoot?.querySelector('dialog')?.open;
+    orphan.remove(); unmark(document);
+    if (seen) return { closed: true };
+  }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
   const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, thread: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null };
@@ -364,8 +372,14 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   layer.setMessage('Reading this page...');
   refresh();
   await sleep(0);   // let the layer paint before the reading blocks the page
+  // Between the steps of a reading. Never while our layer is off the screen for a read (apart): a frame would show the page.
+  const pause = async () => {
+    if (layer.host.style.display !== 'none') await breathe();
+    if (sig.aborted) throw CLOSED;
+  };
 
   try {
+    await pause();
     let t = performance.now();
     const signals = pageSignals(document, { base });
     siteName = siteTitle(signals.siteName, new URL(base).hostname);
@@ -373,12 +387,15 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     timings.feed = ms(t);
     t = performance.now();
     await primeLazy(s, sig);
-    if (s.closed) return { closed: true };
-    s.page = await readPage({ site, base, trees: [snapshot()], fetchFields: async (reqs, o) => readFields(reqs, o), readShape: async (o) => readShape(findShape, readFields, o) });
+    await pause();
+    const trees = [snapshot()];
+    await pause();
+    s.page = await readPage({ site, base, trees, fetchFields: async (reqs, o) => { await pause(); return readFields(reqs, o); }, readShape: async (o) => { await pause(); return readShape(findShape, readFields, o); } });
     timings.read = ms(t);
-    if (s.closed) return { closed: true };
+    await pause();
     // one post or article, not a list: Readability's main text is the reading; on a single post's page, that post alone
     const art = readArticle(document, { site, base, lib: readabilityLib });
+    await pause();
     const beats = articleBeats(art, s.page.posts.filter((p) => !p.comment));   // comments are no list to weigh the article against
     const thread = readThread(document, s.page.posts, { site, base, art: beats ? art : null });
     if (thread || beats) {
@@ -392,6 +409,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       s.page.posts = posts;
     }
     s.check = qualityCheck(s.page.posts);
+    await pause();
     show(s.page.posts, s.page.stats);
     // below the quality floor: the site's own feed, when the page advertises one (else the page reading stays, with the warning)
     if (!quiet && !s.single && !s.check.ok && s.detected.route === 1) { s.fallback = true; if (!(await showFeed())) s.fallback = false; refresh(); }
@@ -400,6 +418,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     refresh();
     askFollow();
   } catch (e) {
+    if (s.closed) return { closed: true };
     if (!counted.started) { s.failed = true; tell({ type: 'bf-count', reading: true, failed: true }); }
     layer.setSiteName(siteName);
     layer.setMessage('barefeed failed on this page', String(e && e.stack || e).split('\n').slice(0, 3).join(' / '));
@@ -430,6 +449,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   // One read, then the numbers: also when it kept nothing, so a load that ends among dropped posts is still counted.
   async function take(route, shown) {
     const fresh = await readNew(route, shown);
+    await pause();
     updateStats(route, s.posts.concat(fresh));
     if (fresh.length) layer.addPosts(fresh);
     count(fresh);
@@ -484,12 +504,13 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         scrollStep(s, anchor);
         await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
         await primeLazy(s, sig);
-        if (s.closed) break;
+        await pause();
         let fresh = await take(route, shown);
         if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
+          await pause();
           const added = await useMore(anchor, route, cap - (performance.now() - t));
           if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; break; }
-          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(s, sig); if (s.closed) break; fresh = await take(route, shown); }
+          if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(s, sig); await pause(); fresh = await take(route, shown); }
         }
         if (s.closed) break;
         idle = fresh.length || itemsRead > before ? 0 : idle + 1;

@@ -12,7 +12,7 @@ import { relTime, samePage } from '../lib/extract/fields.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { createFeedSession, readFields } from '../lib/extract/index.mjs';
 import { FIX, treeTextFromPage } from './helpers.mjs';
-import { runInPage, runInLivePage, skipChromium } from './page.mjs';
+import { runInPage, runInLivePage, skipChromium, runInFirefox, skipFirefox } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let built = null;
@@ -1759,4 +1759,115 @@ test('short article that the page declares twice (og:type and one <article>) is 
   const points = `<ul>${Array.from({ length: 10 }, (_, i) => `<li><a href="/p/step-${i}">Step ${i}</a>: check rope and plank.</li>`).join('')}</ul>`;
   const o = threadRun(`${OG}<main><article><h1>A short note from the harbour</h1>${sentences(4)}${points}</article></main>`, 'https://blog.test/p/note');
   oneArticle(o, ['Paragraph 3 of the report', 'Step 9']);
+});
+
+// ---- Close and Esc in Firefox, with real key presses and clicks ----
+const ESC = '\uE00C';
+const nap = (t) => new Promise((r) => setTimeout(r, t));
+const cardsOf = (n) => Array.from({ length: n }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('');
+// the bundle put in the page and started, not waited for
+const start = (opts = '{ autoFill: false }') => `(globalThis.__bfNoAuto = true, (0, eval)(${lit(built)}), globalThis.__barefeed.run(${opts}).then((r) => { globalThis.__ran = r; }), true)`;
+const ROOT = `document.getElementById('barefeed-layer')?.shadowRoot`;
+const up = `!!document.getElementById('barefeed-layer')`;
+const closeAt = `(() => { const r = [...${ROOT}.querySelectorAll('button')].find((b) => b.textContent === 'Close (Esc)').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+const till = async (page, js, what) => { for (let i = 0; i < 300; i++) { if (await page.value(js)) return; await nap(100); } assert.fail('never happened: ' + what); };
+const opened = async (page, opts) => { await page.value(start(opts)); await till(page, `!!globalThis.__ran`, 'the first reading'); };
+const firefox = { skip: skipFirefox || skipBuild };
+const swallow = (type, how) => `<script>addEventListener('${type}', (e) => { ${how.map((h) => `e.${h}();`).join(' ')} }, true);</script>`;
+const closingPage = (scripts) => doc(scripts, `<main>${cardsOf(8)}</main>`);
+// after one try: the layer is gone and nothing of the run is left
+const gone = async (page, what) => { await nap(500); assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, document.querySelectorAll('[data-bb-ref]').length]`), [false, false, 0], what); };
+
+for (const clickFirst of [false, true]) {
+  test(`Esc closes a layer on a page that stops the key press at the window${clickFirst ? ', after a click inside the layer' : ''}`, firefox, async () => {
+    await runInFirefox(closingPage(swallow('keydown', ['stopImmediatePropagation'])), async (page) => {
+      await opened(page);
+      if (clickFirst) await page.click({ x: 1000, y: 700 });
+      await page.key(ESC);
+      await gone(page, 'one Esc');
+    });
+  });
+}
+
+test('the dialog closed by the browser ends the run: the loading stops and the page is not scrolled any more', firefox, async () => {
+  const more = `<script>let at = 8; addEventListener('scroll', () => { if (scrollY + innerHeight > document.body.scrollHeight - 600) document.querySelector('main').insertAdjacentHTML('beforeend', Array.from({ length: 4 }, () => { const i = at++; return '<div class="card"><h3><a href="/n/' + i + '">Headline number ' + i + ' about a story that matters</a></h3><p>A summary sentence for story ' + i + ' of the day.</p></div>'; }).join('')); });</script>`;
+  await runInFirefox(doc(swallow('keydown', ['stopImmediatePropagation']), `<main>${cardsOf(8)}</main><div style="height:1500px"></div>${more}`), async (page) => {
+    await page.value(start('{ settleMs: 150, target: 200 }'));
+    await till(page, `globalThis.__barefeedLayer?.state.loading && scrollY > 0`, 'Load more scrolling the page');
+    await page.key(ESC);
+    await nap(1000);
+    const seen = [];
+    for (let i = 0; i < 4; i++) { seen.push(await page.value('scrollY')); await nap(400); }
+    assert.deepEqual(seen, [0, 0, 0, 0]);
+    await gone(page, 'nothing left of the run');
+  });
+});
+
+for (const [what, how] of [['stops the click', ['stopPropagation']], ['cancels the click', ['preventDefault']]]) {
+  test(`Close works on a page that ${what} at the window`, firefox, async () => {
+    await runInFirefox(closingPage(swallow('click', how)), async (page) => {
+      await opened(page);
+      await page.click(await page.value(closeAt));
+      await gone(page, 'one click');
+    });
+  });
+}
+for (const how of [['preventDefault'], ['preventDefault', 'stopPropagation']]) {
+  test(`Esc works on a page that calls ${how.join(' and ')} on the key press at the window`, firefox, async () => {
+    await runInFirefox(closingPage(swallow('keydown', how)), async (page) => {
+      await opened(page);
+      await page.key(ESC);
+      await gone(page, 'one Esc');
+    });
+  });
+}
+
+test('a raise over a page dialog closes the dialog for a moment and does not close the run', firefox, async () => {
+  await runInFirefox(doc('', `<main>${cardsOf(8)}</main><dialog id="wall"><p>Sign in to go on</p></dialog>`), async (page) => {
+    await opened(page);
+    assert.equal(await page.value(`(document.getElementById('wall').showModal(), true)`), true);
+    await nap(500);
+    assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, ${ROOT}.querySelector('dialog').open]`), [true, true, true]);
+    await page.click(await page.value(closeAt));
+    await gone(page, 'Close is on top again');
+  });
+});
+
+// close() puts the scroll back once: a second run of it would scroll a second time
+const countScrolls = `(window.__scrolls = 0, window.__to = window.scrollTo, window.scrollTo = (...a) => { __scrolls++; __to(...a); }, true)`;
+for (const [way, act] of [
+  ['the Close button', async (page) => page.click(await page.value(closeAt))],
+  ['Esc', async (page) => page.key(ESC)],
+  ['a second press of the toolbar button', async (page) => page.value('globalThis.__barefeed.run().then(() => true)')],
+  ['the dialog closed by the browser', async (page) => page.value(`(${ROOT}.querySelector('dialog').close(), true)`)],
+]) {
+  test(`${way}: the run is closed, once`, firefox, async () => {
+    await runInFirefox(closingPage(''), async (page) => {
+      await opened(page);
+      await page.value(countScrolls);
+      await act(page);
+      await gone(page, way);
+      assert.equal(await page.value('__scrolls'), 1);
+    });
+  });
+}
+
+test('a layer left hidden by a dead earlier copy is removed and the same press reads the page', firefox, async () => {
+  const dead = `<script>const h = document.createElement('div'); h.id = 'barefeed-layer'; h.dataset.barefeed = ''; h.attachShadow({ mode: 'open' }).innerHTML = '<dialog></dialog>'; document.documentElement.appendChild(h);</script>`;
+  await runInFirefox(doc('', `<main>${cardsOf(8)}</main>${dead}`), async (page) => {
+    await opened(page);
+    assert.deepEqual(await page.value(`[!!globalThis.__barefeedLayer, document.querySelectorAll('#barefeed-layer').length]`), [true, 1]);
+  });
+});
+
+// a page heavy enough that the first read takes a while
+const heavy = () => Array.from({ length: 700 }, (_, i) => { let d = `<h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day, with <b>some</b> <i>marks</i> and <a href="/a/${i % 9}">a link</a>.</p>`; for (let k = 0; k < 8; k++) d = `<div>${d}</div>`; return `<div class="card">${d}</div>`; }).join('');
+test('Esc pressed during the first read closes the layer before any card is drawn, and nothing reads on', firefox, async () => {
+  const watch = `<script>window.__cards = false; new MutationObserver((m, o) => { const h = document.getElementById('barefeed-layer'); if (!h) return; o.disconnect(); new MutationObserver(() => { if (h.shadowRoot.querySelector('article')) window.__cards = true; }).observe(h.shadowRoot, { childList: true, subtree: true }); }).observe(document.documentElement, { childList: true });</script>`;
+  await runInFirefox(doc(watch, `<main>${heavy()}</main>`), async (page) => {
+    await page.value(start());
+    await page.key(ESC);
+    await till(page, `!!globalThis.__ran`, 'the run ending');
+    assert.deepEqual(await page.value(`[__cards, ${up}, document.querySelectorAll('[data-bb-ref]').length, __ran]`), [false, false, 0, { closed: true }]);
+  });
 });

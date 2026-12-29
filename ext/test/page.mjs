@@ -5,10 +5,49 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const CHROMIUM = process.env.CHROMIUM || 'chromium-browser';
 export const haveChromium = (() => { try { execFileSync(CHROMIUM, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 export const skipChromium = haveChromium ? false : 'chromium-browser not found (set CHROMIUM=<binary>)';
+
+// barebrowse drives the Firefox tests; looked for where build.mjs looks (it cannot be asked: importing it runs a build)
+const BB = [process.env.BAREBROWSE_SRC, ...['../node_modules/barebrowse/src', '../../../barebrowse/src'].map((d) => fileURLToPath(new URL(d, import.meta.url)))].find((d) => d && fs.existsSync(path.join(d, 'firefox.js')));
+const bb = (file) => import(pathToFileURL(path.join(BB, file)));
+export const skipFirefox = await (async () => { if (!BB) return 'barebrowse/src not found'; try { (await bb('firefox.js')).findFirefox(); return false; } catch { return 'Firefox not found'; } })();
+
+// A real headless Firefox over WebDriver BiDi, the page as a file with page scripts kept. drive() gets: value(js) -> the
+// expression's JSON value, key(k) and click({ x, y }) as real input, and front() to put a blank tab before the page (hidden).
+// Input goes to the browser window, as a person's does: sent to the page's own context it is an ordinary task, which waits for
+// a reading to end. That needs Firefox's system access, asked for in the environment the launcher passes on.
+export async function runInFirefox(html, drive, { base = 'https://example.test/' } = {}) {
+  const { launchFirefox, cleanupFirefox } = await bb('firefox.js'), { createBiDi } = await bb('bidi.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-ff-'));
+  const file = path.join(dir, 'page.html');
+  fs.writeFileSync(file, html.replace(/^(\s*<!doctype[^>]*>)?/i, (m) => `${m}<meta charset="utf-8"><base href="${base}">`));
+  process.env.MOZ_REMOTE_ALLOW_SYSTEM_ACCESS = '1';
+  let browser, bidi;
+  try {
+    browser = await launchFirefox({ viewport: { width: 1280, height: 900 } });
+    bidi = await createBiDi(browser.wsUrl);
+    const context = (await bidi.send('browsingContext.getTree', {})).contexts[0].context;
+    const window = (await bidi.send('browsingContext.getTree', { 'moz:scope': 'chrome' })).contexts[0].context;
+    const read = async (where, js) => JSON.parse((await bidi.evaluate(where, `(async () => JSON.stringify((await (${js})) ?? null))()`)) || 'null');
+    await bidi.send('browsingContext.navigate', { context, url: pathToFileURL(file).href, wait: 'complete' });
+    const page = await read(window, `(() => { gBrowser.selectedBrowser.focus(); const r = gBrowser.selectedBrowser.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);   // where the page sits in the window
+    const act = (actions) => bidi.send('input.performActions', { context: window, actions });
+    return await drive({
+      value: (js) => read(context, js),
+      key: (k) => act([{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: k }, { type: 'keyUp', value: k }] }]),
+      click: ({ x, y }) => act([{ type: 'pointer', id: 'p', actions: [{ type: 'pointerMove', x: Math.round(page.x + x), y: Math.round(page.y + y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }]),
+      front: () => bidi.send('browsingContext.create', { type: 'tab' }),
+    });
+  } finally {
+    try { bidi?.close(); } catch { /* already gone */ }
+    await cleanupFirefox(browser);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // expression = JS source of one expression, evaluated in the page; its JSON-able value comes back. Page scripts are removed first.
 export function runInPage(html, expression, { base = 'https://example.test/', stripScripts = true, width = 1280 } = {}) {

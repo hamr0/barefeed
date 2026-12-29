@@ -31,7 +31,7 @@ article video{max-width:100%;max-height:70vh;border-radius:4px;display:block;mar
    root in another site's page cannot link that sheet without opening the file to every site, so a test holds the two equal. No font
    is loaded (the site's rules may refuse one): the name is drawn (wordmark.mjs), the rest is Times. Cream on a dark site too. */
 .strip{--paper:#e9e5d8;--ink:#191712;--soft:#48443a;--rule:#2d2a22;--hair:#948d7c;color-scheme:light;position:sticky;top:0;z-index:1;background:var(--paper);color:var(--ink);padding:6px 14px 5px;font:14px/1.4 "Times New Roman",Times,"Liberation Serif",serif;border-bottom:4px double var(--rule)}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.progress{margin-right:auto;font-style:italic;color:var(--soft)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar form{display:contents}.progress{margin-right:auto;font-style:italic;color:var(--soft)}
 .word{display:block;flex:none;height:20px;fill:currentColor;margin-right:4px}.word.short{display:none}
 .strip button{font:inherit;line-height:1.3;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:0;padding:2px 10px}
 .strip button:hover:not(:disabled),.strip .pill[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
@@ -178,6 +178,8 @@ export function createLayer(handlers) {
   const btn = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const feedBtn = btn("Use this site's feed", () => handlers.useFeed()), pageBtn = btn('Read the page again', () => handlers.usePage());
   const closeBtn = btn('Close (Esc)', () => handlers.close());
+  // also a method=dialog submit: the browser closes the dialog itself, when a page stops the click before it gets here
+  const closeForm = el('form'); closeForm.method = 'dialog'; closeBtn.type = 'submit'; closeForm.appendChild(closeBtn);
   closeBtn.autofocus = true;   // the dialog opens with the keyboard on Close, not on the first button in the bar
   feedBtn.hidden = pageBtn.hidden = true;
   const details = el('div', 'details'), progress = el('span', 'progress');
@@ -186,7 +188,7 @@ export function createLayer(handlers) {
   pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', details.id);
   const followBtn = btn('+', () => handlers.follow()), followWhy = el('span', 'sr');
   followBtn.className = 'follow'; followBtn.hidden = true; followWhy.id = 'bf-follow-why';
-  bar.append(wordmark('long', WORD), wordmark('short', LETTER), pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeBtn);
+  bar.append(wordmark('long', WORD), wordmark('short', LETTER), pill, progress, feedBtn, pageBtn, followBtn, followWhy, btn('Dashboard', () => handlers.openStats()), closeForm);
   details.append(cap, lines);
   strip.append(bar, details);
   const siteName = el('h1', 'sitename'), posts = el('div'), msg = el('div'), more = btn('Load 50 more', () => handlers.loadMore());
@@ -200,7 +202,9 @@ export function createLayer(handlers) {
   const open = () => { if (layer.isConnected && !layer.open) layer.showModal(); };
   const buried = () => { const r = closeBtn.getBoundingClientRect(); return layer.open && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== host; };
   const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.scrollTop = y; };
-  layer.addEventListener('cancel', (e) => e.preventDefault());   // Esc is handled by the run (close), never by the dialog alone
+  // However the dialog gets closed (Esc or the form, with the page stopping our listeners), the run ends with it. The event
+  // comes a task later: after raise() the dialog is open again by then, and that is no closing.
+  layer.addEventListener('close', () => { if (!layer.open) handlers.close(); });
 
   let moreLabel = 'Load more';
   const line = (parts, cls) => { const d = el('div', 'line' + (cls ? ' ' + cls : '')); for (const [k, v] of parts) { if (k) d.appendChild(el('span', 'k', k + ' ')); d.appendChild(document.createTextNode(v + '  ')); } return d; };
