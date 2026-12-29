@@ -12,7 +12,8 @@ import { readFields } from './page-fields.mjs';
 
 // -> candidates, best first: { container (element), path, ids, items, layout, how, K, off, score, withLink, withTime, withImage, groups: [[element]] }
 //   opts.only = { ids, how } : look at that container only (a feed learned on an earlier read), with the same grouping.
-//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links (page-fields.mjs, handed in by readShape).
+//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links; opts.art : the selector of a declared composition
+//   (both from page-fields.mjs, handed in by readShape).
 export function findShape(document, opts = {}) {
   const MIN = opts.min || 4, DEPTH = opts.depth || 3, TOP = opts.top || 5, RUNS = opts.runs || [1, 2, 3];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'SVG', 'PATH', 'BR', 'HR']);
@@ -221,7 +222,8 @@ export function findShape(document, opts = {}) {
   // An item that holds several stories (each its own link with a headline-sized text) is cut into them: the units are the highest
   // descendants holding exactly one link target; units with the same target (picture link + headline link) stay together.
   const hrefKey = (a) => { const h = (a.getAttribute('href') || '').replace(/#.*$/, ''); return h && !/^javascript:/i.test(h) ? h : null; };
-  const hrefsIn = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map(hrefKey).filter(Boolean));
+  const linksIn = (n) => Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []);
+  const hrefsIn = (n) => new Set(linksIn(n).map(hrefKey).filter(Boolean));
   const textOfNode = (n) => (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
   function unitsOf(el) {
     const by = new Map();
@@ -256,19 +258,18 @@ export function findShape(document, opts = {}) {
     if (el && (x.matches(HEADING) || x.querySelector(HEADING))) return false;
     return t.length >= UNIT_TEXT || (!!t && el && (x.matches('p') || !!x.querySelector('p')));
   };
-  const ART = 'article,[role="article"]';
   function storiesOf(el) {
     const heads = opts.heads ? opts.heads(el) : [];
     if (!heads.length) return [];
     const within = (n) => heads.filter((x) => n.contains(x.h));
-    const bare = (n, mine) => !n.matches('li,' + ART) && !n.querySelector('img,picture,video') && textOfNode(n) === textOfNode(mine[0].h);
-    const addr = (n) => new Set(Array.from(n.querySelectorAll('a[href]')).concat(n.matches('a[href]') ? [n] : []).map((a) => String(a.href).replace(/#.*$/, '')));
+    const loneHead = (n, mine) => !n.matches('li,' + opts.art) && !n.querySelector('img,picture,video') && textOfNode(n) === textOfNode(mine[0].h);
+    const addr = (n) => new Set(linksIn(n).map((a) => String(a.href).replace(/#.*$/, '')));   // in full, as the headlines' are
     let spoken = false;
     const cut = (n) => {   // -> [{ to, nodes }]: the stories in n, or n alone when it is one; null when n is a running text
       const mine = within(n), one = [{ to: mine[0].to, nodes: [n] }];
-      if (new Set(mine.map((x) => x.to)).size < 2 || (n.matches(ART) && mine.some((x) => x.h.closest(ART) === n))) return one;
+      if (new Set(mine.map((x) => x.to)).size < 2 || (n.matches(opts.art) && mine.some((x) => x.h.closest(opts.art) === n))) return one;
       const all = kids(n), boxes = all.filter((c) => within(c).length);
-      if (boxes.some((c) => bare(c, within(c)))) return null;
+      if (boxes.some((c) => loneHead(c, within(c)))) return null;
       const parts = boxes.map(cut);
       if (parts.includes(null)) return null;
       const rank = Math.min(...mine.map((x) => x.level));
@@ -357,9 +358,9 @@ export function findShape(document, opts = {}) {
 //        items: [{ key, fields }] (unseen only, fields = readFields result with facts), owner }
 export function readShape(find, read, opts = {}) {
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const heads = read('helpers', { base: opts.base }).storyHeads;
-  let cands = opts.learned ? find(document, { only: opts.learned, heads }) : [];
-  if (!cands.length) cands = find(document, { heads });
+  const { storyHeads: heads, ART: art } = read('helpers', { base: opts.base });
+  let cands = opts.learned ? find(document, { only: opts.learned, heads, art }) : [];
+  if (!cands.length) cands = find(document, { heads, art });
   const top = cands[0];
   const meta = (sel) => { const m = document.querySelector(sel); return m ? squash(m.getAttribute('content')) : ''; };
   // a profile page (og:type "profile": a YouTube channel) has one owner: its name is the author of items that show none

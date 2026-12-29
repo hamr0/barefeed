@@ -62,6 +62,7 @@ export function readFields(reqs, opts = {}) {
   const level = (h) => (/^H[1-6]$/.test(h.tagName) ? +h.tagName[1] : +h.getAttribute('aria-level') || 2);
   const flat = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
   const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+  const ART = 'article,[role="article"]';   // what the page declares one composition
   const headsOf = (el) => [...el.querySelectorAll(HEADINGS)].filter((h) => flat(h).length >= HEADLINE_MIN && h.checkVisibility());
   // the address of a heading that is a link of its own (inside one, or holding one over all its words)
   const linkOf = (h) => { const a = h.closest('a[href]') || h.querySelector('a[href]'); return a && flat(a).includes(flat(h)) ? (abs(a.getAttribute('href')) || '').replace(/#.*$/, '') : null; };
@@ -69,7 +70,7 @@ export function readFields(reqs, opts = {}) {
   // the headlines that are links, each with its address: a story finder's evidence of several stories in one block
   const storyHeads = (el) => headsOf(el).map((h) => ({ h, to: linkOf(h), level: level(h) })).filter((x) => x.to);
 
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads };   // pure helpers (storyHeads reads elements)
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads, ART };   // pure helpers (storyHeads reads elements)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -245,7 +246,6 @@ export function readFields(reqs, opts = {}) {
     const heads = headsOf(el);
     if (!heads.length) return 0;
     const titled = !!linkOf(heads[0]), links = new Set(), peers = new Set();
-    const ART = 'article,[role="article"]';
     const own = [...(el.matches && el.matches(ART) ? [el] : []), ...el.querySelectorAll(ART)].filter((a) => a.contains(heads[0]));
     for (const h of heads) {
       const to = linkOf(h);
