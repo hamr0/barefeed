@@ -8,6 +8,7 @@ import { WORD, LETTER } from './wordmark.mjs';
 
 // direction is the one property `all` leaves alone: a page with dir=rtl would flip the layer (scrollbar side, button order, text side)
 const CSS = `:host{all:initial;direction:ltr}
+.layer:focus{outline:none}
 .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;direction:ltr;z-index:2147483647;overflow:auto;overscroll-behavior:contain;background:#f3f4f6;color:#1f2933;font:15px/1.5 system-ui,sans-serif}
 .details{margin-top:6px;max-height:60vh;overflow:auto}button:focus-visible{outline:2px solid #6cb4ff;outline-offset:2px}
 button{font:12px system-ui,sans-serif;padding:3px 10px;border-radius:5px;border:1px solid #52606d;background:#323f4b;color:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}.follow{min-width:2.4em;font-weight:700}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -196,12 +197,15 @@ export function createLayer(handlers) {
   siteName.dir = 'auto'; siteName.hidden = true;
   col.append(siteName, msg, posts, more);
   layer.append(strip, col);
+  layer.tabIndex = -1;   // can hold the keyboard itself: where the layer puts it of its own accord, no button is under Space or Enter
   root.append(style, layer);
   // A modal <dialog> the page opens (a login wall) sits above anything and makes the rest of the page, our layer too, unclickable.
   // The layer is itself a modal dialog, and shown again when something else has taken the top: the newest modal wins.
   const open = () => { if (layer.isConnected && !layer.open) layer.showModal(); };
   const buried = () => { const r = closeBtn.getBoundingClientRect(); return layer.open && r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== host; };
-  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.scrollTop = y; };
+  const raise = () => { if (!buried()) return; const y = layer.scrollTop; layer.close(); layer.showModal(); layer.focus({ preventScroll: true }); layer.scrollTop = y; };
+  // text the user has selected in the layer: moving the keyboard would take it away from under them
+  const selected = () => { const [r] = document.getSelection().getComposedRanges({ shadowRoots: [root] }); return !!r && !r.collapsed && root.contains(r.startContainer); };
   // However the dialog gets closed (Esc or the form, with the page stopping our listeners), the run ends with it. The event
   // comes a task later: after raise() the dialog is open again by then, and that is no closing.
   layer.addEventListener('close', () => { if (!layer.open) handlers.close(); });
@@ -211,8 +215,8 @@ export function createLayer(handlers) {
   const ms = (n) => (n == null ? '-' : n + ' ms');
 
   return {
-    host, root, open, raise,
-    focus: () => closeBtn.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc is heard on the top window only
+    host, root, open, raise, selected,
+    focus: () => layer.focus({ preventScroll: true }),   // the keyboard stays with the layer: Esc pressed in a page frame is not heard
     // info: { follow: {state: hidden | on | off | following, why}, pill: {text, warn}, progress, stats, timings, detectedNote, feedUrl, mode, canMore, notes: [] }
     setStrip(info) {
       pill.textContent = info.pill.text;

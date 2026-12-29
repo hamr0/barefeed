@@ -17,10 +17,10 @@ const bb = (file) => import(pathToFileURL(path.join(BB, file)));
 export const skipFirefox = await (async () => { if (!BB) return 'barebrowse/src not found'; try { (await bb('firefox.js')).findFirefox(); return false; } catch { return 'Firefox not found'; } })();
 
 // A real headless Firefox over WebDriver BiDi, the page as a file with page scripts kept. drive() gets: value(js) -> the
-// expression's JSON value, key(k) and click({ x, y }) as real input, and front() to put a blank tab before the page (hidden).
+// expression's JSON value, key(k) and click({ x, y }) as real input, and front() and back() to put a blank tab before the page (hidden) and to return.
 // Input goes to the browser window, as a person's does: sent to the page's own context it is an ordinary task, which waits for
 // a reading to end. That needs Firefox's system access, asked for in the environment the launcher passes on.
-export async function runInFirefox(html, drive, { base = 'https://example.test/' } = {}) {
+export async function runInFirefox(html, drive, { base = 'https://example.test/', at } = {}) {   // at: an address that serves html, opened in its place
   const { launchFirefox, cleanupFirefox } = await bb('firefox.js'), { createBiDi } = await bb('bidi.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-ff-'));
   const file = path.join(dir, 'page.html');
@@ -33,7 +33,7 @@ export async function runInFirefox(html, drive, { base = 'https://example.test/'
     const context = (await bidi.send('browsingContext.getTree', {})).contexts[0].context;
     const window = (await bidi.send('browsingContext.getTree', { 'moz:scope': 'chrome' })).contexts[0].context;
     const read = async (where, js) => JSON.parse((await bidi.evaluate(where, `(async () => JSON.stringify((await (${js})) ?? null))()`)) || 'null');
-    await bidi.send('browsingContext.navigate', { context, url: pathToFileURL(file).href, wait: 'complete' });
+    await bidi.send('browsingContext.navigate', { context, url: at || pathToFileURL(file).href, wait: 'complete' });
     const page = await read(window, `(() => { gBrowser.selectedBrowser.focus(); const r = gBrowser.selectedBrowser.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);   // where the page sits in the window
     const act = (actions) => bidi.send('input.performActions', { context: window, actions });
     return await drive({
@@ -41,6 +41,7 @@ export async function runInFirefox(html, drive, { base = 'https://example.test/'
       key: (k) => act([{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: k }, { type: 'keyUp', value: k }] }]),
       click: ({ x, y }) => act([{ type: 'pointer', id: 'p', actions: [{ type: 'pointerMove', x: Math.round(page.x + x), y: Math.round(page.y + y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }]),
       front: () => bidi.send('browsingContext.create', { type: 'tab' }),
+      back: () => bidi.send('browsingContext.activate', { context }),
     });
   } finally {
     try { bidi?.close(); } catch { /* already gone */ }

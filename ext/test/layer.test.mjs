@@ -876,7 +876,7 @@ test('Esc closes the layer when the page had its keyboard focus moved into an if
     window.scrollTo(0, 120);
     await globalThis.__barefeed.run({ settleMs: 20 });
     const f = document.getElementById('f'); f.contentDocument.getElementById('i').focus(); f.contentWindow.focus();   // the page puts the keyboard in a frame after the layer is open
-    await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 100 && document.activeElement === f; i++) await new Promise((r) => setTimeout(r, 50));   // the layer's check comes round
     return !!document.getElementById('barefeed-layer'); })()`;
   const o = await runInLivePage(html, expr, { base: 'https://news.test/', key: 'Escape', then: `({ closed: !document.getElementById('barefeed-layer'), y: window.scrollY })` });
   assert.equal(o.closed, true, 'the layer is still open after Esc');
@@ -1871,3 +1871,150 @@ test('Esc pressed during the first read closes the layer before any card is draw
     assert.deepEqual(await page.value(`[__cards, ${up}, document.querySelectorAll('[data-bb-ref]').length, __ran]`), [false, false, 0, { closed: true }]);
   });
 });
+
+// ---- the layer stays on top and keeps the keyboard ----
+// A page and frames of another site, both served from this machine (127.0.0.1 and localhost are two sites), so a frame runs
+// apart from the page as an ad or a sign-in frame does. /held takes the keyboard when told to, /eager as it loads.
+const frames = async (body, use, cards = 8) => {
+  const { createServer } = await import('node:http');
+  let html = '';
+  const srv = createServer((q, r) => {
+    r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    r.end(q.url === '/eager' ? '<!doctype html><input id="i" autofocus><script>window.focus(); i.focus(); addEventListener("load", () => setTimeout(() => parent.postMessage("taken", "*"), 100));</script>'
+      : q.url === '/held' ? '<!doctype html><input id="i"><script>addEventListener("message", (e) => { if (e.data !== "take") return; window.focus(); document.getElementById("i").focus(); parent.postMessage("taken", "*"); });</script>' : html);
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  const other = `http://localhost:${srv.address().port}`;
+  html = doc(hears, `<main>${cardsOf(cards)}</main>${body(other)}`);
+  try { await runInFirefox(html, (page) => use(page, other), { at: `http://127.0.0.1:${srv.address().port}/` }); } finally { srv.closeAllConnections(); srv.close(); }
+};
+const hears = `<script>addEventListener('message', (e) => { if (e.data === 'taken') window.__taken = true; });</script>`;
+const heard = async (page) => { await till(page, `!!globalThis.__taken`, 'the frame taking the keyboard'); await nap(1200); };   // longer than the layer's check takes to come round
+for (const [what, body, take] of [
+  ['a frame of another site takes the keyboard', (o) => `<iframe src="${o}/held"></iframe>`, `(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
+  ['a frame of another site inside a shadow root takes the keyboard', (o) => `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '<iframe src="${o}/held"></iframe>';</script>`, `(document.getElementById('host').shadowRoot.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
+  ['a frame of another site added later focuses itself', () => '', (o) => `(document.body.appendChild(Object.assign(document.createElement('iframe'), { src: '${o}/eager' })), true)`],
+]) {
+  test(`Esc closes the layer after ${what}`, firefox, () => frames(body, async (page, o) => {
+    await opened(page);
+    await nap(1500);   // a page that has settled: in its first moments a `blur` listener still noticed this, later it did not
+    await page.value(typeof take === 'function' ? take(o) : take);
+    await heard(page);
+    await page.key(ESC);
+    await gone(page, 'one Esc');
+  }));
+}
+
+const shadowBox = `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '<dialog><p>Sign in to go on</p></dialog>';</script>`;
+for (const [what, body, show] of [
+  ['a page dialog inside a shadow root opens over it', shadowBox, `(document.getElementById('host').shadowRoot.querySelector('dialog').showModal(), true)`],
+  ['the page keeps opening its own dialog again', '<dialog id="wall"><p>Sign in to go on</p></dialog>', `(setInterval(() => { const d = document.getElementById('wall'); if (d.open) d.close(); d.showModal(); }, 300), true)`],
+]) {
+  test(`Close works when ${what}`, firefox, async () => {
+    await runInFirefox(doc('', `<main>${cardsOf(8)}</main>${body}`), async (page) => {
+      await opened(page);
+      await page.value(show);
+      await nap(1200);
+      await page.click(await page.value(closeAt));
+      await gone(page, 'one click');
+    });
+  });
+}
+
+test('in a hidden tab the layer leaves the page alone, and takes the top when the tab is shown again', firefox, async () => {
+  await runInFirefox(doc('', `<main>${cardsOf(8)}</main><dialog id="wall"><p>Sign in to go on</p></dialog>`), async (page) => {
+    await opened(page);
+    // the layer shown again = its dialog closed and opened: seen from the page as its `open` attribute changing
+    await page.value(`(window.__moves = 0, new MutationObserver((m) => { window.__moves += m.length; }).observe(${ROOT}, { attributes: true, attributeFilter: ['open'], subtree: true }), true)`);
+    await page.front();
+    await page.value(`(document.getElementById('wall').showModal(), true)`);
+    await nap(1200);
+    assert.deepEqual(await page.value('[document.visibilityState, window.__moves]'), ['hidden', 0]);
+    await page.back();
+    await till(page, 'window.__moves > 0', 'the layer back on top');
+    await page.click(await page.value(closeAt));
+    await gone(page, 'Close is on top');
+  });
+});
+
+const inLayer = `(() => { const r = ${ROOT}; const [s] = document.getSelection().getComposedRanges({ shadowRoots: [r] }); return [r.activeElement?.textContent ?? null, s ? String(s.startContainer.textContent).slice(s.startOffset, s.endOffset) : '']; })()`;
+const selectCard = `(() => { const t = ${ROOT}.querySelector('article p').firstChild; document.getSelection().setBaseAndExtent(t, 0, t, 9); return true; })()`;
+test('focus and a text selection inside the layer are left alone', firefox, async () => {
+  await runInFirefox(doc('', `<main>${cardsOf(8)}</main>`), async (page) => {
+    await opened(page);
+    await page.value(`([...${ROOT}.querySelectorAll('button')].find((b) => b.textContent === 'Dashboard').focus(), true)`);
+    await page.value(selectCard);
+    const before = await page.value(inLayer);
+    assert.equal(before[0], 'Dashboard');
+    assert.equal(before[1].length, 9);
+    await nap(1200);
+    assert.deepEqual(await page.value(inLayer), before);
+  });
+});
+
+test('while text is selected in the layer the keyboard is not taken back, even from a frame', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
+  await opened(page);
+  await nap(1500);
+  await page.value(selectCard);
+  await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
+  await heard(page);
+  assert.notEqual(await page.value('document.activeElement.id'), 'barefeed-layer');
+  await page.click(await page.value(closeAt));
+  await gone(page, 'Close still works');
+}));
+
+// ---- the keys a person scrolls with ----
+// Wherever the layer put the keyboard by itself, it must not be on a button: Space and Enter would press it.
+const SPACE = ' ', PAGEDOWN = '\uE00F', ENTER = '\uE007';
+const scrolled = `${ROOT}.querySelector('dialog').scrollTop`;
+const firstText = `(() => { const r = ${ROOT}.querySelector('article p').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+const keysScroll = async (page) => {
+  for (const [name, key] of [['Space', SPACE], ['PageDown', PAGEDOWN]]) {
+    const from = await page.value(scrolled);
+    await page.key(key);
+    await nap(500);
+    assert.equal(await page.value(up), true, `${name} closed the layer`);
+    assert.ok(await page.value(scrolled) > from, `${name} did not scroll the layer`);
+  }
+  await page.key(ENTER);
+  await nap(500);
+  assert.equal(await page.value(up), true, 'Enter closed the layer');
+};
+const long = (extra = '') => doc('', `<main>${cardsOf(40)}</main>${extra}`);
+
+test('a click on plain card text leaves Space and PageDown to scroll the layer, and Enter to do nothing', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    await opened(page);
+    await page.click(await page.value(firstText));
+    await nap(1200);
+    await keysScroll(page);
+  });
+});
+
+test('after Load more was pressed, which greys the button out, leaves Space and PageDown to scroll the layer', firefox, async () => {
+  await runInFirefox(long(), async (page) => {
+    await opened(page, '{ autoFill: false, settleMs: 50 }');
+    await page.click(await page.value(`(() => { const b = ${ROOT}.querySelector('.more'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+    await till(page, `!!globalThis.__barefeedLayer?.state.loadNote && !globalThis.__barefeedLayer.state.loading`, 'the loading ending');
+    await nap(1200);
+    await page.value(`(${ROOT}.querySelector('dialog').scrollTo(0, 0), true)`);
+    await keysScroll(page);
+  });
+});
+
+test('after the layer took the top again over a page dialog, leaves Space and PageDown to scroll the layer', firefox, async () => {
+  await runInFirefox(long('<dialog id="wall"><p>Sign in to go on</p></dialog>'), async (page) => {
+    await opened(page);
+    await page.value(`(document.getElementById('wall').showModal(), true)`);
+    await nap(1200);
+    await keysScroll(page);
+  });
+});
+
+test('after the layer took the keyboard back from a frame, leaves Space and PageDown to scroll the layer', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
+  await opened(page);
+  await nap(1500);
+  await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
+  await heard(page);
+  await keysScroll(page);
+}, 40));

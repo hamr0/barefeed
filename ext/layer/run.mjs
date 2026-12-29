@@ -218,10 +218,16 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const scroll0 = [window.scrollX, window.scrollY];
   let siteName = siteTitle('', new URL(base).hostname);
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  // a page frame that takes the keyboard (script focus, an embed's autofocus) would hear Esc instead of us: the modal layer takes it back
-  const onBlur = () => setTimeout(() => { if (!s.closed && document.activeElement && document.activeElement.tagName === 'IFRAME') layer.focus(); });
-  const keepOnTop = () => { try { layer.raise(); } catch { /* the layer is gone */ } };
-  const watch = new MutationObserver(keepOnTop);   // a page dialog opening (its `open` attribute) or a popover showing
+  // The layer is held on top and the keyboard in it, while its tab is in front: when a page dialog opens (its `open`
+  // attribute), and twice a second for what that does not tell us: a dialog or popover inside a page's shadow root, a frame
+  // of another site taking the keyboard. Focus or selected text inside the layer is left where it is.
+  const hold = () => {
+    if (s.closed || document.visibilityState !== 'visible') return;
+    layer.raise();
+    if (document.activeElement !== layer.host && !layer.selected()) layer.focus();
+  };
+  const watch = new MutationObserver(hold);
+  let held = 0;   // the twice-a-second timer
   // Close works at any moment and cannot be skipped by one failing step: stop everything first, take our node off, then undo
   // what the run did to the page, each step on its own.
   function close() {
@@ -229,9 +235,8 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     s.closed = true;
     ctl.abort();
     watch.disconnect();
-    document.removeEventListener('toggle', keepOnTop, true);
+    clearInterval(held);
     window.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('blur', onBlur);
     document.removeEventListener('visibilitychange', onShow);
     if (globalThis.__barefeedLayer === handle) delete globalThis.__barefeedLayer;
     layer.host.remove();
@@ -363,12 +368,11 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   const handle = { close, host: layer.host, state: s, reading, loadMore: (o) => loadMore(o) };
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
-  window.addEventListener('blur', onBlur);
   document.addEventListener('visibilitychange', onShow);
   document.documentElement.appendChild(layer.host);
   layer.open();
   watch.observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
-  document.addEventListener('toggle', keepOnTop, true);
+  held = setInterval(hold, 500);
   layer.setMessage('Reading this page...');
   refresh();
   await sleep(0);   // let the layer paint before the reading blocks the page
