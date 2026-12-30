@@ -33,6 +33,9 @@ test('chrome build: the manifest, every file it and the pages load, nothing priv
   fs.writeFileSync(path.join(other, 'keep.txt'), '');
   assert.throws(() => pack(other), /holds something else/);
   assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
+  fs.copyFileSync(path.join(EXT, 'manifest.json'), path.join(other, 'manifest.json'));   // nor a copy of the source, which has our name
+  assert.throws(() => pack(other), /holds something else/);
+  assert.deepEqual(fs.readdirSync(other).sort(), ['keep.txt', 'manifest.json']);
   const ours = json(path.join(EXT, 'manifest.json')), m = json(path.join(OUT, 'manifest.json'));
   for (const k of ['manifest_version', 'name', 'version', 'description', 'icons', 'optional_host_permissions', 'options_ui']) assert.deepEqual(m[k], ours[k], k);
   assert.deepEqual(m.permissions, [...ours.permissions, 'offscreen', 'unlimitedStorage']);
@@ -128,6 +131,8 @@ const PAGES = {
   '/once': list(0),
   // eight cards, and eight more each time the end of the list comes on screen
   '/lazy': list(0, `<div id="end" style="height:40px"></div><script>const card = ${card}; let n = 8; new IntersectionObserver((seen) => { if (seen[0].isIntersecting && n < 48) for (let i = 0; i < 8; i++) document.querySelector('main').insertAdjacentHTML('beforeend', card(n++)); }).observe(document.getElementById('end'));</script>`),
+  // thirty notes, and thirty more each time the end of the list comes on screen
+  '/grows': `<!doctype html><html><head><title>Invented Talk</title></head><body><main></main><div id="end" style="height:40px"></div><script>let n = 0; const more = () => { for (let k = 0; k < 30 && n < 120; k++) document.querySelector('main').insertAdjacentHTML('beforeend', '<article><p>Invented note number ' + ++n + ' about the ferry, the bakery and the long queue on the quay this morning.</p><a href="/t/' + n + '"><time datetime="2026-12-01T10:00:00Z">2 hours ago</time></a></article>'); }; more(); new IntersectionObserver((seen) => { if (seen[0].isIntersecting) more(); }).observe(document.getElementById('end'));</script></body></html>`,
   '/article': `<!doctype html><html><head><title>The bridge stays closed</title></head><body><article><h1>The bridge stays closed</h1>${Array.from({ length: 8 }, (_, i) => `<p>Part ${i + 1}. ${PARA.repeat(3)}</p>`).join('')}</article></body></html>`,
 };
 
@@ -140,12 +145,15 @@ function loaded({ sites = false } = {}) {
   const waiting = new Map(), sessions = new Map(), printing = new Set();
   let n = 0, rest = '';
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    waiting.set(++n, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
+    const answer = (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result));
+    waiting.set(++n, Object.assign(answer, { sessionId }));
     proc.stdio[3].write(JSON.stringify({ id: n, method, params, sessionId }) + '\0');
   });
   function received(m) {
     if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
     if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }, m.sessionId);   // "Clear counts?"
+    // DevTools never answers a call whose page closed while it was pending, and until() cannot end one
+    if (m.method === 'Target.detachedFromTarget') for (const [k, answer] of waiting) if (answer.sessionId === m.params.sessionId) { waiting.delete(k); answer({ error: { message: 'the page closed' } }); }
     const who = sessions.get(m.sessionId);
     const seen = m.params?.targetInfo;
     if (/^Target\.target(Created|InfoChanged)$/.test(m.method) && seen.url.endsWith('/paper/press.html') && !printing.has(seen.targetId)) {
@@ -551,6 +559,23 @@ describe('chrome: the newspaper', { skip: skipChromium, timeout: 600000 }, () =>
     await shut(dash);
     await until('the leftovers to be closed', async () => (await left()).length === before.length, 10000);
     assert.deepEqual(await left(), before);
+  });
+
+  test('a list followed as a tab that grows only on screen: the paper gets more than its first batch', async () => {
+    await b.worker.value(`browser.storage.local.clear().then(() => browser.storage.local.set({ follows: { v: 1, pages: [{ url: '${b.origin}/grows', name: 'grows', added: '2026-12-01T00:00:00.000Z', way: 'tab' }] } }))`);
+    const dash = await generate(6);
+    assert.equal((await ended(dash)).state, 'done');
+    const { paper } = await get(dash, 'paper:1');
+    assert.ok(paper.posts > 30, `${paper.posts} posts`);
+    await until('the printing page to be closed', async () => !(await offscreen(dash)), 10000);
+    await shut(dash);
+  });
+
+  test('a DevTools call to a page that closes is rejected, not left waiting', async () => {
+    const page = await extPage('dashboard/dashboard.html');
+    const end = page.value('new Promise(() => {})').then(() => 'answered', () => 'rejected');
+    await shut(page);
+    assert.equal(await Promise.race([end, sleep(5000).then(() => 'still waiting')]), 'rejected');
   });
 
   test('no error in the background, the printing page, our pages or a read page', () => { assert.deepEqual(errors, []); });

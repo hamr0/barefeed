@@ -377,7 +377,7 @@ export async function createLayout({ maxPages, css }) {
       before.length = cutOff.since;
       return false;
     },
-    // the finished paper: the pages and the stories on them, the counts, and the ids that were left over
+    // the finished paper: the pages and the stories on them, the counts, and how many stories added are on no page
     result() {
       const printed = new Set(pages.flatMap((p) => p.pieces.map((x) => x.id)).filter(Boolean));
       const kept = added.filter((id) => printed.has(id)).map((id) => stories.get(id));
@@ -387,6 +387,7 @@ export async function createLayout({ maxPages, css }) {
         stories: Object.fromEntries(kept.map((s) => [s.id, s])),
         posts: kept.filter((s) => s.kind === 'post').length,
         articles: kept.filter((s) => s.kind === 'article').length,
+        held: added.length - kept.length,
       };
     },
     close() { box.remove(); },

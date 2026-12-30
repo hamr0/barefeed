@@ -3,7 +3,7 @@
 //   { v: 1, state: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted', vol, percent, doing, reason }
 // state() gives the same from memory, which is right also when storage could not be written; the Dashboard asks for it.
 // Tabs are the checker's (lib/follow/check.mjs), the choosing is choose.mjs, the pages are layout.mjs, the store is store.mjs.
-//   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), state(), idle() }
+//   createRunner({ browser, checker, papers, createLayout, report, look, ready, rereadUndrawn }) -> { start({ pages, windowId }), stop(), state(), idle() }
 //     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
 import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, isWhole, webUrl } from './story.mjs';
@@ -50,7 +50,7 @@ export async function lookAt(src, signal) {
   return near >= 1024 * 0.93 || bitmap.width < PICTURE_MIN ? null : { ratio: bitmap.height / bitmap.width };
 }
 
-export function createRunner({ browser, checker, papers, createLayout, report = () => {}, look = lookAt, ready = Promise.resolve() }) {
+export function createRunner({ browser, checker, papers, createLayout, report = () => {}, look = lookAt, ready = Promise.resolve(), rereadUndrawn = false }) {
   let writing = Promise.resolve(), shown = { v: VERSION };
   const tell = (change) => {
     shown = { ...shown, ...change };
@@ -94,15 +94,22 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       return way === 'window' ? oneWindow(job) : job();
     }
 
-    // a followed page, read down to `want` posts: the way that worked when it was followed, else the other one
+    // a followed page, read down to `want` posts: the way that worked when it was followed, else the other one.
+    // rereadUndrawn (as in check.mjs): a hidden tab that was not drawn cannot load more, so a further reading that brought
+    // nothing new there is taken once in a window. If the window brings more, the list is read in one for the rest of the run;
+    // articles keep the page's own way.
     async function read(source, want) {
       await step(percent, source.had ? `Loading more from ${source.name}` : `Reading ${source.name}`);
       const options = source.had ? { want, cap: MORE_CAP } : { want };
-      let r = await visit(source.url, source.way, options);
+      let r = await visit(source.url, source.listWay || source.way, options);
       if (r.reason) {
         const way = source.way === 'tab' ? 'window' : 'tab';
         const other = await visit(source.url, way, options);
         if (!other.reason) { r = other; source.way = way; }
+      }
+      if (rereadUndrawn && source.had && source.way === 'tab' && !source.listWay && !r.reason && !r.got.drawn && r.got.list.length <= source.had) {
+        const own = await visit(source.url, 'window', options);
+        if (!own.reason && own.got.list.length > source.had) { r = own; source.listWay = 'window'; }
       }
       // loading further down is not reported: the page was read before it
       if (!source.had) await report(list.find((f) => f.url === source.url), r.reason);

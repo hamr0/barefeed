@@ -140,7 +140,9 @@ const extension = {   // name in the package -> the file
 };
 const forChrome = { ...extension, ...Object.fromEntries(CHROME_ONLY.map((f) => [f, path.join(HERE, f)])) };
 const chrome = path.resolve(process.argv[3] || path.join(out, 'chrome')), old = path.join(chrome, 'manifest.json');
-const oursOrEmpty = !fs.existsSync(chrome) || !fs.readdirSync(chrome).length || (isFile(old) && JSON.parse(fs.readFileSync(old, 'utf8')).name === manifest.name);
+// a folder pack wrote: our name and a service worker. The source and every copy of it share the name but not the worker.
+const written = (m) => m.name === manifest.name && !!m.background?.service_worker;
+const oursOrEmpty = !fs.existsSync(chrome) || !fs.readdirSync(chrome).length || (isFile(old) && written(JSON.parse(fs.readFileSync(old, 'utf8'))));
 if (!oursOrEmpty) fail(`${chrome} holds something else, and it would be emptied`);
 fs.rmSync(chrome, { recursive: true, force: true });   // a file no longer listed must not stay behind
 for (const [name, from] of Object.entries(forChrome)) {

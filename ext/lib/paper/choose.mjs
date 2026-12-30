@@ -44,7 +44,8 @@ export function createChooser({ follows, read, printed }) {
       if (before[i]) return;
       s.queue.push(post);
     });
-    s.step++;
+    // the next step asks for more than came back: a step a page already meets would load nothing further
+    do s.step++; while (WANTS[s.step] <= posts.length);
     if (posts.length <= s.had || s.step >= WANTS.length) s.done = true;   // no further down, or far enough
     s.had = Math.max(s.had, posts.length);
   }

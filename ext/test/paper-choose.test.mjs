@@ -69,6 +69,14 @@ test('a page is never read further down than the last step', async () => {
   assert.equal(reads.length, WANTS.length);
 });
 
+test('a page that already shows more than the next step is asked for more than it shows', async () => {
+  const asked = [];
+  const chooser = createChooser({ follows: follow('a'), printed: async (p) => p.map(() => false), read: async (s, want) => { asked.push(want); return { reason: '', posts: range('a', Math.max(60, want)) }; } });
+  await chooser.start();
+  assert.equal((await names(chooser, 100)).length, 100);
+  assert.deepEqual(asked, [25, 100]);
+});
+
 test('a page that cannot be read is kept with its reason; the others go on', async () => {
   const { chooser, reads } = make({ a: 'The page showed no posts.', b: 2 });
   const seen = [];

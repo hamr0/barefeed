@@ -5,7 +5,7 @@ import { createLayout } from '../lib/paper/layout.mjs';
 import { standIns } from '../lib/paper/press.mjs';
 
 const { browser: remote, checker, papers, report, ended } = standIns(browser);
-const runner = createRunner({ browser: remote, checker, papers, createLayout, report });
+const runner = createRunner({ browser: remote, checker, papers, createLayout, report, rereadUndrawn: true });
 
 // only the background is heard: our pages' own messages to it arrive here too, and are not ours to answer
 browser.runtime.onMessage.addListener((m, sender) => {
