@@ -5,6 +5,8 @@ export const POST_MAX = 700;          // a longer post is cut at a word, with "â
 export const ARTICLES = { headed: 0.5, shortText: 600, probes: 2, longer: 3, full: 1500, fullLonger: 1.5 };
 const TITLE_MAX = 220, WORD_MAX = 40, CODE_LINES = 12, SHORT_LINE = 40;
 
+// a page the reader read as one article: what an article's address has to give
+export const isWhole = (got) => !!(got?.single && got.list[0]?.article);
 export const webUrl = (u) => { const x = URL.parse(String(u || '')); return x && /^https?:$/.test(x.protocol) ? x.href : null; };
 const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const flat = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

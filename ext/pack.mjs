@@ -1,5 +1,6 @@
-// Makes the two files addons.mozilla.org takes, the extension zip and the source zip a reviewer rebuilds it from, and the folder
-// Chrome loads (out/chrome/: the same files as the extension zip, with a manifest of its own). Stdlib only.
+// Makes the two files addons.mozilla.org takes, the extension zip and the source zip a reviewer rebuilds it from, and Chrome's:
+// the folder it loads (out/chrome/: the files of the extension zip and the offscreen page, with a manifest of its own) and that
+// folder as a zip. Stdlib only.
 // Run: npm ci && node pack.mjs   (writes ext/out/, gitignored). It builds first, always from the barebrowse version pinned in
 // package.json. `node pack.mjs chrome [folder]` writes only the Chrome folder, to try it: it builds as build.mjs does, needs no
 // npm ci and leaves out the third-party licence texts, which come from the installed packages.
@@ -26,10 +27,13 @@ const RUNTIME = words(`
   paper/paper.css paper/paper.html paper/paper.js
   lib/months.mjs lib/follow/check.mjs
   lib/extract/normalize.mjs lib/extract/page-fields.mjs lib/extract/quality.mjs
-  lib/paper/choose.mjs lib/paper/layout.mjs lib/paper/pieces.mjs lib/paper/run.mjs lib/paper/store.mjs lib/paper/story.mjs
+  lib/paper/choose.mjs lib/paper/layout.mjs lib/paper/pieces.mjs lib/paper/press.mjs lib/paper/run.mjs lib/paper/store.mjs
+  lib/paper/story.mjs
   font/Chomsky.otf font/LICENSE.txt
   icons/icon-16.png icons/icon-32.png icons/icon-48.png icons/icon-96.png icons/icon-128.png
 `);
+// Chrome's alone: the offscreen document the newspaper is made in. In Chrome's package and the source zip, not in Firefox's.
+const CHROME_ONLY = words('paper/press.html paper/press.js');
 // made by build.mjs
 const BUILT = ['dist/barefeed.js'];
 // only in the source zip: what build.mjs bundles into dist/barefeed.js (besides RUNTIME's), and the build itself
@@ -77,10 +81,13 @@ function loaded(starts) {
 }
 
 // Chrome's manifest, from ours: a service worker for the background, no address bar button (so the shortcut is a command
-// bg.js hears), nothing of Firefox's own. 148: the first with the `browser` namespace and a promise answered from onMessage.
-function chromeManifest({ browser_specific_settings, page_action, action: { default_area, ...action }, background, commands, ...same }) {
+// bg.js hears), nothing of Firefox's own. "offscreen" for the document the newspaper is made in (lib/paper/press.mjs);
+// "unlimitedStorage" since 7 long papers and the list of printed stories can pass Chrome's 10 MB. 148: the first with the
+// `browser` namespace and a promise answered from onMessage.
+function chromeManifest({ browser_specific_settings, page_action, action: { default_area, ...action }, background, commands, permissions, ...same }) {
   return {
     ...same, minimum_chrome_version: '148', action,
+    permissions: [...permissions, 'offscreen', 'unlimitedStorage'],
     background: { service_worker: background.scripts[0], type: background.type },
     commands: { 'read-page': commands._execute_page_action },
   };
@@ -120,7 +127,7 @@ const shipped = [...RUNTIME, ...BUILT];
 const manifest = JSON.parse(fs.readFileSync(path.join(HERE, 'manifest.json'), 'utf8'));
 const named = [];   // the manifest's own file names
 JSON.stringify(manifest, (k, v) => { if (typeof v === 'string' && isFile(path.join(HERE, v))) named.push(v); return v; });
-for (const f of loaded(['manifest.json', ...named])) if (!shipped.includes(f)) fail(`the extension loads ext/${f}, which is not listed`);
+for (const f of loaded(['manifest.json', ...named])) if (![...shipped, ...CHROME_ONLY].includes(f)) fail(`the extension loads ext/${f}, which is not listed`);
 for (const f of loaded(['layer/run.mjs'])) if (![...RUNTIME, ...SOURCE_ONLY].includes(f)) fail(`the build bundles ext/${f}, which is not listed`);
 
 const notes = Object.fromEntries(NOTES.map((f) => [f, path.join(ROOT, f)]));
@@ -131,19 +138,21 @@ const extension = {   // name in the package -> the file
   ...Object.fromEntries(shipped.map((f) => [f, path.join(HERE, f)])),
   ...(chromeOnly ? {} : Object.fromEntries(Object.entries(THIRD_PARTY).map(([to, from]) => [to, path.join(HERE, from)]))),
 };
+const forChrome = { ...extension, ...Object.fromEntries(CHROME_ONLY.map((f) => [f, path.join(HERE, f)])) };
 const chrome = path.resolve(process.argv[3] || path.join(out, 'chrome')), old = path.join(chrome, 'manifest.json');
 const oursOrEmpty = !fs.existsSync(chrome) || !fs.readdirSync(chrome).length || (isFile(old) && JSON.parse(fs.readFileSync(old, 'utf8')).name === manifest.name);
 if (!oursOrEmpty) fail(`${chrome} holds something else, and it would be emptied`);
 fs.rmSync(chrome, { recursive: true, force: true });   // a file no longer listed must not stay behind
-for (const [name, from] of Object.entries(extension)) {
+for (const [name, from] of Object.entries(forChrome)) {
   fs.mkdirSync(path.dirname(path.join(chrome, name)), { recursive: true });
   fs.copyFileSync(from, path.join(chrome, name));
 }
 fs.writeFileSync(path.join(chrome, 'manifest.json'), JSON.stringify(chromeManifest(manifest), null, 2) + '\n');
-console.log(path.relative(ROOT, chrome), ':', Object.keys(extension).length, 'files');
+console.log(path.relative(ROOT, chrome), ':', Object.keys(forChrome).length, 'files');
 if (chromeOnly) process.exit(0);
 zip(path.join(out, `barefeed-${manifest.version}.zip`), extension);
+zip(path.join(out, `barefeed-${manifest.version}-chrome.zip`), { ...forChrome, 'manifest.json': path.join(chrome, 'manifest.json') });
 zip(path.join(out, `barefeed-${manifest.version}-source.zip`), {
   ...notes, 'BUILD.md': path.join(ROOT, 'BUILD.md'),
-  ...Object.fromEntries([...RUNTIME, ...SOURCE_ONLY].map((f) => [`ext/${f}`, path.join(HERE, f)])),
+  ...Object.fromEntries([...RUNTIME, ...CHROME_ONLY, ...SOURCE_ONLY].map((f) => [`ext/${f}`, path.join(HERE, f)])),
 });

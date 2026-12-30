@@ -265,6 +265,7 @@ The check on every follow stays. A page that reads fine in front of the user can
 **Decided (user, rounds 8 and 9):**
 - Made from the pages the user follows (round 12); no guessing. When it is built and how long it is kept: see round 13.
 - On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while Firefox is open; no offline building.
+- **In Chrome (2026-12-30)** the same runner and layout run in an offscreen document, since the background there is a service worker with no document; everything that needs the extension's APIs stays in the background. The Chrome manifest adds `offscreen` and `unlimitedStorage` (findings, "2026-12-30: Chrome port, part 3").
 - Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
 - Size is one setting, the number of pages: starts at 6, up to 50. Measured 2026-12-28: 50 pages are made, stored and drawn without slowness when the followed pages have enough; from public sites it took 22.5 minutes (findings, "2026-12-28: two wrong messages and three risks of the newspaper").
 - Articles are printed as full articles; what does not fit continues on the next page. The look is round 13's (it replaces the simple layout with posts classified-ad style).

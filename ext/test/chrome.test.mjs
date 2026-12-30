@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CHROMIUM, skipChromium } from './page.mjs';
@@ -33,7 +34,8 @@ test('chrome build: the manifest, every file it and the pages load, nothing priv
   assert.throws(() => pack(other), /holds something else/);
   assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
   const ours = json(path.join(EXT, 'manifest.json')), m = json(path.join(OUT, 'manifest.json'));
-  for (const k of ['manifest_version', 'name', 'version', 'description', 'icons', 'permissions', 'optional_host_permissions', 'options_ui']) assert.deepEqual(m[k], ours[k], k);
+  for (const k of ['manifest_version', 'name', 'version', 'description', 'icons', 'optional_host_permissions', 'options_ui']) assert.deepEqual(m[k], ours[k], k);
+  assert.deepEqual(m.permissions, [...ours.permissions, 'offscreen', 'unlimitedStorage']);
   for (const k of ['browser_specific_settings', 'page_action', 'host_permissions']) assert.equal(m[k], undefined, k);
   assert.equal(m.minimum_chrome_version, '148');
   assert.deepEqual(m.background, { service_worker: 'bg.js', type: 'module' });
@@ -51,6 +53,40 @@ test('chrome build: the manifest, every file it and the pages load, nothing priv
   for (const f of have.filter((f) => f !== 'manifest.json' && !['LICENSE', 'NOTICE'].includes(f))) assert.deepEqual(fs.readFileSync(path.join(OUT, f)), fs.readFileSync(path.join(EXT, f)), f);
 });
 
+// name -> content of a zip as pack.mjs writes it (deflated files, no extras)
+function unzip(file) {
+  const z = fs.readFileSync(file), out = {};
+  for (let at = 0; z.readUInt32LE(at) === 0x04034b50;) {
+    const size = z.readUInt32LE(at + 18), name = z.toString('utf8', at + 30, at + 30 + z.readUInt16LE(at + 26)), from = at + 30 + Buffer.byteLength(name);
+    out[name] = zlib.inflateRawSync(z.subarray(from, from + size));
+    at = from + size;
+  }
+  return out;
+}
+const pinned = fs.existsSync(path.join(EXT, 'node_modules', 'barebrowse', 'src'));
+
+test('pack: the Chrome zip is the Firefox one with the offscreen page and its own manifest, the same every time', { skip: !pinned && 'run "npm ci" in ext/' }, () => {
+  // in a copy of ext/, so that ext/out/, which may hold a folder a browser has loaded, is not written
+  const root = path.join(TMP, 'repo'), ext = path.join(root, 'ext');
+  fs.cpSync(EXT, ext, { recursive: true, filter: (f) => !/^(node_modules|test|out|vendor|dist)(\/|$)/.test(path.relative(EXT, f)) });
+  fs.symlinkSync(path.join(EXT, 'node_modules'), path.join(ext, 'node_modules'));
+  for (const f of ['LICENSE', 'NOTICE', 'BUILD.md']) fs.copyFileSync(path.join(EXT, '..', f), path.join(root, f));
+  const version = json(path.join(ext, 'manifest.json')).version, zipped = (kind) => path.join(ext, 'out', `barefeed-${version}${kind}.zip`);
+  const full = () => execFileSync(process.execPath, [path.join(ext, 'pack.mjs')], { stdio: 'pipe' });
+  full();
+  const first = fs.readFileSync(zipped('-chrome'));
+  full();
+  assert.deepEqual(fs.readFileSync(zipped('-chrome')), first);
+  const chrome = unzip(zipped('-chrome')), firefox = unzip(zipped(''));
+  assert.deepEqual(Object.keys(chrome).sort(), [...Object.keys(firefox), 'paper/press.html', 'paper/press.js'].sort());
+  assert.ok(!('paper/press.html' in firefox || 'paper/press.js' in firefox));
+  for (const f of ['licenses/readability-LICENSE.md', 'licenses/barebrowse-LICENSE', 'licenses/barebrowse-NOTICE', 'LICENSE', 'NOTICE']) assert.ok(chrome[f]?.length, f);
+  for (const [name, data] of Object.entries(chrome)) assert.deepEqual(data, fs.readFileSync(path.join(ext, 'out', 'chrome', name)), name);
+  assert.equal(Object.keys(chrome).length, fs.readdirSync(path.join(ext, 'out', 'chrome'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length);
+  assert.deepEqual(JSON.parse(chrome['manifest.json']).background, { service_worker: 'bg.js', type: 'module' });
+  assert.ok(JSON.parse(firefox['manifest.json']).browser_specific_settings);
+});
+
 // ---- the loaded extension ----
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, ms = 30000) {
@@ -63,6 +99,26 @@ async function until(what, fn, ms = 30000) {
 }
 const card = (i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`;
 const list = (from, more = '') => `<!doctype html><html><head><title>Invented list</title></head><body><main>${Array.from({ length: 8 }, (_, i) => card(from + i)).join('')}</main>${more}</body></html>`;
+// a picture the newspaper's look keeps: large enough, and no flat colour
+function png(w, h) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0, s = 1; y < h; y++) for (let x = 1; x <= w * 3; x++) raw[y * (w * 3 + 1) + x] = (s = (s * 1103515245 + 12345) % 2147483648) >> 16;
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head.set([8, 2], 8);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PICTURE = png(240, 160);
+// two followed pages for the newspaper: headlines that open as long articles, and short posts, some with a picture and one
+// with a link to another site (the same server under its other name)
+const report = (n) => `<!doctype html><html><head><title>Invented report ${n}</title></head><body><article><h1>Invented report number ${n} from the harbour</h1>${Array.from({ length: 12 }, (_, i) => `<p>Report ${n}, part ${i + 1}. ${'The harbour board heard the same three people again and put the question off until the tide tables are in. '.repeat(3)}</p>`).join('')}</article></body></html>`;
+const NEWS = `<!doctype html><html><head><title>Invented News</title></head><body><main>${Array.from({ length: 12 }, (_, i) => `<div class="card"><h3><a href="/story/${i + 1}">Invented report number ${i + 1} from the harbour</a></h3><p>A short line about report ${i + 1}.</p></div>`).join('')}</main></body></html>`;
+const talk = (other) => `<!doctype html><html><head><title>Invented Talk</title></head><body><main>${Array.from({ length: 90 }, (_, i) => `<article><p>Invented note number ${i + 1}: the ferry was late again and the queue reached the bakery, which did not mind at all. ${`By noon note ${i + 1} had been read out twice on the quay, and nobody there could say when the next boat would come. `.repeat(4)}</p>${i % 5 === 1 ? '<img src="/pic.png" width="240" height="160" alt="">' : ''}${i === 0 ? `<p>The timetable is here: <a href="${other}/story/99">the new timetable</a></p>` : ''}<a href="/t/${i + 1}"><time datetime="2026-12-01T10:00:00Z">2 hours ago</time></a></article>`).join('')}</main></body></html>`;
+
 const PARA = 'The town council met on a quiet evening and spent most of it on the bridge, which has been closed since the spring floods. ';
 const NOTHING = '<!doctype html><html><head><title>Invented list</title></head><body><p>Nothing yet.</p></body></html>';
 const PAGES = {
@@ -81,7 +137,7 @@ function loaded({ sites = false } = {}) {
   let dir, proc, server, id;
   const b = { served: {} };   // worker and origin are set before the first test
   const errors = [];   // uncaught errors and console errors or warnings of the worker, the popup and the pages
-  const waiting = new Map(), sessions = new Map();
+  const waiting = new Map(), sessions = new Map(), printing = new Set();
   let n = 0, rest = '';
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
     waiting.set(++n, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
@@ -91,6 +147,11 @@ function loaded({ sites = false } = {}) {
     if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
     if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }, m.sessionId);   // "Clear counts?"
     const who = sessions.get(m.sessionId);
+    const seen = m.params?.targetInfo;
+    if (/^Target\.target(Created|InfoChanged)$/.test(m.method) && seen.url.endsWith('/paper/press.html') && !printing.has(seen.targetId)) {
+      printing.add(seen.targetId);
+      attach(seen.targetId, 'printing page').catch(() => {});   // it may be gone already
+    }
     if (m.method === 'Runtime.exceptionThrown') errors.push(`${who}: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
     if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'assert'].includes(m.params.type)) errors.push(`${who}: ${m.params.args.map((a) => a.value ?? a.description).join(' ')}`);
   }
@@ -153,19 +214,14 @@ function loaded({ sites = false } = {}) {
   }
   const closeButton = `[...${LAYER}.querySelectorAll('button')].find((b) => b.textContent === 'Close (Esc)')`;
 
-  before(async () => {
-    const folder = sites ? path.join(TMP, 'sites') : OUT;
-    pack(folder);
-    if (sites) fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ ...json(path.join(folder, 'manifest.json')), host_permissions: ['http://*/*', 'https://*/*'] }));
-    server = http.createServer((q, r) => {
-      const n = (b.served[q.url] = (b.served[q.url] || 0) + 1);
-      const page = q.url === '/once' && n > 1 ? NOTHING : PAGES[q.url];
-      r.writeHead(page ? 200 : 204, { 'content-type': 'text/html; charset=utf-8' });
-      r.end(page || '');
-    });
-    await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-    b.origin = `http://127.0.0.1:${server.address().port}`;
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-crx-'));
+  const quit = async (end) => {
+    const gone = proc.exitCode !== null || proc.signalCode !== null ? null : new Promise((r) => proc.once('close', r));
+    await end();
+    await gone;
+  };
+  // Chromium on this suite's profile, the extension loaded into it (again, after a restart: its storage is the profile's)
+  async function start(folder) {
+    rest = '';
     proc = spawn(CHROMIUM, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--window-size=1280,1000', '--remote-debugging-pipe',
       '--enable-unsafe-extension-debugging', '--user-data-dir=' + dir, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
     proc.stdio[4].setEncoding('utf8').on('data', (d) => {
@@ -174,17 +230,38 @@ function loaded({ sites = false } = {}) {
       for (const p of parts) received(JSON.parse(p));
     });
     ({ id } = await send('Extensions.loadUnpacked', { path: folder }));
+    b.id = id;
+    await send('Target.setDiscoverTargets', { discover: true, filter: [{}] });
     const found = await until('the background to start', async () => (await targets()).find((t) => t.type === 'service_worker' && t.url === `chrome-extension://${id}/bg.js`), 10000);
     b.worker = await attach(found.targetId, 'background');
     // the target is there before its script has run
     await until('the background to listen', () => b.worker.value(`typeof browser === 'object' && browser.runtime.onMessage.hasListeners()`), 10000);
+  }
+  // the browser closed as a person closes it, and started again on the same profile
+  b.restart = async () => {
+    await quit(() => send('Browser.close').catch(() => {}));
+    await start(sites ? path.join(TMP, 'sites') : OUT);
+  };
+
+  before(async () => {
+    const folder = sites ? path.join(TMP, 'sites') : OUT;
+    pack(folder);
+    if (sites) fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ ...json(path.join(folder, 'manifest.json')), host_permissions: ['http://*/*', 'https://*/*'] }));
+    server = http.createServer((q, r) => {
+      const n = (b.served[q.url] = (b.served[q.url] || 0) + 1), story = q.url.match(/^\/story\/(\d+)$/);
+      const page = q.url === '/once' && n > 1 ? NOTHING : q.url === '/news' ? NEWS : q.url === '/talk' ? talk(b.origin.replace('127.0.0.1', 'localhost')) : story ? report(story[1]) : PAGES[q.url];
+      const picture = q.url === '/pic.png';
+      r.writeHead(page || picture ? 200 : 204, { 'content-type': picture ? 'image/png' : 'text/html; charset=utf-8' });
+      r.end(picture ? PICTURE : page || '');
+    });
+    await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+    b.origin = `http://127.0.0.1:${server.address().port}`;
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-crx-'));
+    await start(folder);
   }, { timeout: 60000 });
 
   after(async () => {
-    if (proc) {
-      const gone = proc.exitCode !== null || proc.signalCode !== null ? null : new Promise((r) => proc.once('close', r));
-      proc.kill(); await gone;
-    }
+    if (proc) await quit(() => proc.kill());
     server?.closeAllConnections(); server?.close();
     if (dir) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* left in the temp directory */ }
   });
@@ -307,4 +384,174 @@ describe('chrome: following and the Dashboard', { skip: skipChromium, timeout: 3
   });
 
   test('no error in the background, our pages or a read page', () => { assert.deepEqual(errors, []); });
+});
+
+describe('chrome: the newspaper', { skip: skipChromium, timeout: 600000 }, () => {
+  const b = loaded({ sites: true });
+  const { open, read, click, targets, send, attach, errors } = b;
+  const ours = () => `chrome-extension://${b.id}/`;
+  async function extPage(name) {
+    const { targetId } = await send('Target.createTarget', { url: ours() + name });
+    const page = await attach(targetId, name);
+    await until(`${name} to load`, () => page.value(`location.href.startsWith('chrome-extension:') && document.readyState === 'complete'`));
+    return page;
+  }
+  const shut = async (page) => {
+    await send('Target.closeTarget', { targetId: page.targetId });
+    await until('the tab to close', async () => !(await targets()).some((t) => t.targetId === page.targetId), 5000);
+  };
+  const get = (page, key) => page.value(`browser.storage.local.get(${JSON.stringify(key)}).then((s) => s[${JSON.stringify(key)}] ?? null)`);
+  // the followed pages as bg.js stores them, and no paper yet
+  const follow = () => b.worker.value(`browser.storage.local.clear().then(() => browser.storage.local.set({ follows: { v: 1, pages: ['news', 'talk'].map((n) => ({ url: '${b.origin}/' + n, name: n, added: '2026-12-01T00:00:00.000Z', way: 'tab' })) } }))`);
+  async function generate(pages) {
+    const dash = await extPage('dashboard/dashboard.html');
+    await until('the Generate button', () => dash.value(`!!document.getElementById('pages').options.length && !document.getElementById('generate').disabled`));
+    await send('Target.activateTarget', { targetId: dash.targetId });
+    await dash.value(`(() => { const s = document.getElementById('pages'); s.value = '${pages}'; s.dispatchEvent(new Event('change')); })()`);
+    await click(dash, `document.getElementById('generate')`);
+    await until('the run to start', async () => (await get(dash, 'making'))?.state === 'running');
+    return dash;
+  }
+  const ended = (page, seen) => until('the run to end', async () => { const m = await get(page, 'making'); seen?.add(m.percent); return m.state !== 'running' && m; }, 240000);
+  const left = async () => (await targets()).filter((t) => t.type !== 'service_worker' && t.type !== 'tab' && (t.url.startsWith('http') || t.url.startsWith(ours()))).map((t) => t.url.replace(ours(), '').replace(b.origin, '')).sort();
+  const offscreen = (page) => page.value(`browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).then((c) => c.length)`);
+  const comparable = ({ date, ...paper }) => paper;
+  let first;
+
+  test('Generate with every barefeed page closed: a 6 page paper is stored, nothing is left open, the user\'s tab untouched', async () => {
+    await follow();
+    const mine = await open(`${b.origin}/long`);
+    const dash = await generate(6);
+    const seen = new Set();
+    await shut(dash);
+    const made = await until('the run to end', async () => { const m = (await b.worker.value(`browser.storage.local.get('making')`)).making; seen.add(m.percent); return m.state !== 'running' && m; }, 240000);
+    assert.deepEqual([made.state, made.percent, made.vol], ['done', 100, 1]);
+    assert.ok(seen.size >= 4, `progress seen: ${[...seen]}`);
+    await until('the printing page to be closed', () => b.worker.value(`browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).then((c) => !c.length)`), 10000);
+    assert.deepEqual(await left(), ['/long']);
+    assert.equal(await b.worker.value(`browser.windows.getAll().then((w) => w.length)`), 1);
+    assert.equal(await mine.value('location.pathname'), '/long');
+    first = (await b.worker.value(`browser.storage.local.get('paper:1')`))['paper:1'].paper;
+    assert.deepEqual([first.pages.length, first.note], [6, []]);
+    assert.ok(first.articles >= 3 && first.posts >= 10, `${first.articles} articles, ${first.posts} posts`);
+    assert.ok(Object.values(first.stories).some((x) => x.pic), 'a picture was looked at and kept');
+
+    const paper = await extPage('paper/paper.html');
+    const where = () => paper.value(`document.getElementById('where').textContent`);
+    await until('the paper to show', async () => (await where()) === 'Page 1 of 6');
+    await send('Target.activateTarget', { targetId: paper.targetId });
+    await click(paper, `document.getElementById('next')`);
+    await until('the page to turn', async () => (await where()) === 'Page 2 of 6');
+    assert.match(await paper.value(`document.getElementById('stage').textContent`), /Invented report number/);
+
+    // the link a post carries: from the paper page into barefeed's article view
+    await paper.value(`location.reload()`);
+    await until('the paper again', async () => (await where().catch(() => '')) === 'Page 1 of 6');
+    for (let n = 2; !(await paper.value(`!!document.querySelector('#stage .pc p.link a[data-read]')`)); n++) {
+      assert.ok(n <= 6, 'no post with a link on any page');
+      await click(paper, `document.getElementById('next')`);
+      await until(`page ${n}`, async () => (await where()) === `Page ${n} of 6`);
+      await sleep(800);   // the leaf lands
+    }
+    await paper.value(`document.querySelector('#stage p.link a[data-read]').scrollIntoView({ block: 'center' })`);
+    await click(paper, `document.querySelector('#stage p.link a[data-read]')`);
+    const other = `${b.origin.replace('127.0.0.1', 'localhost')}/story/99`;
+    const found = await until('the linked page', async () => (await targets()).find((t) => t.type === 'page' && t.url === other));
+    const linked = await attach(found.targetId, other);
+    const got = await read(linked);
+    assert.equal(got.pill, 'Article');
+    assert.match(got.posts[0], /Report 99, part 1\./);
+    await shut(linked);
+    await shut(paper);
+  });
+
+  test('the same pages through the direct path, as Firefox runs it: the same stories on the same pages', async () => {
+    await follow();
+    const blank = await extPage('paper/press.html');   // a blank page of ours, like the background page Firefox measures in
+    const direct = await blank.value(`(async () => {
+      const [{ createRunner }, { createChecker }, { createPapers }, { createLayout }] = await Promise.all(['run', '../follow/check', 'store', 'layout'].map((m) => import('../lib/paper/' + m + '.mjs')));
+      const runner = createRunner({ browser, checker: createChecker(browser), papers: createPapers(browser.storage.local), createLayout });
+      await runner.start({ pages: 6, windowId: (await browser.windows.getCurrent()).id });
+      await runner.idle();
+      return (await browser.storage.local.get('paper:1'))['paper:1'].paper;
+    })()`);
+    await shut(blank);
+    assert.deepEqual(comparable(direct), comparable(first));
+  });
+
+  test('a second Generate is refused, a reopened Dashboard shows the run, Stop ends it and leaves nothing', async () => {
+    await follow();
+    const before = await left();
+    await shut(await generate(3));
+    const dash = await extPage('dashboard/dashboard.html');
+    await until('the run on the Dashboard', () => dash.value(`!document.getElementById('making').hidden && /^Printing Vol\\. 1$/.test(document.getElementById('makingline').textContent)`));
+    assert.equal(await dash.value(`browser.runtime.sendMessage({ type: 'bf-paper-start', pages: 3 })`), false);
+    await until('a tab of the run', async () => (await left()).some((u) => u === '/news' || u === '/talk' || u.startsWith('/story/')));
+    await send('Target.activateTarget', { targetId: dash.targetId });
+    await click(dash, `document.getElementById('stop')`);
+    assert.equal((await ended(dash)).state, 'stopped');
+    await until('the printing page to be closed', async () => !(await offscreen(dash)), 10000);
+    await until('the Dashboard to say so', () => dash.value(`document.getElementById('papersay').textContent === 'Stopped. Nothing was stored.'`));
+    await shut(dash);
+    assert.deepEqual([await left(), await b.worker.value(`browser.storage.local.get('paper:1')`)], [before, {}]);
+  });
+
+  test('the browser closed midway: after a restart the run did not finish, and nothing is open', async () => {
+    await follow();
+    await generate(3);
+    await until('a tab of the run', async () => (await left()).some((u) => u.startsWith('/story/')), 60000);
+    await b.restart();
+    // marked at the start itself, before any page of ours is open to ask
+    await until('the lost run to be marked', () => b.worker.value(`browser.storage.local.get('making').then((s) => s.making.state === 'interrupted')`), 10000);
+    const dash = await extPage('dashboard/dashboard.html');
+    await until('the Dashboard to say so', () => dash.value(`/^The last paper did not finish/.test(document.getElementById('papersay').textContent)`));
+    assert.deepEqual([await left(), await offscreen(dash)], [['dashboard/dashboard.html'], 0]);
+    await shut(dash);
+  });
+
+  test('the background stopped again and again, during visits and after the save: one paper, nothing left open', async () => {
+    await follow();
+    await open(`${b.origin}/long`);
+    const before = await left();
+    const dash = await generate(3);
+    const found = await until('the printing page', async () => (await targets()).find((t) => t.url === `${ours()}paper/press.html`));
+    const press = await attach(found.targetId, 'printing page');
+    await send('ServiceWorker.enable', {}, dash.sessionId);
+    const kill = () => send('ServiceWorker.stopAllWorkers', {}, dash.sessionId);
+    // the save's answer is dropped once, after the background has stored the paper and been stopped
+    await press.value(`(() => {
+      const real = browser.runtime.sendMessage.bind(browser.runtime);
+      window.sent = { lost: 0, save: 0 };
+      browser.runtime.sendMessage = async (m) => {
+        const got = await real(m).catch(() => null);
+        if (m.name === 'save' && !window.sent.save++) { window.dropped = true; await new Promise((ok) => { window.go = ok; }); return undefined; }
+        if (!got) window.sent.lost++;
+        return got;
+      };
+    })()`);
+    let stops = 0, midVisit = 0, saved = false, sent;
+    const made = await until('the run to end', async () => {
+      sent = await press.value('[window.sent, !!window.dropped]').catch(() => sent);
+      if (sent?.[1] && !saved) { saved = true; await kill(); stops++; await press.value('window.go()'); }
+      const m = await get(dash, 'making');
+      if (m.state !== 'running') return m;
+      const busy = (await left()).some((u) => u.startsWith('/story/') || u === '/news' || u === '/talk');
+      if (busy && midVisit < 4) { await kill(); stops++; midVisit++; await sleep(2500); }
+      return null;
+    }, 240000);
+    assert.deepEqual([made.state, made.vol], ['done', 1], made.reason);
+    assert.ok(midVisit === 4 && saved, `${midVisit} stops in a visit, save ${saved}`);
+    // requests did go unanswered and were sent again, and the save was not one of them
+    assert.ok(sent[0].lost > 0, `lost requests: ${sent[0].lost}`);
+    assert.equal(sent[0].save, 1);
+    console.log(`background stopped ${stops} times, ${sent[0].lost} requests sent again`);
+    await until('the printing page to be closed', async () => !(await offscreen(dash)), 20000);
+    assert.equal((await get(dash, 'papers')).kept.length, 1);
+    assert.equal((await get(dash, 'paper:2')), null);
+    await shut(dash);
+    await until('the leftovers to be closed', async () => (await left()).length === before.length, 10000);
+    assert.deepEqual(await left(), before);
+  });
+
+  test('no error in the background, the printing page, our pages or a read page', () => { assert.deepEqual(errors, []); });
 });

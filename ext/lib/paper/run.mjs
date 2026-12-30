@@ -6,7 +6,7 @@
 //   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), state(), idle() }
 //     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
-import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, webUrl } from './story.mjs';
+import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, isWhole, webUrl } from './story.mjs';
 import { FLOOR } from '../extract/quality.mjs';
 
 export const PAGES = { from: 6, most: 50 };
@@ -116,9 +116,8 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const found = (sites.get(host) || Promise.resolve()).then(async () => {
         alive();
         await step(percent, `Reading articles from ${source.name}`);
-        const whole = (got) => !!(got?.single && got.list[0]?.article);
-        const r = await visit(url, source.way, { sameSite: false, want: FLOOR.minPosts, cap: 1, good: whole, waitMs: ARTICLE_WAIT });
-        return whole(r.got) ? r.got.list[0] : null;
+        const r = await visit(url, source.way, { sameSite: false, want: FLOOR.minPosts, cap: 1, good: isWhole, waitMs: ARTICLE_WAIT });
+        return isWhole(r.got) ? r.got.list[0] : null;
       });
       sites.set(host, found.then(() => sleep(SITE_PAUSE), () => {}));
       articles.set(url, found);

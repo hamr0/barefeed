@@ -61,6 +61,7 @@ To test the approval (use pages on sites you have not allowed before):
 - A post over 700 characters is cut with "…".
 - After 40 minutes barefeed stops collecting and sets the paper with what it has.
 - While a paper is made the background script keeps itself awake (Firefox would stop it after 30 seconds).
+- In Chrome, whose background has no document to set pages in, the run is in an offscreen document (`paper/press.html`); tabs, storage and the followed pages stay with the background, which answers a short list of requests (`lib/paper/press.mjs`). Chrome may stop the background during a run: a request that gets no answer is sent again.
 - Code: `lib/paper/` (story.mjs what a post becomes, choose.mjs which story next, layout.mjs and pieces.mjs the pages, run.mjs the run, store.mjs the store), `paper/` the page, `dashboard/paper.js` the panel.
 
 ## The pill
