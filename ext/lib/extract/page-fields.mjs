@@ -70,7 +70,7 @@ export function readFields(reqs, opts = {}) {
   // the headlines that are links, each with its address: a story finder's evidence of several stories in one block
   const storyHeads = (el) => headsOf(el).map((h) => ({ h, to: linkOf(h), level: level(h) })).filter((x) => x.to);
 
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads, ART };   // pure helpers (storyHeads reads elements)
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads, HEADINGS, ART };   // pure helpers (storyHeads reads elements)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };

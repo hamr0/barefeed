@@ -1,23 +1,11 @@
 // The two ends of Chrome's offscreen newspaper (lib/paper/press.mjs) against a fake browser, on a made-up clock: a request the
 // background does not answer is sent again, a paper is not stored twice, and the background answers only its own page.
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPress, standIns } from '../lib/paper/press.mjs';
 import { isWhole } from '../lib/paper/story.mjs';
+import { onClock } from './helpers.mjs';
 
-// as in follow.test.mjs: time moves 1 ms only when all work due has run
-const timed = (name, run) => test(name, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  let done = false;
-  const result = run().finally(() => { done = true; });
-  result.catch(() => {});
-  while (!done) {
-    await new Promise(setImmediate);
-    if (Date.now() >= 60000) throw new Error('the test did not end within a minute on its clock');
-    t.mock.timers.tick(1);
-  }
-  await result;
-});
+const timed = onClock();
 
 // the document's end with a background of our making: answer(name, args, n) = { value } | { error } | undefined (no answer)
 function document_(answer) {

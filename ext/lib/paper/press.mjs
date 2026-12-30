@@ -2,6 +2,8 @@
 // (paper/press.html), by the same runner as in Firefox. Both ends of that are here. The background keeps everything that needs
 // the extension's APIs and answers the names in one table; the document gets stand-ins that ask for them by name. Chrome stops
 // an idle background at will, so a request that gets no answer is sent again.
+import { named } from '../follow/check.mjs';
+import { oneAtATime } from './store.mjs';
 import { isWhole } from './story.mjs';
 
 const PRESS = 'paper/press.html';
@@ -13,9 +15,7 @@ const TRIES = 6, AGAIN = 500;   // a request the background does not answer: how
 export function createPress({ browser, checker, papers, report, runner, busy }) {
   const exists = async () => (await browser.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0;
   const tell = (what, more) => browser.runtime.sendMessage({ type: 'bf-press', what, ...more });
-  // one at a time: the document is never closed while a start is on its way to it
-  let turn = Promise.resolve();
-  const inTurn = (job) => { const run = turn.then(job); turn = run.catch(() => {}); return run; };
+  const inTurn = oneAtATime();   // the document is never closed while a start is on its way to it
   const visits = new Map();   // id -> AbortController
   const table = {
     read: async (key) => (key === 'making' || key === 'follows' ? browser.storage.local.get(key) : {}),
@@ -78,7 +78,6 @@ export function standIns(browser) {
       if (done) return done.value;
     }
   }
-  const stopped = () => Object.assign(new Error('Stopped'), { name: 'Stopped' });
   let visits = 0;
   return {
     browser: {
@@ -89,12 +88,12 @@ export function standIns(browser) {
     },
     checker: {
       async visit(url, way, { signal, good, ...options }) {
-        if (signal.aborted) throw stopped();
+        if (signal.aborted) throw named('Stopped');
         const id = `${Date.now()}-${++visits}`;
         const stop = () => ask('stopVisit', [id]).catch(() => {});
         signal.addEventListener('abort', stop, { once: true });
         try {
-          return await ask('visit', [id, url, way, { ...options, whole: good === isWhole }], () => { if (signal.aborted) throw stopped(); });
+          return await ask('visit', [id, url, way, { ...options, whole: good === isWhole }], () => { if (signal.aborted) throw named('Stopped'); });
         } finally { signal.removeEventListener('abort', stop); }
       },
     },

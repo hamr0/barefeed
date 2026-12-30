@@ -1,4 +1,5 @@
 // Test helpers: saved runs (private, gitignored: ext/test/fixtures/<site>/), page-side replay, small synthetic trees.
+import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,3 +49,19 @@ export async function treeTextFromPage(axJson) {
   const pruned = prune(tree, { mode: 'read' });
   return pruned ? formatTree(pruned) : '';
 }
+
+// -> timed(name, run): a test on a made-up clock that starts at `now` and moves 1 ms only when all work due has run. So a busy
+// machine cannot use up a wait of a few ms before the next step, and every time in the test is the same on any machine. A test
+// still not done `limit` ms on that clock fails.
+export const onClock = (now = 0, limit = 60000) => (name, run) => test(name, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now });
+  let done = false;
+  const result = run().finally(() => { done = true; });
+  result.catch(() => {});
+  while (!done) {
+    await new Promise(setImmediate);
+    if (Date.now() >= now + limit) throw new Error('the test did not end on its clock');
+    t.mock.timers.tick(1);
+  }
+  await result;
+});

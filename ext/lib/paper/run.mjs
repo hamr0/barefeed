@@ -8,6 +8,7 @@
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
 import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, isWhole, webUrl } from './story.mjs';
 import { FLOOR } from '../extract/quality.mjs';
+import { named } from '../follow/check.mjs';
 
 export const PAGES = { from: 6, most: 50 };
 export const ALL_SITES = ['http://*/*', 'https://*/*'];
@@ -23,7 +24,6 @@ const PICTURE_WAIT = 8000, PICTURE_MIN = 140;   // px wide: smaller is an icon, 
 const READ_END = 25, SET_END = 97;
 const BEAT = 10000;              // Firefox stops an idle background after 30 s; an API call of this kind keeps it
 
-const named = (name) => Object.assign(new Error(name), { name });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // at most n jobs at a time, first come first served

@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: 2026-12-28. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2: the tab test was a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"); following pages and the newspaper are built and live-checked by the user. Now: the first public version on Firefox Add-ons (see First public version).
+Status: 2026-12-30. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2: the tab test was a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"); following pages and the newspaper are built and live-checked by the user. The first public version, 1.0.0, is released and submitted to Firefox Add-ons (see First public version). Now: the Chrome version (findings, "Chrome port", parts 1 to 3).
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -264,7 +264,7 @@ The check on every follow stays. A page that reads fine in front of the user can
 
 **Decided (user, rounds 8 and 9):**
 - Made from the pages the user follows (round 12); no guessing. When it is built and how long it is kept: see round 13.
-- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while Firefox is open; no offline building.
+- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while the browser is open; no offline building.
 - **In Chrome (2026-12-30)** the same runner and layout run in an offscreen document, since the background there is a service worker with no document; everything that needs the extension's APIs stays in the background. The Chrome manifest adds `offscreen` and `unlimitedStorage` (findings, "2026-12-30: Chrome port, part 3").
 - Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
 - Size is one setting, the number of pages: starts at 6, up to 50. Measured 2026-12-28: 50 pages are made, stored and drawn without slowness when the followed pages have enough; from public sites it took 22.5 minutes (findings, "2026-12-28: two wrong messages and three risks of the newspaper").

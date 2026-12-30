@@ -20,7 +20,7 @@ barefeed reads the page you are logged in to the way [barebrowse](https://github
 
 ## Status
 
-**Work in progress.** It is not on addons.mozilla.org yet. The extension can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). In your browser it stores the pages you follow, a few counts and your last 7 newspapers.
+**Work in progress.** It is not on addons.mozilla.org yet. The extension can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). A Chrome version is being built: it loads unpacked in Chrome 148 or newer, see [BUILD.md](BUILD.md). In your browser it stores the pages you follow, a few counts and your last 7 newspapers.
 
 Module 0, the extractor test, passed on Reddit, X and LinkedIn, logged in, on their chronological views. LinkedIn items link to the author, not the post.
 
@@ -39,7 +39,7 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 
 - Post, like, reply or write anything to a site. It only reads.
 - Use AI, a server, an account or a paid service.
-- Sync across devices, run on a phone, or run in Chrome (yet).
+- Sync across devices or run on a phone.
 - Play streaming video (HLS, DASH), expand cut-off posts, or show comment threads.
 
 ## bare suite

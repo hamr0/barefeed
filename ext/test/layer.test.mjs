@@ -12,7 +12,7 @@ import { relTime, samePage } from '../lib/extract/fields.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { createFeedSession, readFields } from '../lib/extract/index.mjs';
 import { FIX, treeTextFromPage } from './helpers.mjs';
-import { runInPage, runInLivePage, skipChromium, runInFirefox, skipFirefox } from './page.mjs';
+import { runInPage, runInLivePage, skipChromium, runInFirefox, skipFirefox, sleep } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let built = null;
@@ -1764,20 +1764,19 @@ test('short article that the page declares twice (og:type and one <article>) is 
 
 // ---- Close and Esc in Firefox, with real key presses and clicks ----
 const ESC = '\uE00C';
-const nap = (t) => new Promise((r) => setTimeout(r, t));
 const cardsOf = (n) => Array.from({ length: n }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('');
 // the bundle put in the page and started, not waited for
 const start = (opts = '{ autoFill: false }') => `(globalThis.__bfNoAuto = true, (0, eval)(${lit(built)}), globalThis.__barefeed.run(${opts}).then((r) => { globalThis.__ran = r; }), true)`;
 const ROOT = `document.getElementById('barefeed-layer')?.shadowRoot`;
 const up = `!!document.getElementById('barefeed-layer')`;
 const closeAt = `(() => { const r = [...${ROOT}.querySelectorAll('button')].find((b) => b.textContent === 'Close (Esc)').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
-const till = async (page, js, what) => { for (let i = 0; i < 300; i++) { if (await page.value(js)) return; await nap(100); } assert.fail('never happened: ' + what); };
+const till = async (page, js, what) => { for (let i = 0; i < 300; i++) { if (await page.value(js)) return; await sleep(100); } assert.fail('never happened: ' + what); };
 const opened = async (page, opts) => { await page.value(start(opts)); await till(page, `!!globalThis.__ran`, 'the first reading'); };
 const firefox = { skip: skipFirefox || skipBuild };
 const swallow = (type, how) => `<script>addEventListener('${type}', (e) => { ${how.map((h) => `e.${h}();`).join(' ')} }, true);</script>`;
 const closingPage = (scripts) => doc(scripts, `<main>${cardsOf(8)}</main>`);
 // after one try: the layer is gone and nothing of the run is left
-const gone = async (page, what) => { await nap(500); assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, document.querySelectorAll('[data-bb-ref]').length]`), [false, false, 0], what); };
+const gone = async (page, what) => { await sleep(500); assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, document.querySelectorAll('[data-bb-ref]').length]`), [false, false, 0], what); };
 
 for (const clickFirst of [false, true]) {
   test(`Esc closes a layer on a page that stops the key press at the window${clickFirst ? ', after a click inside the layer' : ''}`, firefox, async () => {
@@ -1796,9 +1795,9 @@ test('the dialog closed by the browser ends the run: the loading stops and the p
     await page.value(start('{ settleMs: 150, target: 200 }'));
     await till(page, `globalThis.__barefeedLayer?.state.loading && scrollY > 0`, 'Load more scrolling the page');
     await page.key(ESC);
-    await nap(1000);
+    await sleep(1000);
     const seen = [];
-    for (let i = 0; i < 4; i++) { seen.push(await page.value('scrollY')); await nap(400); }
+    for (let i = 0; i < 4; i++) { seen.push(await page.value('scrollY')); await sleep(400); }
     assert.deepEqual(seen, [0, 0, 0, 0]);
     await gone(page, 'nothing left of the run');
   });
@@ -1827,7 +1826,7 @@ test('a raise over a page dialog closes the dialog for a moment and does not clo
   await runInFirefox(doc('', `<main>${cardsOf(8)}</main><dialog id="wall"><p>Sign in to go on</p></dialog>`), async (page) => {
     await opened(page);
     assert.equal(await page.value(`(document.getElementById('wall').showModal(), true)`), true);
-    await nap(500);
+    await sleep(500);
     assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, ${ROOT}.querySelector('dialog').open]`), [true, true, true]);
     await page.click(await page.value(closeAt));
     await gone(page, 'Close is on top again');
@@ -1890,7 +1889,7 @@ const frames = async (body, use, cards = 8) => {
   try { await runInFirefox(html, (page) => use(page, other), { at: `http://127.0.0.1:${srv.address().port}/` }); } finally { srv.closeAllConnections(); srv.close(); }
 };
 const hears = `<script>addEventListener('message', (e) => { if (e.data === 'taken') window.__taken = true; });</script>`;
-const heard = async (page) => { await till(page, `!!globalThis.__taken`, 'the frame taking the keyboard'); await nap(1200); };   // longer than the layer's check takes to come round
+const heard = async (page) => { await till(page, `!!globalThis.__taken`, 'the frame taking the keyboard'); await sleep(1200); };   // longer than the layer's check takes to come round
 for (const [what, body, take] of [
   ['a frame of another site takes the keyboard', (o) => `<iframe src="${o}/held"></iframe>`, `(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
   ['a frame of another site inside a shadow root takes the keyboard', (o) => `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '<iframe src="${o}/held"></iframe>';</script>`, `(document.getElementById('host').shadowRoot.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
@@ -1898,7 +1897,7 @@ for (const [what, body, take] of [
 ]) {
   test(`Esc closes the layer after ${what}`, firefox, () => frames(body, async (page, o) => {
     await opened(page);
-    await nap(1500);   // a page that has settled: in its first moments a `blur` listener still noticed this, later it did not
+    await sleep(1500);   // a page that has settled: in its first moments a `blur` listener still noticed this, later it did not
     await page.value(typeof take === 'function' ? take(o) : take);
     await heard(page);
     await page.key(ESC);
@@ -1915,7 +1914,7 @@ for (const [what, body, show] of [
     await runInFirefox(doc('', `<main>${cardsOf(8)}</main>${body}`), async (page) => {
       await opened(page);
       await page.value(show);
-      await nap(1200);
+      await sleep(1200);
       await page.click(await page.value(closeAt));
       await gone(page, 'one click');
     });
@@ -1929,7 +1928,7 @@ test('in a hidden tab the layer leaves the page alone, and takes the top when th
     await page.value(`(window.__moves = 0, new MutationObserver((m) => { window.__moves += m.length; }).observe(${ROOT}, { attributes: true, attributeFilter: ['open'], subtree: true }), true)`);
     await page.front();
     await page.value(`(document.getElementById('wall').showModal(), true)`);
-    await nap(1200);
+    await sleep(1200);
     assert.deepEqual(await page.value('[document.visibilityState, window.__moves]'), ['hidden', 0]);
     await page.back();
     await till(page, 'window.__moves > 0', 'the layer back on top');
@@ -1948,14 +1947,14 @@ test('focus and a text selection inside the layer are left alone', firefox, asyn
     const before = await page.value(inLayer);
     assert.equal(before[0], 'Dashboard');
     assert.equal(before[1].length, 9);
-    await nap(1200);
+    await sleep(1200);
     assert.deepEqual(await page.value(inLayer), before);
   });
 });
 
 test('while text is selected in the layer the keyboard is not taken back, even from a frame', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
   await opened(page);
-  await nap(1500);
+  await sleep(1500);
   await page.value(selectCard);
   await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
   await heard(page);
@@ -1973,12 +1972,12 @@ const keysScroll = async (page) => {
   for (const [name, key] of [['Space', SPACE], ['PageDown', PAGEDOWN]]) {
     const from = await page.value(scrolled);
     await page.key(key);
-    await nap(500);
+    await sleep(500);
     assert.equal(await page.value(up), true, `${name} closed the layer`);
     assert.ok(await page.value(scrolled) > from, `${name} did not scroll the layer`);
   }
   await page.key(ENTER);
-  await nap(500);
+  await sleep(500);
   assert.equal(await page.value(up), true, 'Enter closed the layer');
 };
 const long = (extra = '') => doc('', `<main>${cardsOf(40)}</main>${extra}`);
@@ -1997,8 +1996,8 @@ test('Space and Enter pressed while the first read is still going do not close t
     // the reading waits at its first step until let go
     await page.value(`(() => { const gate = new Promise((ok) => { globalThis.__go = ok; }), y = scheduler.yield.bind(scheduler); scheduler.yield = () => gate.then(y); return true; })()`);
     await page.value(start());
-    await nap(500);
-    for (const key of [SPACE, ENTER]) { await page.key(key); await nap(500); }
+    await sleep(500);
+    for (const key of [SPACE, ENTER]) { await page.key(key); await sleep(500); }
     assert.deepEqual(await page.value(`[${up}, !!globalThis.__ran]`), [true, false]);
     await page.value('(__go(), true)');
     await till(page, `!!globalThis.__ran`, 'the first reading');
@@ -2026,7 +2025,7 @@ test('a click on plain card text leaves Space and PageDown to scroll the layer, 
   await runInFirefox(long(), async (page) => {
     await opened(page);
     await page.click(await page.value(firstText));
-    await nap(1200);
+    await sleep(1200);
     await keysScroll(page);
   });
 });
@@ -2036,7 +2035,7 @@ test('after Load more was pressed, which greys the button out, leaves Space and 
     await opened(page, '{ autoFill: false, settleMs: 50 }');
     await page.click(await page.value(`(() => { const b = ${ROOT}.querySelector('.more'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
     await till(page, `!!globalThis.__barefeedLayer?.state.loadNote && !globalThis.__barefeedLayer.state.loading`, 'the loading ending');
-    await nap(1200);
+    await sleep(1200);
     await page.value(`(${ROOT}.querySelector('dialog').scrollTo(0, 0), true)`);
     await keysScroll(page);
   });
@@ -2046,14 +2045,14 @@ test('after the layer took the top again over a page dialog, leaves Space and Pa
   await runInFirefox(long('<dialog id="wall"><p>Sign in to go on</p></dialog>'), async (page) => {
     await opened(page);
     await page.value(`(document.getElementById('wall').showModal(), true)`);
-    await nap(1200);
+    await sleep(1200);
     await keysScroll(page);
   });
 });
 
 test('after the layer took the keyboard back from a frame, leaves Space and PageDown to scroll the layer', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
   await opened(page);
-  await nap(1500);
+  await sleep(1500);
   await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
   await heard(page);
   await keysScroll(page);

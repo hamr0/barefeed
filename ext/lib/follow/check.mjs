@@ -29,7 +29,7 @@ const WHY = {
   article: 'The page was read as one article, not as a list of posts.',
   thread: THREAD_WHY,
 };
-const named = (name) => Object.assign(new Error(name), { name });
+export const named = (name) => Object.assign(new Error(name), { name });
 
 // ---- run inside the tab: each function is sent as source, so it can use nothing from this file ----
 function prepare() { globalThis.__bfNoAuto = true; }

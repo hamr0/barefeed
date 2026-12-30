@@ -20,6 +20,8 @@ Needs Firefox 148 or newer: a fetched next page goes through the browser's HTML 
 
 A temporary add-on disappears when Firefox restarts; load it again. Rebuild and press "Reload" on the add-on's card after any code change.
 
+In Chrome 148 or newer: `node ext/pack.mjs chrome` writes `ext/out/chrome/`; load it with "Load unpacked" (see `BUILD.md`). Chrome has no address bar button: read a page from the toolbar menu or with Alt+Shift+U.
+
 ## Use
 
 1. Open a page and press **Read**: the barefeed button in the address bar, or Alt+Shift+U. Firefox may ask for no permission; it only touches the tab you used it on. A second press closes the reading. On a page it cannot read, the toolbar button shows "N/A" and both buttons say why in their tooltip. Firefox hides the address bar button in windows 600 px wide or narrower; the popup and the shortcut stay.

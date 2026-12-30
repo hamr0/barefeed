@@ -5,21 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRunner } from '../lib/paper/run.mjs';
 import { createPapers } from '../lib/paper/store.mjs';
+import { onClock } from './helpers.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// as in follow.test.mjs: time moves 1 ms only when all work due has run, so nothing here depends on the machine
-const timed = (name, run) => test(name, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
-  let done = false;
-  const result = run().finally(() => { done = true; });
-  result.catch(() => {});
-  while (!done) {
-    await new Promise(setImmediate);
-    if (Date.now() >= 1_000_000 + 120000) throw new Error('the test did not end on its clock');
-    t.mock.timers.tick(1);
-  }
-  await result;
-});
+const timed = onClock(1_000_000, 120000);
 
 const post = (site, n, o = {}) => ({ author: 'A Writer', text: `Invented story number ${n} of the ${site} page, long enough to be known by`, images: [], videos: [], link: `https://${site}.example/s/${n}`, link_kind: 'post', headlines: 0, blocks: null, ...o });
 const whole = (site, n) => ({ article: true, author: 'A Reporter', link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [], blocks: [{ tag: 'h1', text: `Invented title ${n}` }, { tag: 'p', text: 'words '.repeat(400) }] });

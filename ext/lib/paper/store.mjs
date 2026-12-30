@@ -38,11 +38,15 @@ const hashesOf = (story) => Promise.all(namesOf(story).map(hash));
 
 const count = (n) => Number.isInteger(n) && n >= 0;
 
+// -> run(job): jobs run one at a time, in the order asked; a failed one does not stop the next
+export function oneAtATime() {
+  let tail = Promise.resolve();
+  return (job) => { const run = tail.then(job); tail = run.catch(() => {}); return run; };
+}
+
 // area = storage.local; now() = the time as a Date.
 export function createPapers(area, now = () => new Date()) {
-  // one write at a time, so two saves cannot take the same Vol.; a failed one does not stop the next
-  let tail = Promise.resolve();
-  const inTurn = (job) => { const run = tail.then(job); tail = run.catch(() => {}); return run; };
+  const inTurn = oneAtATime();   // one write at a time, so two saves cannot take the same Vol.
 
   // what is stored under a key, or `empty`; data this version does not know is left alone, by failing here
   async function read(key, empty) {

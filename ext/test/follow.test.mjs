@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChecker, lostPictures, verdict } from '../lib/follow/check.mjs';
 import { runExtPage, skipChromium } from './page.mjs';
+import { onClock } from './helpers.mjs';
 import { createPapers } from '../lib/paper/store.mjs';
 import { monthOf, oldestMonth } from '../lib/months.mjs';
 
@@ -17,20 +18,7 @@ const FAST = { load: 60, step: 40, read: 200, retry: 5, wait: { tab: 30, window:
 const good = { posts: 12, pictures: 0.5, single: false, ok: true, why: '' };
 const none = { posts: 0, pictures: 0, single: false, ok: false, why: 'no posts found' };
 
-// The check and bg.js tests run on a made-up clock: it moves 1 ms only when all work due has run. So a busy machine cannot use
-// up a wait of a few ms before the next reading, and every time in them (FAST, sleep, Date.now) is the same on any machine.
-const timed = (name, run) => test(name, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  let done = false;
-  const result = run().finally(() => { done = true; });
-  result.catch(() => {});
-  while (!done) {
-    await new Promise(setImmediate);
-    if (Date.now() >= 60000) throw new Error('the test did not end within a minute on its clock');
-    t.mock.timers.tick(1);
-  }
-  await result;
-});
+const timed = onClock();   // the check and bg.js tests run on a made-up clock (FAST, sleep and Date.now are on it)
 
 // A browser with tabs and windows. `page(way, attempt)` says what one reading in a tab of that way gives: a reading, 'gone'
 // (the page loaded anew under the reader), 'hang' (the script never returns).

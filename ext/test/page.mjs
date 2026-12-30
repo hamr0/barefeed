@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const CHROMIUM = process.env.CHROMIUM || 'chromium-browser';
 export const haveChromium = (() => { try { execFileSync(CHROMIUM, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 export const skipChromium = haveChromium ? false : 'chromium-browser not found (set CHROMIUM=<binary>)';
@@ -76,7 +77,6 @@ export function runInPage(html, expression, { base = 'https://example.test/', st
 // rendering opportunity (IntersectionObserver, requestAnimationFrame) run as they do for a user. Async; page scripts are kept.
 // With `key` (a DevTools key name such as 'Escape') a real key press is sent after the expression settles, then `then` is evaluated and its value returned.
 export async function runInLivePage(html, expression, { base = 'https://example.test/', width = 1280, timeout = 60000, key, then } = {}) {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-live-'));
   const file = path.join(dir, 'page.html');
   fs.writeFileSync(file, html.replace(/^(\s*<!doctype[^>]*>)?/i, (m) => `${m}<meta charset="utf-8"><base href="${base}">`));
