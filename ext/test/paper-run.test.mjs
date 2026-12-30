@@ -215,6 +215,7 @@ function background() {
   let message;
   const browser = {
     pageAction: { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     scripting: { executeScript: async (o) => { if (o.files) log.injected.push([o.target.tabId, ...o.files]); return [{}]; } },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p },
     tabs: { create: async (o) => { log.tabs.push(o); return { id: 30, status: 'loading', url: 'about:blank' }; }, get: async () => ({ id: 30, status: 'complete', url: log.tabs[0].url }), update: async () => { log.muted++; } },
@@ -254,6 +255,7 @@ function wired(w) {
   const browser = {
     ...w.browser,
     pageAction: { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     runtime: { ...w.browser.runtime, onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } } },
   };
   new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), () => w.parts.papers,

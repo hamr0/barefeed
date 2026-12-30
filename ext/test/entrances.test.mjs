@@ -17,16 +17,17 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 // `result` = what the injection of dist/barefeed.js answers; a function may throw
 function background(result = () => [{ result: undefined }]) {
   const log = { injected: [], failed: [], options: 0 };
-  let click, message;
+  let click, message, command;
   const browser = {
     pageAction: { onClicked: { addListener: (f) => { click = f; } }, setTitle: (o) => log.failed.push(['pageAction', o.tabId, o.title]) },
+    commands: { onCommand: { addListener: (f) => { command = f; } } },
     action: { setBadgeText: (o) => log.failed.push(['badge', o.tabId, o.text]), setBadgeBackgroundColor() {}, setTitle: (o) => log.failed.push(['action', o.tabId, o.title]) },
     scripting: { executeScript: async (o) => { if (!o.files) return [{}]; log.injected.push([o.target.tabId, ...o.files]); return result(); } },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { log.options++; } },
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
   };
   new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), createPapers, () => ({}), null);
-  return { log, click: async (tab) => { await click(tab); }, send: async (m, sender) => { await message(m, sender); await settle(); } };
+  return { log, click: async (tab) => { await click(tab); }, command: async (name, tab) => { command(name, tab); await settle(); }, send: async (m, sender) => { await message(m, sender); await settle(); } };
 }
 const popupSender = { url: 'moz-extension://abc/popup/popup.html' };
 
@@ -35,6 +36,15 @@ test('read: the address bar button and the popup inject the same way, into the t
   await bg.click({ id: 4 });
   await bg.send({ type: 'bf-read', tabId: 9 }, popupSender);
   assert.deepEqual(bg.log.injected, [[4, 'dist/barefeed.js'], [9, 'dist/barefeed.js']]);
+  assert.deepEqual(bg.log.failed, []);
+});
+
+test("read: Chrome's shortcut reads the tab it was pressed on; another command or no tab does nothing", async () => {
+  const bg = background();
+  await bg.command('read-page', { id: 5 });
+  await bg.command('other', { id: 6 });
+  await bg.command('read-page', undefined);
+  assert.deepEqual(bg.log.injected, [[5, 'dist/barefeed.js']]);
   assert.deepEqual(bg.log.failed, []);
 });
 

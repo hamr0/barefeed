@@ -1,4 +1,4 @@
-// barefeed, background. Read (the address bar button, Alt+Shift+U, or the popup's Read) injects dist/barefeed.js into the
+// barefeed, background. Read (Firefox's address bar button, Alt+Shift+U, or the popup's Read) injects dist/barefeed.js into the
 // tab and the script does the rest. Both injections stay on that tab: activeTab only covers it, and a run that wanders off it
 // fails with "Missing activeTab permission". A second read closes the layer (the script toggles itself).
 // It also keeps the counts the Dashboard shows (storage.local, key "stats") and the list of followed pages (key "follows"),
@@ -20,15 +20,17 @@ async function read(tabId) {
     // some pages (a PDF, an error page) answer with no result, or with one that only holds the error
     if (!results?.[0] || results[0].error) throw new Error(results?.[0]?.error?.message || 'the page gave nothing back');
   } catch (e) {
-    // pages the browser does not let extensions touch (about:, addons.mozilla.org, view-source:)
+    // pages the browser does not let extensions touch (about:, addons.mozilla.org, view-source:, chrome://, the web store)
     const title = 'barefeed cannot run on this page: ' + String(e && e.message || e).slice(0, 150);
     browser.action.setBadgeText({ text: 'N/A', tabId });
     browser.action.setBadgeBackgroundColor({ color: '#b00020', tabId });
     browser.action.setTitle({ title, tabId });
-    browser.pageAction.setTitle({ title, tabId });
+    browser.pageAction?.setTitle({ title, tabId });
   }
 }
-browser.pageAction.onClicked.addListener((tab) => read(tab.id));
+// Chrome has no address bar button, and no built-in command for one: there the shortcut is our own command (pack.mjs)
+browser.pageAction?.onClicked.addListener((tab) => read(tab.id));
+browser.commands.onCommand.addListener((name, tab) => { if (name === 'read-page' && tab) read(tab.id); });
 
 // { v: 1, months: { "2026-12": { "<host without www>": { readings, posts, articles, ads, other, failed, rescued,
 //   how: { labelled, dom, feed, article } } } } }. Counts only: never text, titles, names, addresses or paths.

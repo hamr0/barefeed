@@ -78,6 +78,7 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
       onStartup: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, onConnect: { addListener: (f) => { connect = f; } },
     },
     pageAction: { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     send: (msg, sender) => Promise.resolve(listener(msg, sender)),
     // our own "Follow?" tab connecting: say(msg) from it, heard = what it was told, leave() = the tab is closed
     port({ sender = { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1 } }, name = 'bf-check' } = {}) {
