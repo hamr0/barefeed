@@ -105,7 +105,9 @@ async function noteRead(was, reason) {
 const papers = createPapers(browser.storage.local);
 
 // the tabs an earlier run may have left
-const checker = createChecker(browser);
+// Without an address bar button this is Chrome, where a hidden tab is not drawn and a list in it can stop early: there the
+// check looks in a window too. Firefox keeps the way it has followed pages so far.
+const checker = createChecker(browser, undefined, { rereadUndrawn: !browser.pageAction });
 const swept = checker.sweep().catch((e) => console.warn('barefeed: leftovers not closed', e));
 browser.runtime.onStartup.addListener(() => {});   // wakes the background when Firefox starts, so the line above runs
 

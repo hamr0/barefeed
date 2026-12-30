@@ -75,7 +75,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
     let percent = 0;
     const step = (to, doing) => { percent = Math.max(percent, Math.min(SET_END, Math.floor(to))); return tell({ percent, ...(doing ? { doing } : {}) }); };
 
-    if (!(await browser.permissions.contains({ origins: ALL_SITES }))) throw fail('Firefox did not give the permission, so barefeed cannot open the pages.');
+    if (!(await browser.permissions.contains({ origins: ALL_SITES }))) throw fail('The browser did not give the permission, so barefeed cannot open the pages.');
     const follows = (await browser.storage.local.get('follows')).follows;
     const list = (follows?.v === 1 && follows.pages) || [];
     if (!list.length) throw fail('You follow no page yet. Open a page, press Read, then +.');

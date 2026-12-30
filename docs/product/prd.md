@@ -241,7 +241,7 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 **Proposed by the orchestrator, accepted by the user ("go", round 12):**
 - No adding by typed address in the first version. No Reset button: unfollow one by one.
 - + is off, with a reason, when the reading is uncertain. It is not offered on single articles or in private windows.
-- Pressing + also makes barefeed open and read the page by itself once, the way the newspaper will, and refuses if that fails (YouTube read fine in front and gave nothing in a hidden tab).
+- Pressing + also makes barefeed open and read the page by itself once, the way the newspaper will, and refuses if that fails (YouTube read fine in front and gave nothing in a hidden tab). In Chrome (2026-12-30), where a hidden tab is not drawn, a page read well there but short of the 25 posts a paper first asks for is read in a window too, and `window` is kept when the tab gave under 80% of it (findings, "2026-12-30: Chrome port, part 2").
 - The Following list is its own extension page.
 - Marks are stored apart from the monthly counts, so Clear cannot remove them. Following a page means storing its address: the one exception to "no page addresses", which stays true for the stats.
 - Known limit: X's "For you" and "Following" share one address, so barefeed gets whichever X opens.

@@ -168,7 +168,7 @@ timed('a run cut short (add-on reloaded, Firefox closed) is marked so at the nex
 
 timed('the plain reasons: no permission, nothing followed, no page readable, not stored', async () => {
   const refused = await make(world({ granted: false }));
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'Firefox did not give the permission, so barefeed cannot open the pages.']);
+  assert.deepEqual([refused.state, refused.reason], ['failed', 'The browser did not give the permission, so barefeed cannot open the pages.']);
   assert.match((await make(world({ sites: {} }))).reason, /^You follow no page yet/);
   assert.equal((await make(world({ sites: { a: 'The page showed no posts.' } }))).reason, 'No page you follow could be read. The page showed no posts.');
   const w = world();

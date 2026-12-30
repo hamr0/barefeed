@@ -156,7 +156,7 @@ async function readInBarefeed(url) {
   let allowed = false;
   try { allowed = await browser.permissions.request({ origins: ALL_SITES }); } catch { /* treated as refused */ }
   if (allowed) { await browser.runtime.sendMessage({ type: 'bf-read-link', url }); return; }
-  say('Firefox did not give the permission, so this page opens without barefeed’s article view.');
+  say('The browser did not give the permission, so this page opens without barefeed’s article view.');
   await browser.tabs.create({ url });
 }
 
