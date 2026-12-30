@@ -1,8 +1,8 @@
 // Post building: one tree block + what the page-side reader found -> a draft carrying the filter flags;
 // publish() turns a draft that passed the filters into the post other code sees.
 import { squash, textOf, firstHeading, walk } from './tree.mjs';
-import { AD_RE, adMarker, notFollowed, socialContext, isEngagement } from './filters.mjs';
-import { cleanAuthor, relTime, splitPictures, videosOf, TIME_LINE } from './fields.mjs';
+import { AD_RE, adMarker, notFollowed, socialContext, isEngagement, isLeftWord } from './filters.mjs';
+import { cleanAuthor, relTime, splitPictures, videosOf, TIME_LINE, AGE_LINE } from './fields.mjs';
 import { htmlToText, hasMarkup } from '../routes/text.mjs';
 import { compose, matchPieces, linesOf, lineOf, SENTENCE_MIN } from './rich.mjs';
 import { mayBeTitle } from './dom-post.mjs';
@@ -39,18 +39,27 @@ function titleLink(block, segs, own) {
 // engagement lines, and the activity header (skipNode). A named heading with no text leaves below it (its name is made from its
 // content) is read from the page's text pieces (segs): the linked ones, a title, and not the screen-reader-only ones. Unlinked
 // headings stay out: a hidden card label is not always recognisable as hidden. So is a title that is a plain link (titleLink).
-export function postText(block, author, skipNode = null, segs = null, own = null) {
+// Outside running text and code, two more leaves are no text: a counter's word left beside its number, the two alone in their
+// element, and, where the post has an exact time (timed), an age alone in its element.
+export function postText(block, author, skipNode = null, segs = null, own = null, timed = false) {
   const parts = [];
   const add = (raw, inBtn) => {
     let t = squash(raw);
     if (hasMarkup(t)) t = squash(htmlToText(t));   // a page that put raw HTML in a text node (Mastodon's server-rendered posts)
     if (!inBtn && !isChrome(t, author)) parts.push(t);
   };
+  const inProse = (n) => { for (let p = n.parent; p && p !== block; p = p.parent) if (/^(paragraph|blockquote|code|heading)$/.test(p.role)) return true; return false; };
+  const leftBehind = (n) => {
+    const beside = n.parent.children, t = squash(n.name);
+    if (inProse(n)) return false;
+    if (timed && beside.length === 1 && AGE_LINE.test(t)) return true;
+    return beside.length === 2 && beside[1] === n && beside[0].role === 'StaticText' && isLeftWord(t, squash(beside[0].name));
+  };
   const title = titleLink(block, segs, own);
   const rec = (n, inBtn) => {
     if (n === skipNode) return;
     if (title && n === title.node && !(author && n.name.startsWith(author))) { for (const s of title.pieces) add(s.t, inBtn); return; }
-    if (n.role === 'StaticText') { add(n.name, inBtn); return; }
+    if (n.role === 'StaticText') { if (!leftBehind(n)) add(n.name, inBtn); return; }
     if (n.role === 'heading' && n.name && !textOf(n)) {
       for (const s of segs || []) if (s.head === n.ref && !s.sr && s.path.some((x) => x.k === 'a')) add(s.t, inBtn);
       return;
@@ -87,7 +96,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
     ad: adMarker(block), heading: firstHeading(block), context: ctx ? ctx.line : null, notFollowed: notFollowed(block),
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
-    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs, m.link || m.headLink), m.segs, author, m.link ? [m.link] : []),
+    author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs, m.link || m.headLink, !!m.time), m.segs, author, m.link ? [m.link] : []),
     images, videos: videosOf(stills, m.files, link),
     link, link_kind: m.link ? 'post' : m.authorHref ? 'author' : null,
     ...(m.headLink ? { headLink: m.headLink } : {}), ...(m.comment ? { comment: true } : {}),

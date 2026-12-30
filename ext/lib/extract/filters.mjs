@@ -84,9 +84,12 @@ export function notFollowed(block) {
 
 // ---------- engagement lines ----------
 const CNT = '\\d[\\d.,]*\\s*[kKMm]?';
-const COUNTER_RE = new RegExp(`^${CNT}\\s+(?:reactions?|likes?|comments?|reposts?|shares?|views?|bookmarks?|upvotes?|downvotes?|points?|replies|reply|quotes?|retweets?|impressions?|reacties?|opmerkingen|weergaven|keer bekeken|vind-ik-leuks?|keer gedeeld)$`, 'i');
+const COUNTER_WORDS = 'reactions?|likes?|comments?|reposts?|shares?|views?|bookmarks?|upvotes?|downvotes?|votes?|points?|replies|reply|quotes?|retweets?|impressions?|reacties?|opmerkingen|weergaven|keer bekeken|vind-ik-leuks?|keer gedeeld';
+const COUNTER_RE = new RegExp(`^${CNT}\\s+(?:${COUNTER_WORDS})$`, 'i'), WORD_RE = new RegExp(`^(?:${COUNTER_WORDS})$`, 'i'), NUMBER_RE = new RegExp(`^${CNT}$`);
 // a number and a counter word, nothing else: asked of a whole line too, as pages set the two in elements of their own
 export const isCounter = (t) => COUNTER_RE.test(t);
+// a counter word on a line of its own behind a bare number: the number is a line the filters take, and the word would stay
+export const isLeftWord = (t, before) => WORD_RE.test(t) && NUMBER_RE.test(before);
 export const ENGAGEMENT_RE = [
   COUNTER_RE,
   /^and \d[\d.,]* (?:others?|more)(?: connections?)?(?: like this| liked this)?$/i,

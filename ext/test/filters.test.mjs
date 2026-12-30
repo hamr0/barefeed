@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTree } from '../lib/extract/tree.mjs';
 import { findBlocks } from '../lib/extract/find.mjs';
-import { AD_RE, adMarker, CONTEXT_RE, socialContext, notFollowed, ENGAGEMENT_RE, oddOneOut } from '../lib/extract/filters.mjs';
+import { AD_RE, adMarker, CONTEXT_RE, socialContext, notFollowed, ENGAGEMENT_RE, oddOneOut, isCounter, isLeftWord } from '../lib/extract/filters.mjs';
 import { createFeedSession } from '../lib/extract/index.mjs';
 import { FIX, emptyFields, block } from './helpers.mjs';
 
@@ -150,4 +150,10 @@ test('oddOneOut: a block lacking the shared heading is dropped and reported; no 
   const s2 = await read(); await s2.read(t2, 0);
   assert.equal(s2.result().kept.length, 3); assert.equal(s2.result().dropped_unlabelled.length, 0);
   assert.deepEqual(oddOneOut([{ heading: 'x' }, { heading: 'x' }]).dropped, []);   // under 3 sharing: nothing to decide
+});
+
+test('votes is a counter word like the others; a counter word behind a bare number is one the number left', () => {
+  assert.ok(isCounter('12 votes') && isCounter('1 vote'));
+  for (const [t, before] of [['votes', '12'], ['vote', '1'], ['reactions', '1.2k'], ['Comments', '88']]) assert.ok(isLeftWord(t, before), t);
+  for (const [t, before] of [['votes', 'Harbour'], ['votes', '12 days'], ['votes were cast', '12'], ['boats', '12']]) assert.ok(!isLeftWord(t, before), `${before} ${t}`);
 });

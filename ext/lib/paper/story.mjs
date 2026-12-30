@@ -160,6 +160,18 @@ export function headline(post, pageHost) {
   return { title: clean(title), rest: blocks.filter((_, n) => n !== i) };
 }
 
+// A short line that only says again what the paper prints beside the post: the host of the carried link (its link line), or the
+// author's name, without the "@server" (the source line). Kept where nothing else of the post would be left.
+function dropEchoes(blocks, { carried, by, title }) {
+  const host = carried && hostOf(carried), name = by.replace(/^@/, '').split('@')[0].toLowerCase();
+  const echo = (b) => {
+    if (b.t !== 'p' || b.text.length > SHORT_LINE) return false;
+    return (!!host && bare(b.text.replace(/^\((.*)\)$/, '$1')) === host) || (!!name && b.text.toLowerCase() === name);
+  };
+  const rest = blocks.filter((b) => !echo(b));
+  return title || rest.length ? rest : blocks;
+}
+
 // The post's original page, and the one link it carries to somewhere else (that one is read in barefeed's article view): its own
 // address when that is on another site (a link list; the original is then its discussion), else the first link in its text that
 // leaves the site.
@@ -205,7 +217,7 @@ export function toStory(post, { id, source, pageHost, article = null }) {
     return { ...base, kind: 'article', open: webUrl(post.link), title: title.text.slice(0, TITLE_MAX), blocks: tidy(rest, { article: true, author: by }) };
   }
   const { title, rest } = headline(post, pageHost);
-  const said = tidy(plainBlocks({ blocks: title ? cardFoot(rest) : rest }), { author: by, title });
+  const said = dropEchoes(tidy(plainBlocks({ blocks: title ? cardFoot(rest) : rest }), { author: by, title }), { carried, by, title });
   const blocks = cut(carried ? dropAddress(said, carried) : said);
   if (carried) blocks.push({ t: 'link', text: hostOf(carried), url: carried });
   return { ...base, kind: 'post', open: carried, ...(title ? { title } : {}), blocks };

@@ -76,3 +76,19 @@ test('card blocks: a counter link among other words on its line stays in the sen
   const segs = [{ t: 'A post about something', path: div }, { t: '300 replies', path: link(li, 9) }];
   assert.equal(linesOf(compose(segs, new Set([segs[0]]), (t) => /^\d+ replies$/.test(t))), 'A post about something');
 });
+
+test('card blocks: a counter word on a line of its own goes when its number stood before it; in running text, code or a list item with other words it stays', () => {
+  const own = (id, k) => ({ id, block: true, ...(k ? { k } : {}) });
+  const read = (...rest) => {
+    const segs = [{ t: 'A post about something', path: [own(1)] }, ...rest];
+    return linesOf(compose(segs, new Set(segs.filter((s) => !s.sr && !/^\d+$/.test(s.t))), (t) => /^\d+$/.test(t)));
+  };
+  const pair = (word, ...path) => [{ t: '12', path: [own(2)] }, { t: word, path }];
+  assert.equal(read(...pair('votes', own(3))), 'A post about something');
+  assert.equal(read({ t: '12', path: [own(2)] }, { t: 'a hidden copy', sr: true, path: [own(4)] }, { t: 'reactions', path: [own(3)] }), 'A post about something');
+  const list = [own(5, 'ul'), own(6, 'li')];
+  assert.equal(read({ t: '12', path: [...list, own(7)] }, { t: 'points', path: [...list, own(8)] }), 'A post about something', 'the two alone in a list item');
+  for (const k of ['p', 'quote', 'pre', 'h']) assert.match(read(...pair('votes', own(3, k))), /\nvotes$/, k);
+  assert.match(read({ t: 'Still counting', path: [...list, own(9)] }, { t: '12', path: [...list, own(7)] }, { t: 'votes', path: [...list, own(8)] }), /\nvotes$/, 'a list item that says more');
+  assert.match(read({ t: 'Comments', path: [own(3)] }), /\nComments$/, 'no number before it');
+});

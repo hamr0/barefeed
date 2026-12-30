@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { parseTree } from '../lib/extract/tree.mjs';
 import { CONTEXT_RE, contextKind, isEngagement, socialContext } from '../lib/extract/filters.mjs';
 import { cleanAuthor } from '../lib/extract/fields.mjs';
-import { postText } from '../lib/extract/post.mjs';
+import { postText, buildDraft } from '../lib/extract/post.mjs';
 import { postToMarkdown } from '../lib/extract/markdown.mjs';
 
 const tree = (lines) => parseTree(lines.join('\n'));
@@ -79,4 +79,19 @@ test('share headers: a headline or a sentence of the post that ends in a verb is
     ['the name linked first, then the line', ['  - link "Ann Invented" [ref=2]', '  - StaticText "Ann Invented likes this" [ref=3]', body]],
     ['a bare verb after the linked name, below a hidden card label', ['  - heading "Feed post" [ref=2]', '  - link "Ann Invented" [ref=3]', '  - StaticText "celebrates this" [ref=4]', body]],
   ]) assert.ok(socialContext(block(...lines)), what);
+});
+
+test('post text: a counter word alone with its number is no text; beside other words, or in running text, it stays', () => {
+  const text = (...lines) => postText(tree(['- article [ref=1]', '  - StaticText "Invented title of a post" [ref=2]', ...lines]).children[0], null);
+  const pair = (role) => [`  - ${role} [ref=3]`, '    - StaticText "12" [ref=4]', '    - StaticText "votes" [ref=5]'];
+  assert.equal(text(...pair('generic')), 'Invented title of a post');
+  for (const role of ['paragraph', 'blockquote', 'code']) assert.equal(text(...pair(role)), 'Invented title of a post\nvotes', role);
+  assert.equal(text(...pair('generic'), '    - StaticText "were cast" [ref=6]'), 'Invented title of a post\nvotes\nwere cast');
+});
+
+test('post text: an age in whole words, alone in its element, goes only where the post has an exact time', () => {
+  const block = tree(['- article [ref=1]', '  - StaticText "Invented title of a post" [ref=2]', '  - time [ref=3]', '    - StaticText "16 hours ago" [ref=4]', '  - paragraph [ref=5]', '    - StaticText "2 days ago" [ref=6]', '  - generic [ref=7]', '    - StaticText "We left" [ref=8]', '    - StaticText "3 years ago" [ref=9]']).children[0];
+  const draft = (time) => buildDraft(block, { time }, null, {}).text;
+  assert.equal(draft('2026-07-02T10:00:00Z'), 'Invented title of a post\n2 days ago\nWe left\n3 years ago');
+  assert.equal(draft(null), 'Invented title of a post\n16 hours ago\n2 days ago\nWe left\n3 years ago');
 });

@@ -56,6 +56,8 @@ export const REL_UNITS = 's|mins?|m|hrs?|h|uur|u|d|w|mo|y';
 const AFTER_TIME = String.raw`(?:\s+(?:ago|geleden)(?:\s+(?:by|door)\s+[^\s.,!?]+$)?|\s+(?:read(?:\s+more)?|lezen|leestijd))?`;
 const TIME_END = String.raw`\s*(?:$|[•·|]|\*+$|(?:[(,\-–—]\s*)?(?:edited|updated|bewerkt|aangepast)\)?\s*\*?$)`;
 export const TIME_LINE = new RegExp(String.raw`^\d+\s*(${REL_UNITS})\b\.?` + AFTER_TIME + TIME_END, 'i');
+// an age in whole words and nothing else: "16 hours ago", "a day ago"
+export const AGE_LINE = /^(?:an?|\d+)\s+(?:second|minute|hour|day|week|month|year)s?\s+ago$/i;
 // "5h •", "1 min. ago", "2d", "Dec 5" -> { text, approx ISO }. Approximate by nature; kept apart from the exact `time`.
 // seconds in each unit, short or written out; which of them a rule accepts is up to its pattern
 export const UNIT = { s: 1, m: 60, min: 60, h: 3600, hr: 3600, u: 3600, uur: 3600, d: 86400, w: 604800, mo: 2592000, y: 31536000, second: 1, sec: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };

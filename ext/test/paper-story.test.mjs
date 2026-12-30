@@ -167,3 +167,11 @@ test('an article only where the link stays on the followed page’s own site', (
   assert.equal(opensAsArticle(post(1, { link: 'https://news.example.org/a' }), PAGE), false);
   assert.equal(opensAsArticle(post(1, { link: PAGE + '#x' }), PAGE), false);
 });
+
+test('a paper post does not say again the carried link’s host or the author’s name, unless that is all it says', () => {
+  const told = (lines, o = {}) => texts(toStory({ text: lines.join('\n'), link: 'https://www.far.example/a', link_kind: 'post', author: 'annq@server.example', images: [], videos: [], headlines: 0, titleLine: '', discussion: 'https://news.example/i/1', ...o }, about).blocks);
+  const words = 'The boats came in early today.';
+  assert.deepEqual(told([words, 'far.example', '(www.far.example)', 'AnnQ', '@server.example']), [words, 'far.example']);
+  assert.deepEqual(told([words, 'other.example', 'annq was on the quay']), [words, 'other.example', 'annq was on the quay', 'far.example']);
+  assert.deepEqual(told(['far.example', 'annq']), ['far.example', 'annq', 'far.example'], 'nothing else would be left');
+});
