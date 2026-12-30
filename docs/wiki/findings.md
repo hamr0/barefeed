@@ -877,7 +877,7 @@ Effect on 80 saved pages at three widths (sealed set not opened): changed readin
 
 ## 2026-12-27: reading faults closed before publishing (ledger 3, 7, 9, 10, 14, 22, 24, 26)
 
-- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The released feed decoder used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
+- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The feed decoder that came in after 0.1.0 (133c93a, fixed before 1.0.0) used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
 - **A post's own link**: this site (and its subdomains) first; another site's post-like address only when it is the headline, or, with no headline, stands on its own line. The first version of the rule treated a subdomain as another site and sent 10 Slashdot links to their comments.
 - **The route rule counts a labelled post's headline link as its link.** Without it, removing a wrong outside link could leave a labelled feed counted as empty while the other finder read nothing. No post changed on 71 saved pages.
 - **Activity headers**: "boosted", "follows", "likes this" after a name count only when the line is a link or the name stood before it; every named header on the saved social pages is one. An unlinked one-piece "Name likes this" would now be kept as a post.
@@ -1000,3 +1000,75 @@ Five causes, all reproduced with real keys and clicks in headless Firefox on sav
 **Corrected the same day.** Until this fix the plain opening still put the keyboard on Close, so Space or Enter pressed right after opening closed the layer, and the four tests above did not cover it. It now opens on the dialog, by an explicit focus: headless Chromium ignores `autofocus` on the dialog itself. The dialog is named "barefeed" for screen readers (not tried with one).
 
 **Counter links in a sentence, measured.** The rule that keeps a counter link beside other words (rich.mjs, `running`) changes no card on the saved pages: 53 pages with cards, 1,932 cards, old against new, 0 differ; sealed and held-out pages left out. On invented lines it also keeps a count beside a meta line ("Posted under Local News 42 comments"). Seven simple rules tried on 11 invented lines (words on both sides, words after, at least 2, 3, 4 or 5 words, 20 characters) each got at least 2 wrong, so none was chosen; it waits for a real case. Limits: mostly list pages, one saved run per signed-in site, headless Chromium, no Load more.
+
+## 2026-12-29: Chrome trial (go/no-go, not the port)
+
+Source: poc/chrome-tabs (branch `chrome`, uncommitted); scripts, logs and results in ~/.cache/barefeed-work/chrome-trial/.
+
+**Questions.** Q1: do a background tab and a window of its own give as many posts as a front tab in Chrome, read by the real reader? Q2: can a long newspaper run finish with no barefeed page open, with the run in an offscreen document and the service worker doing tabs and scripts?
+
+**Pass marks, fixed before the runs.** Q1: two public runs; in each, at least 4 of 5 sites reach 80% of the front count, and at least 4 of 5 sites give full text on at least 2 of 3 articles; background tab and own window judged apart. Q2: (a) a run of 12 minutes or more with idle gaps over 60 s finishes with every step logged; (b) the real layout composes a page in the offscreen document; (c) see whether the run goes on when the service worker is stopped.
+
+**Method.** Chromium 159.0.8154.112 (Fedora), headed, on a virtual KWin screen, fresh temporary profile, extension loaded with `--load-extension`, driven over the DevTools protocol. Five public sites signed out; everything else on invented local pages. Q1 opener adapted from the Firefox tab test; own window as ext/lib/follow/check.mjs opens it (front window size, focus given back). Q2 ran the real check.mjs, run.mjs, story, choose, layout and store code, with a stand-in for `browser` that asks the service worker. The timed runs ran at normal priority on a shared machine (load about 1 at the start of the first). Another session used about 4.5 cores around 22:42-22:46, so timings of the two repeated-stop runs and the first reader check are disturbed; they were not rerun, as no pass mark rests on their timing. The last two short background checks ran at nice -n 19.
+
+**Q1 results** (front / background / own window; articles background, window):
+
+| Site | Run 1 | Run 2 | Articles, each run |
+|---|---|---|---|
+| npr | 54 / 54 / 54 | 54 / 54 / 54 | 3/3, 3/3 |
+| theverge | 27 / 27 / 27 | 27 / 27 / 27 | 2/3, 2/3 |
+| bbc | 7 / 7 / 7 | 7 / 7 / 7 | 2/3, 2/3 |
+| hackaday | 7 / 7 / 7 | 7 / 7 / 7 | 2/3, 2/3 |
+| dev.to | 46 / 46 / 46 | 31 / 30 / 45 | 3/3, 3/3 |
+
+- **Pass, background tab and own window**, on these public pages: 5 of 5 sites in both runs. 45 tabs opened and 45 closed each run.
+- A 25 ms wait took about 1000 ms in every background tab; in front tabs and own windows usually 25 ms (up to some hundreds on a heavy page with 3 windows open). A background read took about 24-36 s, a visible one about 5-25 s.
+- In a background tab nothing is drawn and the on-screen watcher never fires. On a local list that loads more only when its end comes on screen, the background tab got 12 posts, a visible page 26 or 40. The public pages did not need that kind of loading, so **this pass says little about endless feeds**.
+- The failed articles were the same addresses' results in both ways and both runs, so the way of opening is not the cause. What those links lead to was not inspected.
+
+**Q2 results. Pass: (a), (b), (c) with a condition.**
+
+- (a) 14 minutes, ten 75 s idle gaps (each measured at 75 s), then a whole newspaper (6 pages, 52 posts, 5 articles) from invented pages; no barefeed page open. Chrome stopped the idle worker and woke it again: 10 restarts. No request was lost; every step was logged.
+- (b) The real layout composed in the offscreen document: nameplate font loaded, 2 pages, 61 pieces, none with zero height, the same numbers as in an ordinary tab. The offscreen document reported "visible" and its 25 ms waits took 25 ms.
+- (c) Worker stopped by the test. 7 stops, no retry: 2 requests lost, one page load failed and was taken the other way, the paper finished. 7 stops with retry: no request happened to be in flight, so this showed nothing about retry. Added afterwards, a stop every 0.4 s: without retry 87 stops, 30 lost requests, the run failed and left 3 tabs open; with retry 124 stops, 47 lost and resent, the paper finished but 2 tabs were left open. **The run goes on if lost requests are sent again; a port also needs to find and close its leftover tabs.**
+
+**Facts for a port** (measured in Chromium 159; oldest version with all of them: unknown, not readable from local data):
+
+- `browser` namespace, returning a promise from a message listener, Element.setHTML, URL.parse, AbortSignal.any, OffscreenCanvas: all there.
+- `pageAction` is not there. ext/bg.js calls `browser.pageAction.onClicked` at the top level, so its background does not start; with the two pageAction lines removed (in a copy) it starts and answers.
+- `background.scripts`: the unchanged folder loads with no reported error but no background runs. It needs `background.service_worker` (type module).
+- barefeed.js on three local pages (list, list with a next page, article): no errors; the layer opened, Load more and the fetched next page worked.
+- The newspaper needs a DOM, so it cannot run in the service worker. Functions cannot travel in a message, so check.mjs's four in-tab functions must be reachable by name in the worker (or the checker must live there).
+- The follow check would accept a background tab that gives fewer posts than a visible page, as long as it passes the floor.
+
+**Not shown.** Reddit, X and YouTube (only the user may run them, signed in; they decide too). Windows or macOS, where a covered window may count as hidden. A minimised window. The user's own desktop. Other Chrome versions or Google Chrome. Runs of hours, sleep, low memory, discarded tabs, no browser window at all. The popup, Dashboard, paper page and follow page were not tried.
+
+### The user's own runs, signed in (Chromium 159, real desktop, 2026-12-29)
+
+- Two runs by hand: the "public" list once (484 s, 47 tabs opened, 47 closed) and the "mine" list once (113 s, 10 opened, 10 closed). The planned second run of "mine" was not done.
+
+**Mine**, posts, 25 asked for:
+
+| Site | Front | Background tab | Own window |
+|---|---|---|---|
+| Reddit | 28 | 3 | 28 |
+| X | 5 | 4 | 27 |
+| YouTube | 0 | 0 | 41 |
+
+- Reddit's background tab and own window gave 11% and 100% of its front count.
+- The front counts of X and YouTube are not a fair yardstick: in those two front reads the page said "visible" but was not drawn (no animation frame, on-screen watcher did not fire); an earlier X front read was hidden part way (8 posts). Why they were not drawn is not known. So "at least 80% of front" is met by Reddit's own window, and cannot be judged properly for X and YouTube. What can be said: the own window reached the 25 posts asked for on all three, and was drawn in all three.
+- The background tab failed on all three (3, 4 and 0 posts). It was hidden, not drawn, and its 25 ms waits took about 1000 ms.
+
+**Public**, posts; articles in full were the same for background tab and own window:
+
+| Site | Front | Background tab | Own window | Articles |
+|---|---|---|---|---|
+| npr | 56 (not valid: hidden) | 56 | 56 | 3/3 |
+| theverge | 29 | 27 | 27 | 2/3 |
+| bbc | 7 | 7 | 7 | 1/3 |
+| hackaday | 7 | 7 | 7 | 2/3 |
+| dev.to | 46 | 46 | 46 | 3/3 |
+
+- The other session's tests were using the processor during part of this time.
+
+**Reading of it: go, with the own window for feeds that load as you scroll.** Consequence for the port: the check's floor is 4 posts (`FLOOR.minPosts`, ext/lib/extract/quality.mjs), so a background tab with 3 posts would be refused by it, but X's 4 would pass that floor although 25 were asked for. So in Chrome a tab that was not drawn and came up short of what was asked must be read again in an own window.
