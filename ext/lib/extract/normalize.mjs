@@ -15,6 +15,12 @@ export const normPost = (p, route) => ({ ...p, route, text: normText(p.text), ti
 // labelled route's posts are built, so the route rule counts them as linked: they are what would be shown.
 export const headlineLinked = ({ headLink, ...p }) => (headLink ? { ...p, link: headLink, link_kind: 'post' } : p);
 
+// ---------- a web address standing as a line ----------
+// whole, "(site.tld)" or "site.tld/path", with or without its "https://": where something is, not what it says
+export const DOMAIN = '\\(?[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:\\/\\S*)?\\)?';
+const ADDRESS_RE = new RegExp(`^(?:https?://)?${DOMAIN}$`, 'i');
+export const isAddressLine = (t) => ADDRESS_RE.test(t);
+
 export const hasTime = (p) => !!(p.time || p.time_text);
 export const hasPic = (p) => p.images.length + p.videos.length > 0;
 

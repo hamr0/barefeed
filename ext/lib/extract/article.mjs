@@ -4,6 +4,7 @@
 //   readArticle(document, { site, base, lib }) -> { post, facts } | null     lib = { Readability, isProbablyReaderable }
 import { readFields, dateOf } from './page-fields.mjs';
 import { dedupeImages, imageKey, videosOf, safeUrl } from './fields.mjs';
+import { AD_BREAK_RE } from './filters.mjs';
 
 export const ARTICLE = { minChars: 1500, minParas: 4, minShort: 500, maxPosts: 8, ratio: 3, maxLinkShare: 0.4, maxArticles: 3 };
 const READ_WPM = 230;   // reading time: words / 230 a minute, rounded, at least 1
@@ -75,6 +76,24 @@ const isGutter = (cell) => {
   const n = linesShown(cell).trim().split(/\s+/);
   return n.length > 1 && n.every((t, i) => /^\d+$/.test(t) && +t === +n[0] + i);
 };
+
+// What the page keeps apart from its text, told on the live page (a copy has no styles): a dialog, a box fixed on the screen (a
+// consent panel, a banner), a closed pop-up (hidden and out of the flow: a share menu). -> their copies, for the caller to take out.
+// Never the page itself: a box that holds a title, an article or the main area, nor a fixed box that shows most of the paragraphs.
+// Every other hidden box (a tab, text behind "read more") may be the article's: it stays, marked as not to be counted.
+function setApart(live, copy) {
+  const paras = (e) => [...e.querySelectorAll('p')].reduce((n, p) => n + p.textContent.length, 0), all = paras(live.body), apart = [];
+  (function walk(e, c) {
+    [...e.children].forEach((k, i) => {
+      const s = getComputedStyle(k), hidden = s.display === 'none', dialog = k.matches('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]');
+      if ((dialog || s.position === 'fixed' || (hidden && s.position === 'absolute')) && !k.querySelector('h1,article,main,[role="main"]')
+        && (dialog || hidden || paras(k) <= all / 2)) return apart.push(c.children[i]);
+      if (hidden) c.children[i].setAttribute('data-bf-hidden', '');
+      walk(k, c.children[i]);
+    });
+  })(live.body, copy.body);
+  return apart;
+}
 
 // Readability's cleaned HTML -> ordered blocks, as data only (never inserted as HTML):
 //   { tag: 'h'|'p'|'pre'|'cap', runs, text } | { img } | { list: 'ul'|'ol', items: [[block]] } | { quote: [block] }
@@ -187,14 +206,15 @@ function headerOf(title, firstPara, time) {
 
 export function readArticle(document, { site, base, lib } = {}) {
   const parse = (doc) => { try { return new lib.Readability(doc).parse(); } catch { return null; /* a page Readability cannot parse is not an article */ } };
-  // the copy Readability reads: each code block's line breaks written into its text (it takes two <br> in a row for a paragraph
-  // break), line-number columns left out
+  // the copy Readability reads: what is apart from the text left out (setApart), each code block's line breaks written into its
+  // text (it takes two <br> in a row for a paragraph break), line-number columns left out
   const copy = () => {
-    const c = document.cloneNode(true), pres = document.querySelectorAll('pre'), cells = document.querySelectorAll('tr > td');
+    const c = document.cloneNode(true), apart = setApart(document, c), pres = document.querySelectorAll('pre'), cells = document.querySelectorAll('tr > td');
     c.querySelectorAll('pre').forEach((p, i) => { if (!p.querySelector('img')) p.textContent = linesShown(pres[i]); });
     c.querySelectorAll('tr > td').forEach((td, i) => { if (isGutter(cells[i])) td.remove(); });
     // an <article> inside an <article> is a part of it (an embedded file, a quoted card): marked here, while the outer one still shows
     c.querySelectorAll('article article').forEach((e) => e.setAttribute('data-bf-inner', ''));
+    apart.forEach((e) => e.remove());   // last: setApart and the lists above pair the page's elements with the copy's by their place
     return c;
   };
   let r = parse(copy());
@@ -202,7 +222,8 @@ export function readArticle(document, { site, base, lib } = {}) {
   // Readability keeps its top block and only the siblings that score >= 10; a body cut into chunks by ad slots under deep wrappers (BBC)
   // loses every chunk but the first. When Readability found under 60% of the text blocks of the page's text box, those blocks are read
   // gathered in one box instead; its text and pictures replace the first reading's, the title and byline stay. The text box is the one
-  // <article>, else (on a page that says og:type article) the nearest ancestor of Readability's first paragraph holding 60% of the page's text blocks. Comment and
+  // <article>, else (on a page that says og:type article) the nearest ancestor of Readability's first paragraph holding 60% of the page's text blocks:
+  // those of its <main> when it is in one (what lies outside is the site's, not the page's), and only those that show. Comment and
   // complementary regions are not counted and not gathered; a region that holds Readability's first paragraph is neither, whatever
   // it is called (a text wrapper named "has-comments").
   {
@@ -216,10 +237,12 @@ export function readArticle(document, { site, base, lib } = {}) {
     const size = (list) => list.reduce((n, e) => n + squash(e.textContent).length, 0);
     let root = arts.length === 1 ? arts[0] : null, blocks = root && textElements(root);
     if (!root && /article/i.test((document.querySelector('meta[property="og:type"]') || {}).content || '')) {
-      const all = lead && size(textElements(d.body));
+      // (all of them when the first paragraph is itself in a hidden box: there is nothing to tell them apart by)
+      const marked = lead && !lead.closest('[data-bf-hidden]'), count = (list) => size(marked ? list.filter((e) => !e.closest('[data-bf-hidden]')) : list);
+      const all = lead && count(textElements(lead.closest('main,[role="main"]') || d.body));
       for (let a = lead && lead.parentElement; a && !root; a = a.parentElement) {
         const list = textElements(a);
-        if (size(list) >= 0.6 * all) { root = a; blocks = list; }
+        if (count(list) >= 0.6 * all) { root = a; blocks = list; }
       }
     }
     const have = squash(r.textContent).length;
@@ -240,7 +263,7 @@ export function readArticle(document, { site, base, lib } = {}) {
   // an <h2> the page title contains (a page whose title is an <h2>)
   const h1 = titleHeading(document, r.title);
   const title = squash(h1 ? h1.textContent : r.title).replace(/^Post Title:\s*/i, '');
-  const text = blocks.filter((b) => b.img || b.text !== title);
+  const text = blocks.filter((b) => b.img || (b.text !== title && !AD_BREAK_RE.test(b.text)));
   // the page's own elements for the first and last paragraph (a text-only <div> counts: not every page marks paragraphs up)
   const ends = paras.length ? [paras[0].text, paras[paras.length - 1].text] : [];
   const live = ends.map((t) => [...document.querySelectorAll('p,li,blockquote,div')].find((e) => e.textContent.length >= t.length && e.textContent.length <= t.length * 1.5 + 20 && squash(e.textContent) === t)).filter(Boolean);

@@ -149,7 +149,7 @@ const nodeAt = (doc, ids) => { let n = doc.documentElement; for (const i of ids 
 const NOT_IN_HOST = ['meta', 'base', 'link', 'style', 'noscript'];
 async function followPage(href, ids, signal) {
   const res = await fetch(href, { credentials: 'same-origin', signal });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`the site answered ${res.status}`);
   const html = decodeText(await res.arrayBuffer(), res.headers.get('content-type'));
   if (signal.aborted) return null;   // closed or out of time while the answer came in: nothing goes into the page
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -199,6 +199,7 @@ async function primeLazy(state, sig, limit = 40) {
 const TARGET = 50;          // posts to reach by default
 const IDLE_ROUNDS = 3;      // rounds with nothing new before it stops
 const TIME_CAP_MS = 20000;  // and a time cap
+const OUT_OF_TIME = 'barefeed ran out of time loading it.';
 
 export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, capMs = TIME_CAP_MS, autoFill = true, quiet = false } = {}) {   // quiet: barefeed's own check reading, nothing is told to the background
   const old = globalThis.__barefeedLayer;
@@ -212,7 +213,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
   }
   const timings = { inject: Math.max(0, Date.now() - t0) };
   const base = document.baseURI, site = siteOf(new URL(base).hostname);   // baseURI = location.href unless the page sets <base>
-  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, thread: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null };
+  const s = { mode: 'page', page: null, posts: [], stats: null, detected: { route: 'page' }, notes: [], more: null, screen: 1, shapeSession: null, scrollers: [], scrolled: new Map(), closed: false, check: null, fallback: false, loading: false, single: false, thread: false, failed: false, feedError: false, progress: '', loadNote: null, injected: [], moreError: null, cut: '' };
 
   const ctl = new AbortController(), sig = ctl.signal;   // every wait and loop of this run watches it
   const scroll0 = [window.scrollX, window.scrollY];
@@ -364,7 +365,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     follow: () => tell(known && known.followed ? { type: 'bf-open-following' } : { type: 'bf-follow-open', name: siteName, pictures: pictureShare(s.posts) }),
   };
   const layer = createLayer(handlers);
-  const reading = () => ({ posts: s.posts.length, pictures: pictureShare(s.posts), single: s.single, thread: s.thread, ok: s.mode === 'page' && !!(s.check && s.check.ok), why: (s.check && s.check.reasons[0]) || '' });   // for the check behind +
+  const reading = () => ({ posts: s.posts.length, pictures: pictureShare(s.posts), single: s.single, thread: s.thread, ok: s.mode === 'page' && !!(s.check && s.check.ok), why: (s.check && s.check.reasons[0]) || '', cut: s.cut });   // for the check behind +
   const handle = { close, host: layer.host, state: s, reading, loadMore: (o) => loadMore(o) };
   globalThis.__barefeedLayer = handle;
   window.addEventListener('keydown', onKey, true);
@@ -494,7 +495,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     const t = performance.now(), start = s.posts.length, goal = start + want;
     const route = s.page.route.route;
     const shown = new Set(s.posts.map(postKeyOf));
-    let idle = 0, why = '', controls = 0;
+    let idle = 0, why = '', controls = 0, cut = '';   // cut: it ended for a reason of the loading, not of the page
     try {
       if (route === 4 && !s.shapeSession) {   // first time: learn what is on the page now, so only later items count as new
         s.shapeSession = createShapeSession({ site, base, readShape: async (o) => readShape(findShape, readFields, o) });
@@ -503,7 +504,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       while (!s.closed) {
         if (s.posts.length >= goal) { why = `reached ${want} more`; break; }
         if (idle >= IDLE_ROUNDS) { why = `nothing new in ${IDLE_ROUNDS} tries in a row (the page may have no more, or loads slowly)`; break; }
-        if (performance.now() - t >= cap) { why = `time cap ${Math.round(cap / 1000)} s`; break; }
+        if (performance.now() - t >= cap) { why = `time cap ${Math.round(cap / 1000)} s`; cut = OUT_OF_TIME; break; }
         const anchor = anchorOf(s.posts[s.posts.length - 1]), before = itemsRead;
         scrollStep(s, anchor);
         await settlePage(settle * (1 + idle), sig);   // an idle round waits longer: a slow page is not an empty one
@@ -513,7 +514,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
         if (!fresh.length && !s.closed) {   // scrolling gave nothing: the page's own "more" control, when it has one
           await pause();
           const added = await useMore(anchor, route, cap - (performance.now() - t));
-          if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; break; }
+          if (added === 'late') { why = `time cap ${Math.round(cap / 1000)} s`; cut = OUT_OF_TIME; break; }
           if (added) { controls++; await settlePage(settle * (1 + idle), sig); await primeLazy(s, sig); await pause(); fresh = await take(route, shown); }
         }
         if (s.closed) break;
@@ -523,10 +524,12 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
       }
     } catch (e) {
       why = `failed: ${String(e && e.message || e)}`;
+      cut = 'barefeed failed while loading more of it.';
     }
     s.loading = false;
     if (s.closed) return { added: 0 };
     const added = s.posts.length - start;
+    s.cut = added >= want ? '' : cut || (s.moreError ? `The next page could not be loaded (${s.moreError.replace(/\.$/, '')}).` : '');
     s.progress = pressed && !added ? 'no more posts found' : '';   // only a press asks for an answer
     s.loadNote = `Load more: +${added} posts in ${ms(t)} ms (${why || 'stopped'}${s.moreError ? `; the next page could not be fetched (${s.moreError})` : ''}${controls ? `; used the page's "more" control ${controls}x` : ''}); ${s.posts.length} in all`;
     layer.busy(false);

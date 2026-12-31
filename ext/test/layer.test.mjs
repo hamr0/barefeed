@@ -426,6 +426,52 @@ test('a wrapper inside the article whose class names comments but holds the text
   }
 });
 
+// ---- what a page keeps apart from its article: it is neither weighed against the article nor read with it ----
+const many = (w, n = 24) => Array.from({ length: n }, (_, i) => para(i, w)).join('');
+const panel = (attrs) => `<div ${attrs}><h2>Choices</h2>${many('consent')}<ul><li>checkbox label</li></ul></div>`;
+const whole = (o, name) => {
+  assert.equal(o.tag, 'Article', name);
+  for (const i of [0, 4, 7]) assert.match(o.text, new RegExp(`Sentence ${i} of the story text`), `${name}: paragraph ${i}`);
+};
+const readOg = (body) => runInPage(doc('<meta property="og:type" content="article">', body), scenario(artFacts), { base: BASE });
+test('a consent panel, dialog or banner longer than the article: not one line of it in the card, with or without <main>', { skip: skipChromium || skipBuild }, () => {
+  const apart = {
+    'closed consent panel': panel('style="display:none;position:fixed" role="region"'),
+    'short banner fixed on the screen': `<div style="position:fixed;bottom:0;height:80px;overflow:auto">${many('consent', 4)}</div>`,
+    'open dialog': panel('role="dialog"'),
+    'closed <dialog>': `<dialog><div>${many('consent')}</div></dialog>`,
+    'hidden box in the flow': panel('style="display:none"'),
+  };
+  for (const [name, box] of Object.entries(apart)) {
+    const o = readOg(`<div class="page"><div class="story">${storyBody}</div></div>${box}`);
+    whole(o, name);
+    assert.doesNotMatch(o.text, /consent text|checkbox label|Choices/, name);
+  }
+});
+test('text outside <main> does not count against the article: the page is not gathered whole', { skip: skipChromium || skipBuild }, () => {
+  const links = Array.from({ length: 40 }, (_, i) => `<li><a href="/m/${i}">${sentence(i, 'menu')}</a></li>`).join('');
+  const o = readOg(`<div class="site"><ul>${links}</ul></div><main><div class="story">${storyBody}</div></main>`);
+  whole(o, 'main');
+  assert.doesNotMatch(o.text, /menu text/);
+});
+test('a closed share menu inside a body cut by ad slots: every chunk is read, the menu is not', { skip: skipChromium || skipBuild }, () => {
+  const menu = '<div style="display:none;position:absolute"><ul><li>Copy the link</li><li>Link copied</li></ul></div>';
+  const o = readOg(`<main>${chunked().replace('<article><div>', `<article><div>${menu}`)}</main>${panel('style="display:none;position:fixed"')}`);
+  inOrder(o);
+  assert.doesNotMatch(o.text, /Link copied|consent text/);
+});
+test('the article\'s own hidden or folded text stays: <details>, "read more", a box fixed on the screen that is the page itself', { skip: skipChromium || skipBuild }, () => {
+  const folded = `<details><summary>Background</summary>${para(1, 'folded')}</details><div class="rest">${para(2, 'more')}</div><button>Read more</button>`;
+  const o = readOg(`<style>.rest{display:none}</style><main><article>${storyBody}${folded}</article></main>`);
+  whole(o, 'folded');
+  assert.match(o.text, /Sentence 1 of the folded text/);
+  assert.match(o.text, /Sentence 2 of the more text/);
+  // a body in chunks with a hidden one: gathered, the hidden chunk too
+  const cut = readOg(`<main>${chunked().replace('<div class="ad"></div><div>', '<div class="ad"></div><div style="display:none">')}</main>`);
+  inOrder(cut);
+  for (const [name, html] of [['with a title', `<div style="position:fixed;inset:0;overflow:auto">${storyBody}</div>`], ['most of the paragraphs', `<h1>Headline of the story</h1><div style="position:fixed;inset:0;overflow:auto">${storyBody.replace(/<h1>.*?<\/h1>/, '')}</div>`]]) whole(readOg(html), name);
+});
+
 test('article code block: its line breaks, <br> and first-line indentation are drawn; a long line scrolls inside the block on a narrow screen', { skip: skipChromium || skipBuild }, () => {
   const long = `const address = '${'x'.repeat(200)}';`;
   const code = `    indented first line\nsecond line<br>third line<br><br>after a blank line\n  indented again\n${long}`;
@@ -715,6 +761,14 @@ test('more control: a next page that cannot be fetched is said, and the loop end
   assert.equal(o.n0, 25);
   assert.match(o.note, /nothing new in 3 tries.*the next page could not be fetched \(blocked by the page policy\)/);
   assert.doesNotMatch(o.note, /failed:/);
+});
+
+test('more control: a next page the site refuses is said, and the reading carries why it ended short', { skip: skipChromium || skipBuild }, () => {
+  for (const status of [429, 503]) {
+    const o = runInPage(nextPage, scenario(`out.cut = globalThis.__barefeedLayer.reading().cut; out.note = layerOf().querySelector('.note').textContent;`, { pre: `globalThis.fetch = async () => new Response('Sorry', { status: ${status} });` }), { base: 'https://news.test/news', stripScripts: false });
+    assert.match(o.note, new RegExp(`the next page could not be fetched \\(the site answered ${status}\\)`));
+    assert.equal(o.cut, `The next page could not be loaded (the site answered ${status}).`);
+  }
 });
 
 // ---- a sectioned news page: several sections, each a grid of story cards (one slot of each grid holds three stories) ----
@@ -1186,12 +1240,13 @@ test('load more: a next page that never answers, or whose body never does, ends 
   const hang = `new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason)); })`;
   for (const stub of [`(u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return ${hang}; }`, `async (u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return { ok: true, headers: { get: () => null }, arrayBuffer: () => ${hang} }; }`]) {
     const o = loadOnce(`const ended = (p) => Promise.race([p.then(() => true), wait(1500).then(() => false)]); const more = () => layerOf().querySelector('.more');
-      out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent;
+      out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent; out.cut = L.reading().cut;
       await ended(L.loadMore({ settle: 20, cap: 400 })); out.calls = window.__calls; out.items = document.querySelectorAll('li').length;`, `globalThis.fetch = ${stub};`);
     assert.equal(o.ended, true, stub);
     assert.equal(o.loading, false);
     assert.equal(o.disabled, false);
     assert.match(o.note, /time cap/);
+    assert.equal(o.cut, 'barefeed ran out of time loading it.');
     assert.equal(o.calls, 2, 'a page the cap cut off is asked for again by the next press');
     assert.equal(o.items, 8);
   }
@@ -1411,7 +1466,7 @@ test('+: a page read well offers it; pressing asks the background with the site 
   assert.deepEqual(o.msgs.find((m) => m.type === 'bf-follow-open'), { type: 'bf-follow-open', name: 'Gazette', pictures: 0.5 });
   assert.deepEqual([o.later, o.laterHidden], ['Following', false]);
   assert.equal(o.msgs.at(-1).type, 'bf-open-following');
-  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, thread: false, ok: true, why: '' });
+  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, thread: false, ok: true, why: '', cut: '' });
 });
 
 test('+: off with the plain reason when the page was not read well enough', { skip: skipChromium || skipBuild }, () => {
@@ -2057,3 +2112,21 @@ test('after the layer took the keyboard back from a frame, leaves Space and Page
   await heard(page);
   await keysScroll(page);
 }, 40));
+
+// A timeline as a signed-in page sets it: a few rows, most of them reposts and adverts, each with its writer's links, its age
+// on its own address and, on some, a card to another site.
+const timeline = (kinds) => doc('', `<main>${kinds.map((kind, i) => {
+  const name = ['Ada Fern', 'Bo Quill', 'Cy Marsh', 'Di Stone', 'Ed Vale'][i], at = `/${name.toLowerCase().replace(' ', '_')}`;
+  return `<article>${kind === 'repost' ? '<div><a href="/zed_pool">Zed Pool reposted</a></div>' : ''}<div><a href="${at}"><img src="data:," width="40" height="40" alt=""></a> <a href="${at}"><span>${name}</span></a> <a href="${at}"><span>@${at.slice(1)}</span></a> · <a href="${at}/status/90${i}"><time datetime="2026-12-29T1${i}:00:00Z">${i + 1}h</time></a>${kind === 'ad' ? ' <span>Ad</span>' : ''}</div><div><span>Invented words number ${i} about the harbour tide and the weather on the quay today.</span></div>${i === 2 ? '<div><a href="https://t.example/c2">A long card headline about the harbour</a></div>' : ''}<div><a href="${at}/status/90${i}/analytics">${i + 2}K</a></div></article>`;
+}).join('')}</main>`);
+const readTimeline = `(async () => { globalThis.__bfNoAuto = true; (0, eval)(${built && lit(built)});
+  await globalThis.__barefeed.run({ autoFill: false, settleMs: 20, quiet: true });
+  const s = globalThis.__barefeedLayer.state, of = (p) => [p.author, new URL(p.link).pathname, p.link_kind, p.discussion ? new URL(p.discussion).pathname : ''];
+  return { route: s.stats.route.id, posts: s.posts.map(of), dom: s.page.dom.posts.map(of) }; })()`;
+const TWO = [['Ada Fern', '/ada_fern/status/900', 'post', ''], ['Cy Marsh', '/cy_marsh/status/902', 'post', '']];
+const TIMELINE = { route: 3, posts: TWO, dom: TWO };   // the card's link stays in the post's words
+for (const [engine, skip, read] of [['Chromium', skipChromium, (h) => runInPage(h, readTimeline, { base: 'https://social.test/home' })], ['Firefox', skipFirefox, (h) => runInFirefox(h, (page) => page.value(readTimeline), { base: 'https://social.test/home' })]]) {
+  test(`${engine}: a timeline of few rows, mostly reposts and adverts, is read by its labels; either finder gives each post its own address`, { skip: skip || skipBuild }, async () => {
+    assert.deepEqual(await read(timeline(['post', 'repost', 'post', 'repost', 'ad'])), TIMELINE);
+  });
+}

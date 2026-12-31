@@ -17,6 +17,9 @@ export function adMarker(block) {
   return hit;
 }
 
+// the line an article carries where an ad is slotted into its text (article.mjs)
+export const AD_BREAK_RE = /^(?:article|story) continues (?:below|after) (?:this )?(?:ad|advert|advertisement)$/i;
+
 // ---------- activity / repost header ("X reposted this", "X likes this", "Followed by X") ----------
 export const CONTEXT_RE = /^(?:(.{1,60}? )?(?:reposted(?: this)?|retweeted|reshared(?: this)?|boosted|shared this|heeft gerepost|heeft gedeeld|reposte|likes this|loves this|celebrates this|supports this|finds this (?:insightful|funny|interesting)|commented on this|replied to this|follows|heeft dit gerepost|vindt dit leuk|heeft hierop gereageerd|reageerde hierop|volgt)|(?:followed by|gevolgd door|(?:re)?posted by|reshared by|boosted by|shared by|gerepost door|gedeeld door) .{1,60})$/i;
 // The kind of header: a share of someone else's post, or other activity (likes, comments, follows).
@@ -71,13 +74,15 @@ export function socialContext(block) {
 // target ("Follow @name"). "Following", "Unfollow" and "Follow-up" never match (the target form needs a space after the verb).
 const NOT_FOLLOWED_EXACT_RE = /^(?:\+\s*)?(?:follow|volgen)$|^(?:join|lid worden)$/i;
 const NOT_FOLLOWED_TARGET_RE = /^(?:\+\s*)?(?:follow|volgen) \S.{0,80}$/i;
+// Is this control one? name = a button's or link's words, asked by both finders (tree nodes, page-read facts).
+export const isFollowControl = (name, button) => { const t = undouble(squash(name)); return NOT_FOLLOWED_EXACT_RE.test(t) || (button && NOT_FOLLOWED_TARGET_RE.test(t)); };
 export function notFollowed(block) {
   let hit = false;
   walk(block, (n) => {
     if (hit || (n.role !== 'button' && n.role !== 'link')) return;
-    let t = undouble(squash(n.name));
+    let t = squash(n.name);
     if (!t && n.role === 'button') walk(n, (x) => { if (!t && x.role === 'StaticText' && x.name.trim()) t = squash(x.name); });
-    if (NOT_FOLLOWED_EXACT_RE.test(t) || (n.role === 'button' && NOT_FOLLOWED_TARGET_RE.test(t))) hit = true;
+    if (isFollowControl(t, n.role === 'button')) hit = true;
   });
   return hit;
 }
@@ -94,7 +99,11 @@ export const ENGAGEMENT_RE = [
   COUNTER_RE,
   /^and \d[\d.,]* (?:others?|more)(?: connections?)?(?: like this| liked this)?$/i,
   /^.{1,60} (?:and|en) \d[\d.,]* (?:others?|anderen|andere)$/i,
-  /^(?:upvote|downvote|reply|share|save|bookmark|like|comment|repost|send|follow|join|more|…\s*more|\.{3}\s*more|see more|show more|see less|show less|see translation|show translation|translate|nsfw|promoted|verified account|reageer|reageren|delen|opslaan|versturen|verstuur|volgen|lid worden|meer|meer weergeven|toon meer|vertaling bekijken|vertaling weergeven|vertalen|geverifieerd account)$/i,
+  /^(?:upvote|downvote|more coverage|reply|share|save|bookmark|like|comment|repost|send|follow|join|more|…\s*more|\.{3}\s*more|see more|show more|see less|show less|see translation|show translation|translate|nsfw|promoted|verified account|reageer|reageren|delen|opslaan|versturen|verstuur|volgen|lid worden|meer|meer weergeven|toon meer|vertaling bekijken|vertaling weergeven|vertalen|geverifieerd account)$/i,
+  // what a video shows over or under its picture: its badges, its age as a broadcast, the player's sound control
+  /^(?:CC|chapters|\d+ chapters)$/,
+  /^(?:streamed|premiered) (?:\d+\s?(?:s|m|h|d|w|mo|y)|(?:an?|\d+) (?:second|minute|hour|day|week|month|year)s?) ago$/i,
+  /^volume \d{1,3}%$/i,
   /^(?:translated from|vertaald uit) .{1,30}$/i,
   // count and label lines of listings: "Score of 1", "0 answers", "219 stars today", "reputation score 11", "asked", "Built by"
   /^(?:score of -?\d+|\d[\d.,]*\s*(?:answers?|votes?|stars?(?: today)?|forks?)|reputation score [\d.,]+[kKmM]?|asked|answered|modified|edited|built by|pinned|sponsor(?: @\S+)?|please reload this page\.?|view profile|view .{1,40} profile)$/i,

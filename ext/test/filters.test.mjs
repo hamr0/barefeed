@@ -157,3 +157,9 @@ test('votes is a counter word like the others; a counter word behind a bare numb
   for (const [t, before] of [['votes', '12'], ['vote', '1'], ['reactions', '1.2k'], ['Comments', '88']]) assert.ok(isLeftWord(t, before), t);
   for (const [t, before] of [['votes', 'Harbour'], ['votes', '12 days'], ['votes were cast', '12'], ['boats', '12']]) assert.ok(!isLeftWord(t, before), `${before} ${t}`);
 });
+
+test('video badges and "more coverage" are engagement; the same words in a line of text are not', () => {
+  const hit = (t) => ENGAGEMENT_RE.some((r) => r.test(t));
+  for (const t of ['CC', 'chapters', '7 chapters', 'Streamed 1mo ago', 'Premiered 3 days ago', 'Volume 90%', 'More coverage', 'more coverage']) assert.ok(hit(t), t);
+  for (const t of ['Chapters', 'cc', 'Three chapters', 'Streamed from the harbour a day ago', 'Volume 2', 'Volume of trade up 90%', 'More coverage of the harbour vote']) assert.ok(!hit(t), t);
+});

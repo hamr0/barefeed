@@ -220,3 +220,25 @@ test('a project with a very short name is still the card’s link, not its owner
   assert.equal(pickLink(card, 'https://code.test'), 'https://code.test/a-rather-long-owner-name/ed');
   assert.equal(pickLink([card[0], card[2]], 'https://code.test'), 'https://code.test/a-rather-long-owner-name');
 });
+
+test('an ad’s slot line goes from an article; a sentence with the same words stays', { skip }, () => {
+  const kept = 'The article continues below this ad for the fair, she said.';
+  const got = leaves(readArticlePage(`<p>Article continues below this ad</p><p>${kept}</p>`).posts[0].blocks).map((b) => b.text);
+  assert.ok(!got.includes('Article continues below this ad') && got.includes(kept), got.join(' | '));
+});
+
+// A feed that holds only its first posts yet, too few for the repeated-blocks finder to see a list, beside a box of links to
+// other sites in no landmark: the box is the only list that finder has, and no row of it is one the labelled feed holds.
+test('a labelled feed of a few posts is the reading, not the box of links beside it', { skip }, () => {
+  const post = (i) => `<article aria-label="post ${i}"><a href="/u/writer${i}">writer${i}</a> <time datetime="2026-12-0${i + 1}T10:00:00Z">2 days ago</time><h3><a href="/n/${i}">Invented headline number ${i} about the harbour</a></h3>${para(i)}</article>`;
+  const link = (name, i) => `<li><a href="https://company.test/legal/${i}">${name}</a></li>`;
+  const box = `<div><ul>${['House Rules', 'Terms of Service', 'Data Statement', 'Your Choices', 'Help for Readers'].map(link).join('')}</ul></div>`;
+  const o = read(doc('', `<main role="feed">${[0, 1, 2].map(post).join('')}</main>${box}`));
+  assert.deepEqual(o.posts.map((p) => p.link), [0, 1, 2].map((i) => `https://news.test/n/${i}`));
+  assert.equal(o.route, 3);
+});
+
+test('a list of bare headlines that link to other sites is still read', { skip }, () => {
+  const o = read(doc('', `<main><ul>${Array.from({ length: 6 }, (_, i) => `<li><a href="https://paper${i}.test/story">Invented outside headline number ${i} about the harbour</a></li>`).join('')}</ul></main>`));
+  assert.deepEqual(o.posts.map((p) => p.link), Array.from({ length: 6 }, (_, i) => `https://paper${i}.test/story`));
+});

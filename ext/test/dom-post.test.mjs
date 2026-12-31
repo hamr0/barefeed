@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickLink, pickDiscussion, pickAuthor, pickTime, relativeTime, buildDomPost } from '../lib/extract/dom-post.mjs';
+import { domRoute } from '../lib/extract/pipeline.mjs';
 
 const O = 'https://news.test';
 const a = (text, href, extra = {}) => ({ text, href, heading: false, title: '', cls: '', ...extra });
@@ -100,4 +101,46 @@ test('a story with a one-segment address stays the link, not the page under it t
     const card = [a(title, `${O}/${slug}`), a(word, `${O}/${slug}/${word}`)];
     assert.equal(pickLink(card, O), `${O}/${slug}`, `${title} ${word}`);
   }
+});
+
+// A timeline row: the writer's place (picture, name, handle), the age on the post's own address, words, a view count.
+const T = 'https://social.test';
+const place = `${T}/ada_fern`, own = `${place}/status/901`;
+const row = [a('', place), a('Ada Fern', place), a('@ada_fern', place), a('3h', own), a('2.1K', `${own}/analytics`)];
+const built = (anchors, extra = {}) => buildDomPost('s', { images: [], posters: [], time: null, ...extra }, { anchors, segs: anchors.filter((x) => x.text).map((x, b) => ({ t: x.text, b })).concat({ t: 'Invented words about the tide on the quay today', b: 9 }), dates: [] }, T);
+
+test('a row whose words name only its writer: the post\'s own address is the one on its age, not the writer\'s', () => {
+  const p = built(row);
+  assert.deepEqual([p.link, p.link_kind, p.discussion], [own, 'post', undefined]);
+  assert.match(p.text, /^Ada Fern$/m);   // no author is read here, so the name stays in the words
+  // a name mentioned in the words is longer than the writer's: it is still no post's address
+  assert.equal(built([...row, a('@bartholomew_quillfeather', `${T}/bartholomew_quillfeather`)]).link, own);
+  // a card to another site stays the link, the post's address beside it
+  const carried = built([...row, a('A long card headline about the harbour', 'https://t.example/c1')]);
+  assert.deepEqual([carried.link, carried.link_kind, carried.discussion], ['https://t.example/c1', 'post', own]);
+});
+
+test('nothing but a place or a name: it is said to be the author\'s, never a post\'s address', () => {
+  for (const anchors of [
+    row.slice(0, 3),                                               // the handle shows whose address it is
+    [a('Ada Fern', place), a('2.1K', `${own}/analytics`)],         // an address others lie two parts under
+    [a('@bartholomew_quillfeather', `${T}/bartholomew_quillfeather`)],
+  ]) assert.equal(built(anchors).link_kind, 'author', anchors.map((x) => x.href).join(' '));
+});
+
+test('a story at a one-part address with its comments and age under it stays the post', () => {
+  const slug = `${T}/quay-opens-late`;
+  for (const under of [[a('12 comments', `${slug}/comments`), a('2 hours ago', `${slug}/comments`)], [a('2 hours ago', `${slug}#c`)]]) {
+    const p = built([a('Quay opens late', slug), ...under]);
+    assert.deepEqual([p.link, p.link_kind], [slug, 'post']);
+  }
+  const headed = built([a('Quay opens late', slug, { heading: true }), a('2 hours ago', `${slug}/thread/1`)]);
+  assert.deepEqual([headed.link, headed.link_kind], [slug, 'post']);
+});
+
+// One address several rows give as their conversation (an archive behind each date) is no row's own page.
+test('domRoute: a discussion address shared by several posts is left out', () => {
+  const item = (n, talk) => ({ fields: { images: [], posters: [], time: null, facts: { anchors: [a(`A story title number ${n}`, `https://out.example/${n}`), a('Dec 4', talk)], segs: [{ t: `A story title number ${n}`, b: 0 }], dates: [] } } });
+  const shared = domRoute('s', { items: [item(1, `${T}/archive/12/04`), item(2, `${T}/archive/12/04`), item(3, `${T}/post/3`)] }, T).posts;
+  assert.deepEqual(shared.map((p) => p.discussion), [undefined, undefined, `${T}/post/3`]);
 });

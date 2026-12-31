@@ -3,7 +3,7 @@
 // Problems: posts with neither a text nor a picture/video, mostly posts without a text, posts without an own link, chrome (a
 // short line repeated across most posts, e.g. "Share"), merged posts (one post that is several: its element holds two or more
 // headlines, counted by the page reader; a feed's posts have no element and are items of their own).
-import { hasPic } from './normalize.mjs';
+import { hasPic, isAddressLine } from './normalize.mjs';
 
 // content: share of posts that hold a text or a picture/video. text: share that hold a text (a reader that misses text still
 // finds the thumbnails).
@@ -15,7 +15,9 @@ export const THREAD_WHY = 'This page is a single post, not a list of posts.';
 // the share of posts that show a picture or a video
 export const pictureShare = (posts) => (posts.length ? posts.filter(hasPic).length / posts.length : 0);
 
-const textLines = (p) => String(p.text || '').split('\n').filter(Boolean);
+// A post's own words, line by line: a web address (a link post's site) and the writer's name are printed beside a post anyway and
+// say nothing. A post with only those has no text: it may be one whose headline has not come yet.
+export const textLines = (p) => String(p.text || '').split('\n').filter((l) => l && l !== p.author && !isAddressLine(l));
 
 export function qualityCheck(posts, floor = FLOOR) {
   const n = posts.length;
