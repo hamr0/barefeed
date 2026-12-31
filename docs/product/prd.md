@@ -281,6 +281,7 @@ Carried from round 6, not revisited since: an edition is dated by capture (not t
 - **On the Dashboard:** the latest paper on one line (Open, Generate, pages, Delete), and under it a line of the earlier papers, each with its own Delete. Delete asks first; the Vol. is not used again and the stories stay printed.
 - **A followed page that could not be read** in the last run says so in the followed list, with the date and reason, until a run reads it.
 - A paper never repeats a story from an earlier paper; when in doubt whether two posts are the same story, a rare repeat is preferred to losing a story for good. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages. The paper is shorter when they give no more, when the time runs out, or when its last pages cannot be filled and are left off; in the last case it says how many stories would not fill a page (2026-12-30).
+- **A post is unique by its own id and writer (user, 2026-12-30):** the same news posted by different people is not brought together. Social media repeats itself by nature; out of focus, a known limit.
 - **On screen:** one upright page at a time, about two screens tall, seen whole with one scroll. A flip button with a simple page-turn animation. Responsive.
 - **Look:** a traditional newspaper in Times Roman, an article in the middle with posts around and above it, a source pill on each story. Colour pictures, and a button that turns the paper black and white.
 - The sample in `poc/paper/` is the look to match (approved 2026-12-27), with its blackletter "Barefeed" logo and the two boxes beside it.
@@ -313,6 +314,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 
 - Newspaper extras beyond round 13's layout: front page, sections sorted mechanically (flip pages moved into scope in round 13). A generative UI (possibly A2UI) could render it.
 - AI-assisted capture for pages the mechanical extractor cannot read.
+- Bringing together the same news posted by different people in one paper, for example by comparing the words two posts share (Jaccard similarity).
 
 ## Open questions
 

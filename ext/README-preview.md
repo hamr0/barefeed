@@ -132,6 +132,7 @@ Part of the details behind the pill.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge on the toolbar button.
 - Automated tests run on saved and invented pages in headless Chromium, and in headless Firefox for the keyboard and closing tests; behaviour with the installed extension on live sites is checked by hand (all M1 live checks passed, 2026-12-23).
+- The newspaper prints a post once, not a news item once: when two people post the same article or the same text, those are two posts and both can be printed. Only the same writer's post in two places is printed once per paper.
 
 ## Pages to try
 
