@@ -248,3 +248,26 @@ test('volumes per month: counted by local month, 12 months kept; clearing zeros 
   assert.deepEqual(area.store, { ...before, papers: { ...before.papers, made: {} } });
   assert.equal((await papers.save(paper(), [])).vol, 5);
 });
+
+// The same post read by one finder has its own address; by the other it carries a card's link and has its address beside it.
+test('printed: a post is known by its own page too, whichever way it was read; a writer\'s page is no post', async () => {
+  const own = 'https://social.example/ada/status/9', carried = 'https://t.example/card9';
+  const byOwn = story(0, { link: own, text: 'Invented words about the tide' });
+  const byCard = story(0, { link: carried, discussion: own, text: 'Ada Fern · Invented words about the tide · a card headline' });
+  for (const [first, second] of [[byOwn, byCard], [byCard, byOwn]]) {
+    const { papers } = setup();
+    await papers.save(paper(), [first]);
+    assert.deepEqual(await papers.printed([second]), [true]);
+  }
+  // a link list: the article, or the item's own page
+  const { papers } = setup();
+  await papers.save(paper(), [story(0, { link: 'https://a.example/x', discussion: 'https://list.example/item?id=1', text: 'Title' })]);
+  assert.deepEqual(await papers.printed([
+    story(0, { link: 'https://a.example/x', discussion: 'https://list.example/item?id=2', text: 'Other' }),
+    story(0, { link: 'https://a.example/y', discussion: 'https://list.example/item?id=1', text: 'Other' }),
+    story(0, { link: 'https://a.example/y', discussion: 'https://list.example/item?id=3', text: 'Other' }),
+  ]), [true, true, false]);
+  // a writer's page: stored as a post's address by an earlier version, it matches no post read now
+  await papers.save(paper(), [story(0, { link: 'https://social.example/bo', text: 'Old' })]);
+  assert.deepEqual(await papers.printed([story(0, { link: 'https://social.example/bo', link_kind: 'author', text: 'Another post altogether by the same invented writer' })]), [false]);
+});

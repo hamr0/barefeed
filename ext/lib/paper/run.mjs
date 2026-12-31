@@ -113,7 +113,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       }
       // loading further down is not reported: the page was read before it
       if (!source.had) await report(list.find((f) => f.url === source.url), r.reason);
-      return r.reason ? { reason: r.reason, posts: [] } : { reason: '', posts: r.got.list };
+      return r.reason ? { reason: r.reason, posts: [] } : { reason: '', posts: r.got.list, cut: r.got.cut };
     }
 
     // an article: in full when the reader reads the page as one article, else null. One tab per site at a time, with a pause.
@@ -161,10 +161,10 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
 
     const layout = await createLayout({ maxPages: pages, css: browser.runtime.getURL('paper/paper.css') });
     try {
-      const posts = new Map();   // story id -> the post it was made from, for the record of what was printed
+      const posts = new Map();   // story id -> what it was made from and that post's copies, for the record of what was printed
       let next = 0, dry = false, late = false;
 
-      async function story({ source, post }, n) {
+      async function story({ source, post, copies }, n) {
         const about = { source: source.name, pageHost: source.host };
         if (source.articles && opensAsArticle(post, source.url)) {
           const url = webUrl(post.link);
@@ -173,13 +173,13 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
             if (isFull(full, post)) {
               const made = await picture(toStory(post, { ...about, id: `a${n}`, article: full }));
               const fits = layout.fits(made);
-              if (fits === 'yes') return { story: made, post };
+              if (fits === 'yes') return { story: made, post, copies };
               if (fits === 'later') return null;   // not printed, so the next paper can have it
             }
           }
         }
         const made = await picture(toStory(post, { ...about, id: `s${n}` }));
-        return isEmpty(made) ? null : { story: made, post };
+        return isEmpty(made) ? null : { story: made, post, copies };
       }
 
       const progress = (doing) => step(READ_END + ((SET_END - READ_END) * (layout.pages.length + 0.9 * layout.filled)) / pages, doing);
@@ -200,7 +200,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
           alive();
           if (!batch.length) { dry = true; continue; }
           const made = await pool(batch, AT_ONCE, ({ x, n }) => story(x, n));
-          for (const m of made.filter(Boolean)) { posts.set(m.story.id, m.post); layout.add(m.story); }
+          for (const m of made.filter(Boolean)) { posts.set(m.story.id, m); layout.add(m.story); }
           await progress();
         }
         if (layout.finish()) break;
@@ -211,14 +211,14 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const note = chooser.sources.filter((s) => s.failure).map((s) => ({ name: s.name, reason: s.failure }));
       if (late) note.push({ name: 'Time', reason: `barefeed stopped collecting after ${MINUTES} minutes.` });
       if (!made.pages.length) {
-        const unread = chooser.sources.every((s) => s.failure);
+        const unread = chooser.sources.every((s) => s.failure && !s.had);
         throw fail(unread ? `No page you follow could be read. ${chooser.sources[0]?.failure || ''}`.trim() : 'barefeed found nothing on the pages you follow that an earlier paper has not printed.');
       }
       const paper = { ...made, note, ...(made.pages.length < pages ? { asked: pages } : {}) };
       await step(SET_END, 'Storing the paper');
       alive();
       try {
-        await papers.save(paper, Object.keys(made.stories).map((id) => posts.get(id)));
+        await papers.save(paper, Object.keys(made.stories).flatMap((id) => [posts.get(id).post, ...posts.get(id).copies]));
       } catch (e) {
         console.warn('barefeed: the newspaper was not saved', e);
         throw fail('The newspaper was not saved: the browser could not store it.');

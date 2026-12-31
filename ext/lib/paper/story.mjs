@@ -56,7 +56,7 @@ const FURNITURE = [
   /^(\d+\s?(s|m|h|d|w|mo|y)|(an?|\d+) (second|minute|hour|day|week|month|year)s? ago)$/i,
   /^\d{1,3}\s?\/\s?\d{1,3}$/,
   /^@[\w.-]+(@[\w.-]+)?$/,
-  /^((site )?search|menu|share|save|copy link|subscribe|sign in|log in|follow|reply|repost|translate( (this )?post)?|listen to this article|(expand|show|read|see|view|load)( (more|this post|post|thread|comments?))+)$/i,
+  /^((site )?search|menu|upvotes|downvotes|share|save|copy link|subscribe|sign in|log in|follow|reply|repost|translate( (this )?post)?|listen to this article|(expand|show|read|see|view|load)( (more|this post|post|thread|comments?))+)$/i,
 ];
 export const isFurniture = (line) => line.length <= SHORT_LINE && FURNITURE.some((r) => r.test(line));
 // 2. the heading over a list of other stories: all from there on is not this one
@@ -65,6 +65,16 @@ const RELATED = /^(you (may|might) (also )?(be interested in|like)|related( (int
 const NAMES = /^\p{Lu}[\p{L}'’.-]*(\s(&|\p{Lu}[\p{L}'’.-]*)){0,3}(\s\d{1,2}\/\d{1,2}\/\d{2,4})?$/u;
 const names = (s) => s.length <= SHORT_LINE && NAMES.test(s) && !/[.!?]$/.test(s);
 const SENTENCE_END = /[.!?…:"”')\]]$/;
+// 4. in an article, a picture's credit on a line of its own: "Image source, …", or names that end in a picture agency
+// ("Name/Agency", "Agency via Getty Images"; after another outlet's initials, a name of two words), several set apart by ";"
+const WORDS = "\\p{Lu}[\\p{L}\\p{N}'’.&-]*(?: (?:\\p{Lu}[\\p{L}\\p{N}'’.&-]*|de|la|del|van|von|&))*";
+const AGENCY = '(?:Getty Images|AP|AFP|Reuters|EPA|Shutterstock|Alamy)';
+const CREDIT = new RegExp(`^(?:(?:${WORDS}/)*${WORDS}(?:/| via )${AGENCY}|(?=\\S+ )${WORDS}/\\p{Lu}{2,5})$`, 'u');
+const isCredit = (s) => s.length <= 200 && (/^image source\b\s*[,:]/i.test(s) && s.length <= 80 || s.split(/\s*;\s*/).every((x) => CREDIT.test(x)));
+// 5. what closes an article: the ask to take the newsletter, the date it was changed, the heading over the outlet's other links
+const NEWSLETTER = /^(?:(?:for|to) [^.]{0,100}, )?(?:please )?(?:subscribe to|sign up (?:for|to)) [^.]{0,80}\bnewsletters?\b[^.]{0,40}\.?$/i;
+const DATELINE = new RegExp(`^(?:${DATE} ?\\| ?)?(?:updated|published):? ${DATE}(?:,? (?:at )?\\d{1,2}(?::\\d\\d)? ?[ap]\\.?m\\.?(?: [A-Z]{2,4})?)?$`, 'i');
+const MORE_FROM = /^more on .{1,60} from .{1,30}:$/i;
 
 export function tidy(blocks, { article = false, author = '', title = '' } = {}) {
   const seen = new Map();
@@ -76,7 +86,8 @@ export function tidy(blocks, { article = false, author = '', title = '' } = {}) 
     while (title && out.length && names(out.at(-1).text)) out = out.slice(0, -1);
     return out;
   }
-  const end = out.findIndex((b, i) => i >= out.length / 2 && RELATED.test(b.text));
+  out = out.filter((b) => !(b.t === 'p' && (isCredit(b.text) || NEWSLETTER.test(b.text) || DATELINE.test(b.text))));
+  const end = out.findIndex((b, i) => i >= out.length / 2 && (RELATED.test(b.text) || MORE_FROM.test(b.text)));
   if (end >= 0) out = out.slice(0, end);
   while (out.length && out.at(-1).t === 'h') out = out.slice(0, -1);   // a heading with nothing under it
   const who = flat(author);
@@ -139,6 +150,17 @@ function dropAddress(blocks, url) {
     if (!isAddress(words.slice(k).join(''), url)) continue;
     return k ? [...blocks.slice(0, -1), { ...last, text: words.slice(0, k).join(' ') }] : blocks.slice(0, -1);
   }
+  return blocks;
+}
+
+// A link the page shows as its own address, on lines of its own ("https://", pieces of the path, "…"), goes with them: the link
+// line under the post says it, whatever short address it goes through.
+const WRITTEN = /^(?:https?:\/\/[^/]+\.[^/]+.*|[^/]+\.[a-z]{2,}\/.*(?:…|\.{3}))$/i;
+const goesTo = (runs, url) => runs.every((r) => (typeof r === 'string' ? !r.trim() : r.k === 'a' ? webUrl(r.href) === url : goesTo(r.c, url)));
+function dropShown(blocks, url) {
+  let k = blocks.length;
+  while (k && (lineText(blocks[k - 1]) === '…' || (blocks[k - 1].runs?.length && goesTo(blocks[k - 1].runs, url)))) k--;
+  for (let i = k; i < blocks.length; i++) if (WRITTEN.test(blocks.slice(i).map(lineText).join('').replace(/\s/g, ''))) return blocks.slice(0, i);
   return blocks;
 }
 
@@ -217,9 +239,19 @@ export function toStory(post, { id, source, pageHost, article = null }) {
     return { ...base, kind: 'article', open: webUrl(post.link), title: title.text.slice(0, TITLE_MAX), blocks: tidy(rest, { article: true, author: by }) };
   }
   const { title, rest } = headline(post, pageHost);
-  const said = dropEchoes(tidy(plainBlocks({ blocks: title ? cardFoot(rest) : rest }), { author: by, title }), { carried, by, title });
+  const own = title ? cardFoot(rest) : rest;
+  let said = dropEchoes(tidy(plainBlocks({ blocks: carried ? dropShown(own, carried) : own }), { author: by, title }), { carried, by, title });
+  // a link's card says the post's own paragraph again
+  if (carried) said = said.filter((b, i) => !(b.t === 'p' && flat(b.text).length >= 60 && said.slice(0, i).some((x) => flat(x.text) === flat(b.text))));
   const blocks = cut(carried ? dropAddress(said, carried) : said);
   if (carried) blocks.push({ t: 'link', text: hostOf(carried), url: carried });
   return { ...base, kind: 'post', open: carried, ...(title ? { title } : {}), blocks };
 }
-export const isEmpty = (story) => !story.title && !story.blocks.length && !story.pic;
+// A line and nothing more that only says where it goes: a place's name that is the address itself, or a topic's own page.
+const SECTION = /^\/(?:hub|topics?|tags?|category|categories|section)\/[^/]+\/?$/i;
+function isPointer({ title, pic, by, url, blocks }) {
+  if (title || pic || blocks.length !== 1 || blocks[0].t === 'link') return false;
+  const path = URL.parse(url || '')?.pathname || '', { text } = blocks[0];
+  return text === path.replace(/^\/|\/$/g, '') || (!by && text.length <= SHORT_LINE && SECTION.test(path));
+}
+export const isEmpty = (story) => (!story.title && !story.blocks.length && !story.pic) || isPointer(story);

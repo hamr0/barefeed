@@ -14,8 +14,9 @@ const post = (site, n, o = {}) => ({ author: 'A Writer', text: `Invented story n
 const whole = (site, n) => ({ article: true, author: 'A Reporter', link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [], blocks: [{ tag: 'h1', text: `Invented title ${n}` }, { tag: 'p', text: 'words '.repeat(400) }] });
 
 // sites = { name: how many posts its page has, or a fail sentence }; `articles` names the sites whose headlines are articles.
+// short = { name: sentence }: that page shows 25 posts and the layer says why it could load no more
 // stuck = { name: posts }: a hidden tab of that page is not drawn and shows these and no more, whatever is asked for
-function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3, slow = {}, breaks = [], stuck = {} } = {}) {
+function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3, slow = {}, breaks = [], stuck = {}, short = {} } = {}) {
   const log = { opened: 0, open: 0, most: 0, visits: [], made: [], layouts: [], closed: 0 };
   const follows = { v: 1, pages: Object.keys(sites).map((s) => ({ url: `https://${s}.example/`, name: s, way: 'tab' })) };
   const data = { follows, ...store };
@@ -41,8 +42,8 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
         if (typeof sites[site] === 'string' || (way[site] && way[site] !== how)) return { reason: typeof sites[site] === 'string' ? sites[site] : 'No posts.', got: null };
         if (breaks.includes(site) && want > 25) return { reason: 'No further.', got: null };
         const undrawn = how === 'tab' && site in stuck;
-        const list = Array.from({ length: undrawn ? stuck[site] : Math.min(want, sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
-        return { reason: '', got: { list, drawn: !undrawn } };
+        const list = Array.from({ length: undrawn ? stuck[site] : Math.min(want, short[site] ? 25 : sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
+        return { reason: '', got: { list, drawn: !undrawn, cut: want > 25 ? short[site] : '' } };
       } finally { log.open--; }
     },
   };
@@ -330,6 +331,14 @@ timed('note: nothing new, or a failure further down, is not a failure', async ()
   assert.deepEqual(noted(far), []);
 });
 
+timed('note: a page whose loading was cut short is named in the paper; an empty paper does not call it unreadable', async () => {
+  const w = world({ sites: { a: 40 }, short: { a: 'The next page could not be loaded.' } });
+  await make(w, 6);
+  assert.deepEqual(w.data['paper:1'].paper.note, [{ name: 'a', reason: 'It could not be read further down. The next page could not be loaded.' }]);
+  await make(w, 6);
+  assert.doesNotMatch(w.data.making.reason, /could be read/);
+});
+
 timed('note: a page unfollowed during the run stays gone; one followed again is not marked by the old reading', async () => {
   const w = world({ sites: { a: 'Reason A.', b: 'Reason B.', c: 40 }, delay: 40 }), bg = wired(w);
   await bg.start();
@@ -350,4 +359,13 @@ timed('note: Stop records the readings that ended; one cut off is left as it was
   await bg.stop();
   await bg.idle();
   assert.deepEqual([w.data.making.state, noted(w), entry(w, 'c').unread], ['stopped', ['a', 'c'], old]);
+});
+
+timed('a post put in two places is printed once, and the copy left out is not in the next paper either', async () => {
+  const w = world({ sites: { a: 40 } }), head = 'My invented tide clock is finished';
+  const two = [1, 2].map((n) => post('a', n, { headlines: 1, text: `${head}\nPosted in place number ${n}.` }));
+  w.parts.checker.visit = async () => ({ reason: '', got: { list: two, drawn: true } });
+  await make(w);
+  assert.deepEqual(links(w, 1), ['https://a.example/s/1']);
+  assert.deepEqual(await w.papers.printed(two), [true, true]);
 });
