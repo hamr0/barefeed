@@ -1,4 +1,4 @@
-// The Chrome build: the folder pack.mjs writes (here a temporary one, never ext/out/chrome/, which may be loaded), then that folder loaded as an extension into headless
+// The Chrome build: the folder pack.mjs writes (here a temporary one, never dist/chrome/, which may be loaded), then that folder loaded as an extension into headless
 // Chromium and used on invented pages served from this machine. The DevTools Extensions domain loads it and presses its toolbar
 // button, so activeTab is granted as by a person's click: reading is tried with no site permission, following with it given.
 import test, { describe, before, after } from 'node:test';
@@ -68,24 +68,28 @@ function unzip(file) {
 }
 const pinned = fs.existsSync(path.join(EXT, 'node_modules', 'barebrowse', 'src'));
 
-test('pack: the Chrome zip is the Firefox one with the offscreen page and its own manifest, the same every time', { skip: !pinned && 'run "npm ci" in ext/' }, () => {
-  // in a copy of ext/, so that ext/out/, which may hold a folder a browser has loaded, is not written
+test('pack: each browser folder is its zip, the Chrome one is Firefox\'s with the offscreen page and its own manifest, the same every time', { skip: !pinned && 'run "npm ci" in ext/' }, () => {
+  // in a copy of ext/, so that dist/, which may hold folders browsers have loaded, is not written
   const root = path.join(TMP, 'repo'), ext = path.join(root, 'ext');
   fs.cpSync(EXT, ext, { recursive: true, filter: (f) => !/^(node_modules|test|out|vendor|dist)(\/|$)/.test(path.relative(EXT, f)) });
   fs.symlinkSync(path.join(EXT, 'node_modules'), path.join(ext, 'node_modules'));
   for (const f of ['LICENSE', 'NOTICE', 'BUILD.md']) fs.copyFileSync(path.join(EXT, '..', f), path.join(root, f));
-  const version = json(path.join(ext, 'manifest.json')).version, zipped = (kind) => path.join(ext, 'out', `barefeed-${version}${kind}.zip`);
+  const version = json(path.join(ext, 'manifest.json')).version, dist = path.join(root, 'dist'), zipped = (kind) => path.join(dist, `barefeed-${version}-${kind}.zip`);
   const full = () => execFileSync(process.execPath, [path.join(ext, 'pack.mjs')], { stdio: 'pipe' });
+  const zips = () => ['firefox', 'chrome', 'source'].map((kind) => fs.readFileSync(zipped(kind)));
   full();
-  const first = fs.readFileSync(zipped('-chrome'));
+  const first = zips();
   full();
-  assert.deepEqual(fs.readFileSync(zipped('-chrome')), first);
-  const chrome = unzip(zipped('-chrome')), firefox = unzip(zipped(''));
+  assert.deepEqual(zips(), first);
+  assert.ok(!fs.existsSync(path.join(ext, 'out')), 'nothing is written to ext/out');
+  const chrome = unzip(zipped('chrome')), firefox = unzip(zipped('firefox'));
   assert.deepEqual(Object.keys(chrome).sort(), [...Object.keys(firefox), 'paper/press.html', 'paper/press.js'].sort());
   assert.ok(!('paper/press.html' in firefox || 'paper/press.js' in firefox));
   for (const f of ['licenses/readability-LICENSE.md', 'licenses/barebrowse-LICENSE', 'licenses/barebrowse-NOTICE', 'LICENSE', 'NOTICE']) assert.ok(chrome[f]?.length, f);
-  for (const [name, data] of Object.entries(chrome)) assert.deepEqual(data, fs.readFileSync(path.join(ext, 'out', 'chrome', name)), name);
-  assert.equal(Object.keys(chrome).length, fs.readdirSync(path.join(ext, 'out', 'chrome'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length);
+  for (const [browser, zipFiles] of Object.entries({ firefox, chrome })) {
+    for (const [name, data] of Object.entries(zipFiles)) assert.deepEqual(data, fs.readFileSync(path.join(dist, browser, name)), `${browser}/${name}`);
+    assert.equal(Object.keys(zipFiles).length, fs.readdirSync(path.join(dist, browser), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length, browser);
+  }
   assert.deepEqual(JSON.parse(chrome['manifest.json']).background, { service_worker: 'bg.js', type: 'module' });
   assert.ok(JSON.parse(firefox['manifest.json']).browser_specific_settings);
 });

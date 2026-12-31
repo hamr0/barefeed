@@ -11,16 +11,18 @@
 cd ext
 npm ci
 node build.mjs     # writes ext/vendor/ and ext/dist/barefeed.js
-node pack.mjs      # the same build, then ext/out/barefeed-<version>.zip, ...-chrome.zip and ...-source.zip, and ext/out/chrome/
+node pack.mjs      # the same build, then, in dist/ at the root: firefox/, chrome/ and barefeed-<version>-firefox.zip, ...-chrome.zip and ...-source.zip
 ```
 
-## The Chrome folder and zip
+## The folders and zips
 
-`ext/out/chrome/` holds the files of the extension zip, unchanged, plus `paper/press.html` and `paper/press.js` (the offscreen page the newspaper is made in), except
-`manifest.json`, which `pack.mjs` derives from `ext/manifest.json`. `barefeed-<version>-chrome.zip` is that folder, deterministic like the others. Chrome 148 or newer. Load the folder
+`dist/firefox/` and `dist/chrome/` are what each browser loads, unpacked; `barefeed-<version>-firefox.zip` and `...-chrome.zip` are those folders, deterministic like the source zip.
+
+`dist/chrome/` holds the files of the extension zip, unchanged, plus `paper/press.html` and `paper/press.js` (the offscreen page the newspaper is made in), except
+`manifest.json`, which `pack.mjs` derives from `ext/manifest.json`. Chrome 148 or newer. Load the folder
 in `chrome://extensions` (Developer mode, "Load unpacked"). Chrome has no address bar button: a page is read from the toolbar button's popup or with Alt+Shift+U.
 
-To try it without `npm ci`: `node pack.mjs chrome` writes only that folder (or, with a path after `chrome`, that one), with barebrowse found as `node build.mjs` finds it, and without the third-party licence texts.
+To try it without `npm ci`: `node pack.mjs chrome` writes only `dist/chrome/` (or, with a path after `chrome`, that folder), with barebrowse found as `node build.mjs` finds it, and without the third-party licence texts.
 
 ## What the build does
 

@@ -1,9 +1,9 @@
-// Makes the two files addons.mozilla.org takes, the extension zip and the source zip a reviewer rebuilds it from, and Chrome's:
-// the folder it loads (out/chrome/: the files of the extension zip and the offscreen page, with a manifest of its own) and that
-// folder as a zip. Stdlib only.
-// Run: npm ci && node pack.mjs   (writes ext/out/, gitignored). It builds first, always from the barebrowse version pinned in
-// package.json. `node pack.mjs chrome [folder]` writes only the Chrome folder, to try it: it builds as build.mjs does, needs no
-// npm ci and leaves out the third-party licence texts, which come from the installed packages.
+// Makes what each browser takes, in dist/ at the root of the repo: the folder Firefox loads (firefox/) and the one Chrome loads
+// (chrome/: Firefox's files and the offscreen page, with a manifest of its own), each of them also as a zip, and the source zip
+// a reviewer at addons.mozilla.org rebuilds the extension from. Stdlib only.
+// Run: npm ci && node pack.mjs   (writes dist/, gitignored). It builds first, always from the barebrowse version pinned in
+// package.json. `node pack.mjs chrome [folder]` writes only the Chrome folder (dist/chrome unless named), to try it: it builds
+// as build.mjs does, needs no npm ci and leaves out the third-party licence texts, which come from the installed packages.
 // Only the files listed below go in: the folder also holds private saved pages and test output, so a new file
 // is added here by hand, and the run fails when the extension loads a file that is not listed. The zips are deterministic:
 // sorted names, one fixed date, no owner or permissions of this machine (another Node version may compress differently;
@@ -93,6 +93,16 @@ function chromeManifest({ browser_specific_settings, page_action, action: { defa
   };
 }
 
+// A folder a browser can load: exactly these files. It is emptied first, since a file no longer listed must not stay behind.
+function unpacked(dir, entries) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const [name, from] of Object.entries(entries)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.copyFileSync(from, path.join(dir, name));
+  }
+  console.log(path.relative(ROOT, dir), ':', Object.keys(entries).length, 'files');
+}
+
 // A zip as the format asks for it, nothing more: deflated files, names in order, the date 1980-01-01 00:00.
 function zip(file, entries) {
   const local = [], central = [];
@@ -131,8 +141,7 @@ for (const f of loaded(['manifest.json', ...named])) if (![...shipped, ...CHROME
 for (const f of loaded(['layer/run.mjs'])) if (![...RUNTIME, ...SOURCE_ONLY].includes(f)) fail(`the build bundles ext/${f}, which is not listed`);
 
 const notes = Object.fromEntries(NOTES.map((f) => [f, path.join(ROOT, f)]));
-const out = path.join(HERE, 'out');
-fs.mkdirSync(out, { recursive: true });
+const out = path.join(ROOT, 'dist');
 const extension = {   // name in the package -> the file
   ...notes,
   ...Object.fromEntries(shipped.map((f) => [f, path.join(HERE, f)])),
@@ -144,15 +153,12 @@ const chrome = path.resolve(process.argv[3] || path.join(out, 'chrome')), old = 
 const written = (m) => m.name === manifest.name && !!m.background?.service_worker;
 const oursOrEmpty = !fs.existsSync(chrome) || !fs.readdirSync(chrome).length || (isFile(old) && written(JSON.parse(fs.readFileSync(old, 'utf8'))));
 if (!oursOrEmpty) fail(`${chrome} holds something else, and it would be emptied`);
-fs.rmSync(chrome, { recursive: true, force: true });   // a file no longer listed must not stay behind
-for (const [name, from] of Object.entries(forChrome)) {
-  fs.mkdirSync(path.dirname(path.join(chrome, name)), { recursive: true });
-  fs.copyFileSync(from, path.join(chrome, name));
-}
+unpacked(chrome, forChrome);
 fs.writeFileSync(path.join(chrome, 'manifest.json'), JSON.stringify(chromeManifest(manifest), null, 2) + '\n');
-console.log(path.relative(ROOT, chrome), ':', Object.keys(forChrome).length, 'files');
 if (chromeOnly) process.exit(0);
-zip(path.join(out, `barefeed-${manifest.version}.zip`), extension);
+// no folder argument: its manifest is the source's, so a folder pack wrote could not be told from a copy of ext/
+unpacked(path.join(out, 'firefox'), extension);
+zip(path.join(out, `barefeed-${manifest.version}-firefox.zip`), extension);
 zip(path.join(out, `barefeed-${manifest.version}-chrome.zip`), { ...forChrome, 'manifest.json': path.join(chrome, 'manifest.json') });
 zip(path.join(out, `barefeed-${manifest.version}-source.zip`), {
   ...notes, 'BUILD.md': path.join(ROOT, 'BUILD.md'),

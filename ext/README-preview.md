@@ -8,19 +8,19 @@ The reader in detail. It reads the page you are on and draws just the posts over
 node ext/build.mjs
 ```
 
-Needs barebrowse: `npm ci` in `ext/` (the version pinned in `package.json`), its source next to this repo (`../barebrowse/src`), or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. The files for addons.mozilla.org are made by `node ext/pack.mjs` (see `BUILD.md`).
+Needs barebrowse: `npm ci` in `ext/` (the version pinned in `package.json`), its source next to this repo (`../barebrowse/src`), or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. `node ext/pack.mjs` (after `npm ci`) makes the folders each browser loads, `dist/firefox/` and `dist/chrome/`, and their zips in `dist/` (see `BUILD.md`).
 
 ## Load in Firefox
 
 Needs Firefox 148 or newer: a fetched next page goes through the browser's HTML sanitizer (`Element.setHTML`).
 
 1. Open `about:debugging#/runtime/this-firefox`.
-2. "Load Temporary Add-on...", pick `ext/manifest.json`.
+2. "Load Temporary Add-on...", pick `dist/firefox/manifest.json`.
 3. The barefeed button is put on the toolbar; the Read button appears in the address bar on web pages.
 
-A temporary add-on disappears when Firefox restarts; load it again. Rebuild and press "Reload" on the add-on's card after any code change.
+A temporary add-on disappears when Firefox restarts; load it again. Run `node ext/pack.mjs` again and press "Reload" on the add-on's card after any code change.
 
-In Chrome 148 or newer: `node ext/pack.mjs chrome` writes `ext/out/chrome/`; load it with "Load unpacked" (see `BUILD.md`). Chrome has no address bar button: read a page from the toolbar menu or with Alt+Shift+U.
+In Chrome 148 or newer: open `chrome://extensions`, turn on Developer mode, press "Load unpacked" and pick `dist/chrome` (without `npm ci`, `node ext/pack.mjs chrome` writes only that folder). Chrome has no address bar button: read a page from the toolbar menu or with Alt+Shift+U.
 
 ## Use
 

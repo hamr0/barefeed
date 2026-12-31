@@ -1076,7 +1076,7 @@ Source: poc/chrome-tabs (branch `chrome`, uncommitted); scripts, logs and result
 ## 2026-12-29: Chrome port, part 1 (reading a page)
 
 - **Lowest version: Chrome 148.** It is the first with the `browser` namespace and with a promise returned from a `runtime.onMessage` listener (developer.chrome.com/docs/extensions/develop/concepts/browser-namespace; browser-compat-data 8.1.14, `webextensions.api.runtime.onMessage.return_promise`: 148, without the restriction on extensions with a DevTools page from 152). A one-line `browser` alias would not lower it, because of the listener. The rest the reader and background use is older (browser-compat-data): `Element.setHTML` and `Sanitizer` 146, `scheduler.yield` 129, `URL.parse` 126, `checkVisibility` `opacityProperty` 121, `AbortSignal.any` 116. Only 159 has been run.
-- Chrome's copy of the extension is `ext/out/chrome/`, written by `pack.mjs`; only its manifest differs.
+- Chrome's copy of the extension is `dist/chrome/`, written by `pack.mjs`; only its manifest differs.
 - **Driving it in tests:** headless Chromium 159 loads the folder with the DevTools `Extensions.loadUnpacked` and presses the toolbar button with `Extensions.triggerAction` (over `--remote-debugging-pipe`, with `--enable-unsafe-extension-debugging`), which grants activeTab as a click does. A key sent over DevTools does not reliably reach a command there: it did once after a popup had been opened on the tab and did not without one; why is not known. The test fires the command's event in the background instead, so a real Alt+Shift+U press is checked by hand.
 
 ## 2026-12-30: Chrome port, part 2 (following pages and the Dashboard)
