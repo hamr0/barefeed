@@ -5,7 +5,7 @@
 //   facts = { anchors: [{ href, text, heading, title, cls }], segs: [text pieces, see page-fields.mjs], dates: [{ datetime, title, text }] }
 import { splitPictures, videosOf, cleanAuthor, UNIT, TIME_LINE, absDay } from './fields.mjs';
 import { isEngagement } from './filters.mjs';
-import { isAddressLine, DOMAIN, flat } from './normalize.mjs';
+import { isAddressLine, DOMAIN } from './normalize.mjs';
 import { holds, inProfile, isProfilePage, authorPages } from './page-fields.mjs';
 import { compose, linesOf } from './rich.mjs';
 import { squash } from './article.mjs';
@@ -24,7 +24,8 @@ const DISCUSS = /^(?:\d[\d.,]*\s*)?(?:comments?|discuss|replies|reply|reacties|d
 // a link whose words could name the post: not a user link, a counter, a tag or a login redirect
 export const mayBeTitle = (a, origin) => !tooShort(a.text) && !MENU.test(a.text) && !isUserLink(a.href, origin) && !/\/(?:hashtag|tags?|t)\/[^/]+$/i.test(a.href) && !/[?&]id=\d+&?.*\bgoto=/.test(a.href);
 
-const bare = (href) => { try { const u = new URL(href); return !u.search && u.pathname.split('/').filter(Boolean).length === 1; } catch { return false; } };
+const depth = (u) => u.pathname.split('/').filter(Boolean).length;
+const bare = (href) => { try { const u = new URL(href); return !u.search && depth(u) === 1; } catch { return false; } };
 // a link that reads as the address it leads to ("vim" -> /owner/vim): it names that thing, however short the name
 const readsAsAddress = (a) => { try { return a.text.replace(/^@/, '').toLowerCase() === new URL(a.href).pathname.replace(/\/+$/, '').split('/').pop().toLowerCase(); } catch { return false; } };
 
@@ -51,7 +52,6 @@ export function pickLink(anchors, origin) {
 
 // An address of one part (/name) is a person's or a place's, not a post's, when another of the row's links lies two parts or
 // more under it (/name/status/1) or the row shows it as "@name". Never the address of a heading: that is a story's own.
-const depth = (u) => u.pathname.split('/').filter(Boolean).length;
 const under = (href, place) => { const u = URL.parse(href), p = URL.parse(place); return !!u && !!p && holds(p.origin + p.pathname, [u.origin + u.pathname]) && depth(u) - depth(p) >= 2; };
 const isPlace = (link, anchors) => bare(link) && !anchors.some((a) => a.href === link && a.heading)
   && anchors.some((a) => under(a.href, link) || (a.href === link && a.text.startsWith('@') && readsAsAddress(a)));
@@ -134,13 +134,12 @@ function blocksOfSegs(segs, { author, time_text, side = new Set(), named = new S
 }
 
 // Who wrote a row and the addresses it is known by. Both finders take these from here, so a post is the same post
-// whichever of them read it. f = readFields result, facts = f.facts, owner = the profile page's name (YouTube channel) or null,
-// shared = addresses several posts of the list give as their own page: they are nobody's (sharedPages).
-// -> { link, link_kind, picked, discussion, author, claims: the addresses it gives as its own page }
-export function rowFields(f, facts, owner = null, shared = new Set()) {
-  const { origin, dates } = facts, anchors = facts.anchors.filter((a) => !shared.has(a.href));
+// whichever of them read it. f = readFields result, facts = f.facts, owner = the profile page's name (YouTube channel) or null.
+// -> { link, link_kind, picked, discussion, author }
+export function rowFields(f, facts, owner = null) {
+  const { origin, anchors, dates } = facts;
   // the post's own address, where the page reader knows it (on the age, a permalink mark, a headline) and it is on this site
-  const known = [f.link, f.headLink].find((u) => u && !shared.has(u)) || null, own = known && sameOrigin(known, origin) ? known : null;
+  const known = f.link || f.headLink || null, own = known && sameOrigin(known, origin) ? known : null;
   const picked = pickLink(anchors, origin) || known;
   const at = (href) => anchors.findIndex((a) => a.href === href);
   // it is the post's link, unless a link to another site stands ahead of it in the row: a link list's story
@@ -152,49 +151,13 @@ export function rowFields(f, facts, owner = null, shared = new Set()) {
     if (age && anchors.some((a) => bare(a.href) && under(age, a.href))) link = age;
     else kind = 'author';
   }
-  const author = cleanAuthor(f.author) || pickAuthor(facts.anchors, origin) || owner || null;
-  const discussion = pickDiscussion(anchors, origin, link, dates, own);
-  // Its own page: the conversation's, and its link where the reader or the age says it is the post's (a link only written in the
-  // row may be to another post's page). A row that has lost a shared address says it of whatever on this site is left to it.
-  const age = ageLink(anchors, origin, null, dates), lost = anchors.length < facts.anchors.length;
-  const claims = [discussion, kind === 'post' && sameOrigin(link, origin) && (lost || link === own || link === age) && link].filter(Boolean);
-  return { link, link_kind: kind, picked, discussion, author, claims };
+  const author = cleanAuthor(f.author) || pickAuthor(anchors, origin) || owner || null;
+  return { link, link_kind: kind, picked, discussion: pickDiscussion(anchors, origin, link, dates, own), author };
 }
 
-// An address that different posts of one list give as their own page (an archive behind each date) is nobody's own page: the
-// post keeps its next best address, and no discussion. Only rows of one reading are held against each other, and two are
-// different posts only on something both say and say differently: the link to another site, or the first words. What one of
-// them lacks is no evidence: a later reading may show a post bare (barefeed's own card, where the finder took our layer for
-// the list, stripped real addresses when it was held against the page's row). One of these per list, kept as long as it is
-// read: a condemned address stays condemned. A day page with one post in one reading and one in a later one stays both
-// posts', and a paper prints one of them.
-// -> (rows, build) -> build(row, shared) of every row -> { post, claims, picked, scope? }, built again until no post claims a
-// shared address. scope: rows of different scopes are not held against each other.
-export function sharedPages() {
-  const shared = new Set();
-  const differ = (a, b) => (!!a.out && !!b.out && a.out !== b.out) || (!!a.words && !!b.words && a.words !== b.words);
-  return (rows, build) => {
-    let out, size;
-    do {
-      size = shared.size;
-      out = rows.map((r) => build(r, shared));
-      const claimed = new Map();
-      for (const { post, claims, picked, scope = '' } of out) {
-        for (const address of claims) {
-          const row = { out: picked && !sameOrigin(picked, new URL(address).origin) ? picked : null, words: flat(post.text).slice(0, 120) };
-          const key = `${scope} ${address}`, others = claimed.get(key) || [];
-          if (others.some((other) => differ(other, row))) shared.add(address);
-          claimed.set(key, [...others, row]);
-        }
-      }
-    } while (shared.size > size);
-    return out;
-  };
-}
-
-// f = readFields result, facts = f.facts, owner = the profile page's name or null, row = its rowFields
-export function buildDomPost(site, f, facts, origin, owner = null, row = rowFields(f, { origin, ...facts }, owner)) {
-  const { link, link_kind: kind, picked, discussion, author } = row;
+// f = readFields result, facts = f.facts, owner = the profile page's name or null
+export function buildDomPost(site, f, facts, origin, owner = null) {
+  const { link, link_kind: kind, picked, discussion, author } = rowFields(f, { origin, ...facts }, owner);
   const { time, time_text } = pickTime(f.time, facts.dates, facts.segs);
   const { images, stills } = splitPictures(f.images, f.posters);
   // other links in the item (tags, domain, comment count, channel names) are metadata, not post text; the words of the link

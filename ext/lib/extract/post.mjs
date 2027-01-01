@@ -88,10 +88,10 @@ function body(text, segs, author, own) {
 }
 
 // meta = the page-side reading of this block ({} when there is none)
-export function buildDraft(block, meta, ctx, { site, screenNo, container, shared }) {
+export function buildDraft(block, meta, ctx, { site, screenNo, container }) {
   const m = meta || {};
   // writer and addresses as the DOM finder takes them too (dom-post.mjs); a row with no address of its own keeps the writer's
-  const row = m.facts ? rowFields(m, m.facts, null, shared) : null, own = row && (m.link || m.headLink) ? row : null;
+  const row = m.facts ? rowFields(m, m.facts) : null, own = row && (m.link || m.headLink) ? row : null;
   const link = own ? own.link : m.link || m.authorHref || null;
   const { images, stills } = splitPictures(m.images, m.posters);
   const author = row ? row.author : cleanAuthor(m.author);
@@ -99,7 +99,6 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container, shared
     ref: block.ref, screen: screenNo, container,
     // flags: read by the filters, never published
     ad: adMarker(block), heading: firstHeading(block), context: ctx ? ctx.line : null, notFollowed: notFollowed(block),
-    claims: own?.claims || [], picked: own?.picked || null,   // for sharedPages, never published
     contextOnly: !!(ctx && ctx.only), fallbackText: textOf(block).slice(0, 200),
     // fields
     author, ...body(postText(block, author, ctx && !ctx.only ? ctx.hdr : null, m.segs, m.link || m.headLink, !!m.time), m.segs, author, m.link ? [m.link] : []),
@@ -115,7 +114,7 @@ export function buildDraft(block, meta, ctx, { site, screenNo, container, shared
 
 // Draft that passed the filters -> post. The diagnosis only matters when there is no post link.
 export function publish(d) {
-  const { ad, fallbackText, contextOnly, heading, context, notFollowed, claims, picked, ...post } = d;
+  const { ad, fallbackText, contextOnly, heading, context, notFollowed, ...post } = d;
   post.text = post.text || fallbackText;
   if (post.link_kind === 'post') delete post.dbg;
   return post;

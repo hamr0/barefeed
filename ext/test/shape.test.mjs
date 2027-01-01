@@ -115,19 +115,14 @@ test('session: a learned container that left the page is found again', { skip: s
   assert.equal(r.posts.length, 6);
 });
 
-test('session: while the learned list is empty or gone, a side box that stood beside it is not read in its place', { skip: skipChromium }, async () => {
-  const box = `<div><ol>${list(5, 100)}</ol></div>`;
-  const full = page(`<div><ul>${list(8)}</ul></div>${box}`);
-  for (const while_loading of ['<ul></ul>', '<p>Loading</p>']) {
-    let cur = full;
-    const s = createShapeSession({ site: 'demo', base: BASE, readShape: async (o) => runInPage(cur, shapeExpression(o), { base: BASE }) });
-    assert.equal((await s.read()).posts.length, 8);
-    const learned = s.learned.ids;
-    cur = page(`<div>${while_loading}</div>${box}`);
-    for (let i = 0; i < 2; i++) assert.equal((await s.read()).posts.length, 0, while_loading);
-    assert.equal(s.learned.ids, learned, while_loading);
-    cur = page(`<div><ul>${list(11)}</ul></div>${box}`);
-    assert.deepEqual((await s.read()).posts.map((p) => p.link), [9, 10, 11].map((n) => `https://site.test/p/${n}`), while_loading);
+test('session: a line appears above the list and moves it down, a side box after it: the list is read on', { skip: skipChromium }, async () => {
+  const box = `<ol>${list(5, 100)}</ol>`;
+  let cur = page(`<main><ul>${list(8)}</ul>${box}</main>`);
+  const s = createShapeSession({ site: 'demo', base: BASE, readShape: async (o) => runInPage(cur, shapeExpression(o), { base: BASE }) });
+  assert.equal((await s.read()).posts.length, 8);
+  for (const [n, from] of [[14, 9], [20, 15]]) {
+    cur = page(`<main><p>New posts above</p><ul>${list(n)}</ul>${box}</main>`);
+    assert.deepEqual((await s.read()).posts.map((p) => p.link), Array.from({ length: 6 }, (_, k) => `https://site.test/p/${from + k}`));
   }
 });
 
@@ -135,7 +130,7 @@ test("barefeed's own layer is never looked into: not by the whole-page search, n
   const add = (mark) => `const h = document.createElement('div'); h.id = 'barefeed-layer'; ${mark} document.documentElement.appendChild(h); h.attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(`<ul>${list(6)}</ul>`)};`;
   const found = (mark, opts = {}) => runInPage(page(''), `(() => { ${add(mark)} return ${shapeExpression({ base: BASE, ...opts })}; })()`, { base: BASE }).found;
   assert.equal(found("h.dataset.barefeed = '';"), 0);
-  assert.equal(found("h.dataset.barefeed = '';", { learned: { ids: '2/#/0', how: 'sig', beside: [] } }), 0);
+  assert.equal(found("h.dataset.barefeed = '';", { learned: { ids: '2/#/0', how: 'sig' } }), 0);
   assert.equal(found(''), 6);   // a page's own element that happens to use the id is read
 });
 

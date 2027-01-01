@@ -357,17 +357,14 @@ export function findShape(document, opts = {}) {
 }
 
 // Page-side: find the feed (or look again at a learned one), read the items not read before. JSON out.
-//   opts: { base, learned: { ids, how, beside: [ids of the other lists on the page then] } | null, seen: [key], max, read: false }   (find / readFields are passed in: this function is stringified too)
+//   opts: { base, learned: { ids, how } | null, seen: [key], max, read: false }   (find / readFields are passed in: this function is stringified too)
 //   -> { learned, found, container, layout, candidates: [{ path, items, layout, withLink, withTime, withImage }],
 //        items: [{ key, fields }] (unseen only, fields = readFields result with facts), owner }
 export function readShape(find, read, opts = {}) {
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const { storyHeads: heads, HEADINGS: headings, ART: art } = read('helpers', { base: opts.base });
   let cands = opts.learned ? find(document, { only: opts.learned, heads, headings, art }) : [];
-  // The learned list is not where it was (moved, or gone for a moment while the next rows load): look at the whole page again.
-  // A list that stood beside it when it was learned (a side box, a menu) is never taken in its place: then this read finds
-  // nothing, and the next one looks at the learned address again.
-  if (!cands.length) cands = find(document, { heads, headings, art }).filter((c) => !opts.learned?.beside.includes(c.ids));
+  if (!cands.length) cands = find(document, { heads, headings, art });
   const top = cands[0];
   const meta = (sel) => { const m = document.querySelector(sel); return m ? squash(m.getAttribute('content')) : ''; };
   // a profile page (og:type "profile": a YouTube channel) has one owner: its name is the author of items that show none
@@ -381,7 +378,7 @@ export function readShape(find, read, opts = {}) {
     const hrefs = els.flatMap((e) => Array.from(e.querySelectorAll('a[href]'))).map((a) => a.getAttribute('href')).filter((h) => h && !/^(#|javascript:)/i.test(h) && h !== '/').slice(0, 3);
     return squash(els.map((e) => e.textContent).join(' ')).slice(0, 300) + '|' + hrefs.join('|');
   };
-  out.learned = top.ids != null ? { ids: top.ids, how: top.how, key: top.key, beside: opts.learned ? opts.learned.beside : cands.slice(1).map((c) => c.ids) } : null;
+  out.learned = top.ids != null ? { ids: top.ids, how: top.how, key: top.key } : null;
   out.container = top.path;
   out.layout = top.layout;
   // lead items: siblings of the container (outside it) that look like its items: same tag, a class most items carry, a link,

@@ -2131,18 +2131,6 @@ for (const [engine, skip, read] of [['Chromium', skipChromium, (h) => runInPage(
   });
 }
 
-// A list in the window that grows a row at a time, each row a link to another site under a date that leads to one day page.
-const dayRow = `(n) => '<li><a href="/day/0504"><time datetime="2026-05-04T10:00:00Z">' + (1 + n % 20) + ' hours ago</time></a> <a href="https://other.example/story-' + n + '">Invented story number ' + n + ' about the tides</a> <span>by someone ' + n + '</span></li>'`;
-const dayList = doc('<style>li{margin-bottom:40px}</style>', `<ul></ul><script>
-const row = ${dayRow}, list = document.querySelector('ul'); let n = 0; const add = () => list.insertAdjacentHTML('beforeend', row(n++)); while (n < 25) add();
-setInterval(() => { if (scrollY > 0 && innerHeight + scrollY >= document.body.scrollHeight - 200 && n < 80) add(); }, 5);
-</script>`);
-test('load more over a day page every date leads to: every post keeps its own story', { skip: skipChromium || skipBuild }, () => {
-  const o = runInPage(dayList, scenario(`${press} await press(); out.links = L.state.posts.map((p) => p.link); out.talk = L.state.posts.filter((p) => p.discussion).length;`), { base: 'https://feed.test/', stripScripts: false });
-  assert.ok(o.links.length >= 75, `posts ${o.links.length}`);
-  assert.deepEqual([new Set(o.links).size, o.links.filter((l) => !/^https:\/\/other\.example\/story-/.test(l)).length, o.talk], [o.links.length, 0, 0]);
-});
-
 // A link list whose "load more" button takes its rows away to load others, as a single-page site does, and puts them back with
 // the next ones at the next press (the same stories, their comment counts moved on). While the list is empty the finder finds
 // no list on the page and takes barefeed's own cards, bare of words, for one.
@@ -2153,18 +2141,14 @@ const fill = (to, c) => { list.innerHTML = Array.from({ length: to }, (_, n) => 
 fill(12, 3);
 document.querySelector('button').onclick = () => { presses++; if (presses === 1) list.replaceChildren(); else if (presses === 2) fill(18, 4); };
 </script>`);
-const sideBox = '<div class="side"><ol>' + Array.from({ length: 6 }, (_, i) => `<li><a href="/side/${i}">Invented side box entry number ${i} about the quay</a> <p>A few invented words under side entry ${i}.</p></li>`).join('') + '</ol></div>';
-const besideSideBox = reloadingList.replace('<ul></ul>', '<ul></ul>' + sideBox);
-// the same, and the list's own element is taken out while it loads, a line of text in its place
-const replacedList = besideSideBox.replace('<ul></ul>', '<div id="wrap"><ul></ul></div>').replace('if (presses === 1) list.replaceChildren(); else if (presses === 2) fill(18, 4);', "const wrap = document.getElementById('wrap'); if (presses === 1) wrap.innerHTML = '<p>Loading</p>'; else if (presses === 2) { wrap.replaceChildren(list); fill(18, 4); }");
-for (const [name, html] of [['', reloadingList], [', a side box on the page', besideSideBox], [', its element replaced, a side box on the page', replacedList]]) {
-  test(`load more over a list that empties while it loads its next rows${name}: every story stands once, with its own page and text, and the list is read on`, { skip: skipChromium || skipBuild }, () => {
-    const o = runInPage(html, scenario(`${press} await press(); out.rows = L.state.posts.map((p) => [p.link, p.discussion || '', p.text.split('\\n')[0]]); out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://feed.test/', stripScripts: false });
-    assert.deepEqual(o.rows.map((r) => r.slice(0, 2).find((u) => /^https:\/\/feed\.test\/post\/\d+$/.test(u)) || r[0]), Array.from({ length: 18 }, (_, n) => `https://feed.test/post/${n}`));
-    assert.deepEqual([o.cards, o.rows.filter((r) => !r[2]).length], [18, 0]);
-  });
-}
-
+const emptied = () => runInPage(reloadingList, scenario(`${press} await press(); out.rows = L.state.posts.map((p) => [p.link, p.discussion || '', p.text.split('\\n')[0]]); out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://feed.test/', stripScripts: false });
+test('load more over a list that empties while it loads its next rows: every story stands once, with its own page and text, and the list is read on', { skip: skipChromium || skipBuild }, () => {
+  const o = emptied();
+  // a story's own page is among its two addresses, whichever the row's link is
+  const own = o.rows.map((r) => r.slice(0, 2).find((u) => /^https:\/\/feed\.test\/post\/\d+$/.test(u)) || r[0]);
+  assert.deepEqual(own, Array.from({ length: 18 }, (_, n) => `https://feed.test/post/${n}`));
+  assert.deepEqual([o.cards, o.rows.filter((r) => !r[2]).length], [18, 0]);
+});
 // shape.mjs writes the layer's marks out again (it is sent into the page as text): this is what fails when they part from draw.mjs's
 test('the finder looks at the page with the layer on it and finds no list in the layer', { skip: skipChromium || skipBuild }, async () => {
   const { shapeExpression } = await import('../lib/extract/shape.mjs');

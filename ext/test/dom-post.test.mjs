@@ -2,9 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickLink, pickDiscussion, pickAuthor, pickTime, relativeTime, buildDomPost } from '../lib/extract/dom-post.mjs';
 import { domRoute } from '../lib/extract/pipeline.mjs';
-import { createShapeSession } from '../lib/extract/shape-session.mjs';
-import { createFeedSession } from '../lib/extract/index.mjs';
-import { namesOf } from '../lib/paper/store.mjs';
 
 const O = 'https://news.test';
 const a = (text, href, extra = {}) => ({ text, href, heading: false, title: '', cls: '', ...extra });
@@ -156,133 +153,13 @@ test('domRoute: a discussion address shared by several posts is left out', () =>
   assert.deepEqual(shared.map((p) => p.discussion), [undefined, undefined, `${T}/post/3`]);
 });
 
-// ---------- a page several posts share ----------
-// invented rows of one list, each a writer, a link to another site, a date leading to one shared day page, and some words
-const DAY = `${T}/day/0504`;
-const outside = (n) => a(`A long headline about invented story number ${n} and its tides`, `https://other.test/story-${n}`);
-const who = (n) => a(`writer${n}`, `${T}/users/writer${n}`);
-const piece = (t, b) => ({ t, b });
-const archiveRow = (n, order, extra = {}) => {
-  const day = a(`${n} hours ago`, DAY), links = order === 'date first' ? [who(n), day, outside(n)] : [who(n), outside(n), day];
-  return { images: [], posters: [], files: [], time: null, link: DAY, facts: { anchors: links, segs: links.map((l, i) => piece(l.text, i)).concat(piece(`Some words of my own about invented thing number ${n}.`, 3)), dates: [] }, ...extra };
-};
-// a text post: nothing but its words tells it apart
-const textRow = (n) => ({ images: [], posters: [], files: [], time: null, link: DAY, facts: { anchors: [a('2 hours ago', DAY)], segs: [piece(`Invented remark number ${n} about the quay`, 0)], dates: [] } });
-const known = (posts) => posts.map((p) => [p.link_kind === 'post' ? p.link : null, p.discussion]);
-const apart = (posts) => { const names = posts.flatMap((p) => namesOf(p)); return new Set(names).size === names.length; };
-const OWN_OUT = (...n) => n.map((i) => [`https://other.test/story-${i}`, undefined]);
-
-test('a day page every date leads to is no post’s own page: each keeps the outside link it carries, date before it or after', () => {
-  for (const order of ['date first', 'date last']) {
-    const { posts } = domRoute('s', { items: [1, 2, 3, 4, 5, 6].map((n) => ({ fields: archiveRow(n, order) })) }, T);
-    assert.deepEqual(known(posts), OWN_OUT(1, 2, 3, 4, 5, 6), order);
-    assert.ok(apart(posts), order);
-  }
-});
-
-test('the same row twice keeps its own address and is one post; text posts under one day page are told apart by their words', () => {
-  for (const order of ['date first', 'date last']) {
-    const { posts } = domRoute('s', { items: [1, 1].map((n) => ({ fields: archiveRow(n, order) })) }, T);
-    assert.equal(posts.length, 1, order);
-    assert.ok([posts[0].link, posts[0].discussion].includes(DAY), order);
-  }
-  const { posts } = domRoute('s', { items: [1, 2].map((n) => ({ fields: textRow(n) })) }, T);
-  assert.deepEqual(known(posts), [[null, undefined], [null, undefined]]);
-  assert.deepEqual(posts.map((p) => /number \d/.exec(p.text)[0]), ['number 1', 'number 2']);
-});
-
-test('the same post read again with a card that came late, or without one, keeps its own address', () => {
-  const its = `${T}/post/3`, row = (...more) => ({ fields: { images: [], posters: [], time: null, link: its, facts: { anchors: [a('2 hours ago', its), ...more], segs: [piece('The first invented post', 0)], dates: [] } } });
-  const card = outside(1);
-  for (const items of [[row(), row(card)], [row(card), row()]]) {
-    const { posts } = domRoute('s', { items }, T);
-    assert.ok(posts.every((p) => [p.link, p.discussion].includes(its)), JSON.stringify(known(posts)));
-  }
-});
-
-test('a site page every row is left with, once the day page is gone, is nobody’s either', () => {
-  const rows = [1, 2].map((n) => { const r = textRow(n); r.facts.anchors.unshift(a('harbour news section', `${T}/section/harbour`)); return { fields: r }; });
-  assert.deepEqual(known(domRoute('s', { items: rows }, T).posts), [[null, undefined], [null, undefined]]);
-});
-
-test('a row that only links another post’s page does not take that page from it', () => {
-  const its = `${T}/post/3`, mine = `${T}/post/4`;
-  const row = (own, anchors, words) => ({ fields: { images: [], posters: [], time: null, link: own, facts: { anchors, segs: [piece(words, 0)], dates: [] } } });
-  const { posts } = domRoute('s', { items: [row(its, [a('2 hours ago', its)], 'The first invented post'), row(mine, [a('1 hour ago', mine), a('what was said before about the tides', its)], 'A reply to it')] }, T);
-  assert.deepEqual(posts.map((p) => p.link), [its, mine]);
-});
-
-// A link post as a link list shows it: a headline on the post's own page, the site it links to, the comment count. And the
-// same post shown bare: the two addresses, no words (barefeed's own card, read where the list was gone while it loaded).
-const PAGE = (n) => `${T}/post/${n}`;
-const site = (n) => a('other.test', `https://other.test/story-${n}`);
-const listed = (n) => ({ images: [], posters: [], files: [], time: null, link: PAGE(n), facts: { anchors: [who(n), a(`Invented headline number ${n} about the harbour`, PAGE(n), { heading: true }), site(n), a('12 comments', PAGE(n))], segs: [piece(`Invented headline number ${n} about the harbour`, 0), piece('other.test', 1)], dates: [] } });
-const bare = (n) => ({ images: [], posters: [], files: [], time: null, link: PAGE(n), facts: { anchors: [site(n), a('Comments', PAGE(n))], segs: [], dates: [] } });
-const ownPage = (posts) => posts.map((p) => [p.link, p.discussion].find((u) => u?.startsWith(`${T}/post/`)) || null);
-
-test('a post read again bare, with no words and the outside link now first, keeps its own page: nothing it lacks is evidence', async () => {
-  const batches = [[1, 2, 3].map((n) => ({ key: n, fields: listed(n) })), [1, 2, 3].map((n) => ({ key: `bare ${n}`, fields: bare(n) })), [4, 5].map((n) => ({ key: n, fields: listed(n) }))];
-  const first = domRoute('s', { items: [1, 2, 3].map((n) => ({ fields: listed(n) })) }, T);
-  assert.deepEqual(ownPage(first.posts), [1, 2, 3].map(PAGE));
-  const s = createShapeSession({ site: 's', base: `${T}/`, pages: first.pages, readShape: async () => ({ items: batches.shift(), found: 3 }) });
-  await s.read();
-  assert.deepEqual(ownPage((await s.read()).posts), [1, 2, 3].map(PAGE));
-  assert.deepEqual(ownPage((await s.read()).posts), [4, 5].map(PAGE));
-});
-
-test('a condemned address takes nothing from the rows of that list whose own addresses are theirs alone', () => {
-  const story = `${T}/story/3`, headed = { images: [], posters: [], files: [], time: null, link: story, facts: { anchors: [a('Invented headline number 3 about the harbour', story, { heading: true }), a('12 comments', `${story}/comments`)], segs: [piece('Invented headline number 3 about the harbour', 0)], dates: [] } };
-  const linked = { images: [], posters: [], files: [], time: null, facts: { anchors: [outside(4), a('12 comments', PAGE(4))], segs: [piece(outside(4).text, 0)], dates: [] } };
-  const { posts } = domRoute('s', { items: [archiveRow(1, 'date first'), archiveRow(2, 'date first'), headed, linked].map((fields) => ({ fields })) }, T);
-  assert.deepEqual(known(posts), [...OWN_OUT(1, 2), [story, undefined], [`https://other.test/story-4`, PAGE(4)]]);
-});
-
-test('the same post twice in one list, one copy cut short after a long start, keeps its own page', () => {
-  const words = 'Invented remark about the quay and the tide tables, said again and again so that it runs on well past the first hundred and twenty letters of the post, and on past that to the far end';
-  const row = (t) => ({ fields: { images: [], posters: [], files: [], time: null, link: PAGE(1), facts: { anchors: [a('2 hours ago', PAGE(1))], segs: [piece(t, 0)], dates: [] } } });
-  const { posts } = domRoute('s', { items: [row(words), row(`${words.slice(0, 170)}…`)] }, T);
-  assert.deepEqual(posts.map((p) => p.link), [PAGE(1)]);
-});
-
-test('the tree finder holds rows against each other within one list only: a side box does not take a post’s page', async () => {
-  const list = (ref, name, n) => [`  - ${name} [ref=${ref}]`, ...Array.from({ length: n }, (_, i) => [`    - listitem [ref=${ref * 100 + i}]`, `      - StaticText "Invented line number ${i + 1} of the ${name} list, long enough to read as a post of its own." [ref=${ref * 100 + i + 50}]`, `      - link "2 hours ago" [ref=${ref * 100 + i + 70}]`]).flat()].join('\n');
-  const fetchFields = async (reqs) => reqs.map((r) => {
-    const n = (r.ref % 100) + 1, side = r.ref >= 300;
-    return { ref: r.ref, images: [], posters: [], files: [], time: null, link: PAGE(n), facts: { origin: T, anchors: [a('2 hours ago', PAGE(n))], dates: [] }, segs: undefined, author: side ? 'box' : null };
-  });
-  const s = createFeedSession({ site: 's', fetchFields });
-  await s.read(['- main [ref=1]', list(2, 'list', 5), list(3, 'group', 4)].join('\n'), 0);
-  assert.deepEqual(s.result().kept.map((p) => p.link), [1, 2, 3, 4, 5].map(PAGE));
-});
-
-test('a day page condemned once stays condemned after Load more; one post to a reading, each keeps it, the accepted limit', async () => {
-  for (const order of ['date first', 'date last']) {
-    // one post to a reading: nothing in any of them says the page is shared
-    const batches = [[1], [2], [3]];
-    const s = createShapeSession({ site: 's', base: `${T}/`, readShape: async () => ({ items: batches.shift().map((n) => ({ key: n, fields: archiveRow(n, order) })), found: 1 }) });
-    const alone = [...(await s.read()).posts, ...(await s.read()).posts, ...(await s.read()).posts];
-    assert.ok(alone.every((p) => [p.link, p.discussion].includes(DAY)), order);
-    // and from the reading the page was first read with
-    const first = domRoute('s', { items: [1, 2].map((n) => ({ fields: archiveRow(n, order) })) }, T);
-    const next = createShapeSession({ site: 's', base: `${T}/`, pages: first.pages, readShape: async () => ({ items: [{ key: 7, fields: archiveRow(7, order) }], found: 1 }) });
-    assert.deepEqual(known((await next.read()).posts), OWN_OUT(7), order);
-  }
-});
-
-test('the tree finder, over screens and Load more reads: the same rule, the same addresses as the DOM finder', async () => {
-  const tree = (n) => ['- main [ref=1]', '  - feed [ref=2]', ...Array.from({ length: n }, (_, i) => [`    - article [ref=${10 * (i + 1)}]`, `      - StaticText "Some words of my own about invented thing number ${i + 1}." [ref=${10 * (i + 1) + 1}]`]).flat()].join('\n');
-  for (const order of ['date first', 'date last']) {
-    const fetchFields = async (reqs) => reqs.map((r) => { const f = archiveRow(r.ref / 10, order); return { ref: r.ref, ...f, facts: { ...f.facts, origin: T, segs: undefined } }; });
-    const s = createFeedSession({ site: 's', fetchFields });
-    await s.read(tree(3), 0);
-    assert.deepEqual(known(s.result().kept), OWN_OUT(1, 2, 3), order);
-    const more = await s.read(tree(4), 1);
-    assert.deepEqual(known(more.posts), OWN_OUT(4), order);
-    assert.ok(!('claims' in more.posts[0]) && !('picked' in more.posts[0]));
-    // two rows first, the rest one at a time: what the first reading condemned stays condemned
-    const t = createFeedSession({ site: 's', fetchFields });
-    await t.read(tree(2), 0);
-    await t.read(tree(3), 1);
-    assert.deepEqual(known(t.result().kept), OWN_OUT(1, 2, 3), order);
-  }
+// invented rows of one list: a post that stands twice on the page, the second time in other words
+test('domRoute: one post standing twice with different words keeps its own address both times it is read', () => {
+  const st = (n) => `${T}/story/${n}`, headed = (n, title, ...more) => ({ fields: { images: [], posters: [], time: null, headLink: st(n), facts: { anchors: [a(title, st(n), { heading: true })], segs: [title, ...more].map((t, b) => ({ t, b })), dates: [] } } });
+  const social = (n, body) => ({ fields: { images: [], posters: [], time: null, link: `${T}/ann/${n}`, author: 'ann', facts: { anchors: [a('ann', `${T}/ann`), a('2h', `${T}/ann/${n}`)], segs: ['ann', '2h', body].map((t, b) => ({ t, b })), dates: [] } } });
+  const links = (items) => domRoute('s', { items }, T).posts.map((p) => [p.link_kind, p.link]);
+  const front = [headed(1, 'Harbour bridge to close for a month', 'Top story of the morning'), headed(2, 'Ferry timetable changes from spring'), headed(1, 'Harbour bridge to close for a month', 'Most read this week')];
+  assert.deepEqual(links(front), [1, 2].map((n) => ['post', st(n)]));
+  const feed = [social(1, 'We are closing the slipway for repairs from Monday until further notice, use the north one.'), social(2, 'The tide tables for spring are up on the board now.'), social(1, 'We are closing the slipway for repairs from… Show more')];
+  assert.deepEqual(links(feed), [1, 2].map((n) => ['post', `${T}/ann/${n}`]));
 });
