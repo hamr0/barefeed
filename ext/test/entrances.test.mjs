@@ -66,8 +66,8 @@ test('read: a failed one is visible, on the toolbar button and the address bar b
   }
 });
 
-test('manifest: 1.0.0, the two buttons, one shortcut without B, no new permission, the popup and font files exist', () => {
-  assert.equal(manifest.version, '1.0.0');
+test('manifest: 2.0.0, the two buttons, one shortcut without B, no new permission, the popup and font files exist', () => {
+  assert.equal(manifest.version, '2.0.0');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.page_action.show_matches, ['http://*/*', 'https://*/*']);
