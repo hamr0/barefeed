@@ -498,7 +498,7 @@ export async function run({ t0 = Date.now(), settleMs = 900, target = TARGET, ca
     let idle = 0, why = '', controls = 0, cut = '';   // cut: it ended for a reason of the loading, not of the page
     try {
       if (route === 4 && !s.shapeSession) {   // first time: learn what is on the page now, so only later items count as new
-        s.shapeSession = createShapeSession({ site, base, readShape: async (o) => readShape(findShape, readFields, o) });
+        s.shapeSession = createShapeSession({ site, base, pages: s.page.dom.pages, readShape: async (o) => readShape(findShape, readFields, o) });
         await apart(() => s.shapeSession.read());
       }
       while (!s.closed) {

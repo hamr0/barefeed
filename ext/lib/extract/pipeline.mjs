@@ -8,7 +8,7 @@
 //     readShape(opts)   -> readShape result                          (shape.mjs, shapeExpression)
 import { createFeedSession } from './index.mjs';
 import { AD_RE, headerLine, contextKind, isFollowControl } from './filters.mjs';
-import { buildDomPost } from './dom-post.mjs';
+import { buildDomPost, rowFields, sharedPages } from './dom-post.mjs';
 import { normPost, splitNonPosts, headlineLinked } from './normalize.mjs';
 import { chooseRoute } from './route.mjs';
 import { buildStats } from './stats.mjs';
@@ -29,9 +29,10 @@ async function treeRoute(site, trees, fetchFields) {
 }
 
 // Route 4: the DOM finder's items -> posts. Same ad / activity filters as route 3, read from the item's own text lines.
-export function domRoute(site, shape, origin) {
+// pages = the list's sharedPages; it is returned, for later reads of the same list.
+export function domRoute(site, shape, origin, pages = sharedPages()) {
   const drops = { ads: 0, social: 0, repost: 0, notfollowed: 0, offcolumn: 0, unlabelled: 0 };
-  const posts = [], seen = new Set();
+  const rows = [], posts = [], seen = new Set();
   for (const { fields: f } of shape.items) {
     if (!f || f.missing) continue;
     const segs = f.facts.segs, short = segs.filter((s) => s.t.length <= 80);
@@ -39,17 +40,19 @@ export function domRoute(site, shape, origin) {
     const ctx = short.find((s) => headerLine(s.t, !!s.head || !!s.path?.some((x) => x.k === 'h'), segs.slice(0, segs.indexOf(s)).filter((b) => !b.sr).map((b) => b.t), !!s.path?.some((x) => x.k === 'a')));
     if (ctx) { drops[contextKind(ctx.t) === 'repost' ? 'repost' : 'social']++; continue; }
     if (f.facts.controls?.some((c) => isFollowControl(c.name, c.button))) { drops.notfollowed++; continue; }
-    const p = normPost(buildDomPost(site, f, f.facts, origin, shape.owner), 4);
+    rows.push(f);
+  }
+  const built = pages(rows, (f, shared) => {
+    const row = rowFields(f, { origin, ...f.facts }, shape.owner, shared);
+    return { post: normPost(buildDomPost(site, f, f.facts, origin, shape.owner, row), 4), claims: row.claims, picked: row.picked };
+  });
+  for (const { post: p } of built) {
     const key = p.link || p.text;
     if (seen.has(key)) continue;
     seen.add(key);
     posts.push(p);
   }
-  // a "discussion" address several posts give is no post's own page (an archive behind each date): none of them is known by it
-  const talk = new Map();
-  for (const p of posts) talk.set(p.discussion, (talk.get(p.discussion) || 0) + 1);
-  for (const p of posts) if (talk.get(p.discussion) > 1) delete p.discussion;
-  return { posts, drops };
+  return { posts, drops, pages };
 }
 
 export async function readPage({ site, base, trees, fetchFields, readShape, shapeOpts = {} }) {

@@ -183,3 +183,25 @@ test('a link list: the paper’s story is the same whichever finder read the row
     }
   }
 });
+
+// Rows that each link to another site and whose dates all lead to one page of the site (a day or archive page), the date before
+// the story's link or after it. A row's number is given, so that the same row can stand twice.
+const ARCHIVE = (first) => String.raw`function (i, n) {
+  const day = '<p><a href="/day/0504"><time datetime="2026-05-04T1' + n + ':00:00Z">' + (n + 1) + ' hours ago</time></a></p>';
+  const story = '<p><a href="https://other.example/story-' + n + '">A long headline about invented story number ' + n + ' and its tides</a></p>';
+  return '<article aria-label="post"><a href="/users/writer' + n + '">writer' + n + '</a>' + ${first ? 'day + story' : 'story + day'} + '<p>Some words of my own about invented thing number ' + n + ', long enough to count.</p></article>';
+}`;
+
+test('a day page every date leads to: neither finder takes it for a post’s own page, and every post is known apart', { skip: skipChromium }, () => {
+  for (const first of [true, false]) {
+    const reads = readMixes(ARCHIVE(first), 'https://links.test/', [[0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 2]]);
+    for (const [m, stories] of [[0, [0, 1, 2, 3, 4, 5]], [1, [0, 1, 2, 3, 4]]]) {
+      for (const finder of ['tree', 'dom', 'posts']) {
+        const posts = reads[m][finder], at = `${first ? 'date first' : 'date last'}, ${finder}, mix ${m}`;
+        assert.deepEqual(posts.map((p) => [p.link_kind, p.link, p.discussion]), stories.map((n) => ['post', `https://other.example/story-${n}`, undefined]), at);
+        const all = names(posts).flat();
+        assert.equal(new Set(all).size, all.length, at);
+      }
+    }
+  }
+});

@@ -14,6 +14,7 @@ import { parseTree } from './tree.mjs';
 import { findBlocks, blocksIn, createTracker, observe, chooseContainer, columnCheck } from './find.mjs';
 import { oddOneOut } from './filters.mjs';
 import { buildDraft, contextsOf, skipRef, publish, postKey } from './post.mjs';
+import { sharedPages } from './dom-post.mjs';
 
 export { toMarkdown, postToMarkdown } from './markdown.mjs';
 export { IN_PAGE, readFields } from './page-fields.mjs';
@@ -33,6 +34,7 @@ export function createFeedSession({ site, fetchFields }) {
   const seen = new Set();        // block refs already read from the page
   const returned = new Set();    // post keys already handed out by read()
   const drafts = [];             // every block read, in order
+  const pages = sharedPages();   // addresses several of them give as their own page, over every read
   let learned = null;            // { layer, container }: once set, only this container is looked at
   let screens = 0;
 
@@ -95,10 +97,14 @@ export function createFeedSession({ site, fetchFields }) {
     const fresh = blocks.filter((b) => !seen.has(b.ref));
     const ctxs = contextsOf(fresh);
     const metas = fresh.length ? await fetchFields(fresh.map((b, i) => ({ ref: b.ref, skip: skipRef(ctxs[i]), facts: true }))) : [];
-    fresh.forEach((b, i) => {
-      seen.add(b.ref);
-      drafts.push(buildDraft(b, metas[i], ctxs[i], { site, screenNo, container: containerOf.get(b.ref) }));
+    const built = pages(fresh.map((b, i) => ({ b, meta: metas[i], ctx: ctxs[i] })), ({ b, meta, ctx }, shared) => {
+      const d = buildDraft(b, meta, ctx, { site, screenNo, container: containerOf.get(b.ref), shared });
+      // A row that is no post claims nothing. Blocks of another container (a side box) are not held against the feed's; the
+      // labelled containers of one page are one feed.
+      return { post: d, claims: d.ad || d.context || d.notFollowed ? [] : d.claims, picked: d.picked, scope: layer === 'labels' ? '' : d.container };
     });
+    for (const b of fresh) seen.add(b.ref);
+    drafts.push(...built.map((x) => x.post));
     learn(layer, groups);
     const res = result();
     const posts = res.kept.filter((p) => !returned.has(postKey(p)));

@@ -1,14 +1,16 @@
 // Route 4 session, same idea as createFeedSession (route 3): learn the feed container once, then read only items not read before.
 //
 //   const s = createShapeSession({ site, base, readShape });   // readShape(opts) -> readShape() result, run in the page
+//   (pages = what domRoute returned for an earlier read of this list: the addresses counted as shared so far)
 //   const { posts, found } = await s.read();                    // each call: ONLY posts not returned before
 //   s.result()                                                  // everything so far: { posts, drops }
 //
 // The first read finds the container (shape.mjs) and keeps its address; later reads look at that container only, and the page
 // side skips the items it was told it has seen. If the container is gone from the page, the next read looks again.
 import { domRoute } from './pipeline.mjs';
+import { sharedPages } from './dom-post.mjs';
 
-export function createShapeSession({ site, base, readShape }) {
+export function createShapeSession({ site, base, readShape, pages = sharedPages() }) {
   const origin = new URL(base).origin;
   const seen = [];              // item keys already read
   const posts = [], keys = new Set();
@@ -21,7 +23,7 @@ export function createShapeSession({ site, base, readShape }) {
     if (shape.owner) owner = shape.owner;
     found = Math.max(found, shape.found);
     for (const it of shape.items) seen.push(it.key);
-    const r = domRoute(site, { items: shape.items, owner }, origin);
+    const r = domRoute(site, { items: shape.items, owner }, origin, pages);
     for (const k of Object.keys(drops)) drops[k] += r.drops[k] || 0;
     const fresh = [];
     for (const p of r.posts) {

@@ -115,6 +115,30 @@ test('session: a learned container that left the page is found again', { skip: s
   assert.equal(r.posts.length, 6);
 });
 
+test('session: while the learned list is empty or gone, a side box that stood beside it is not read in its place', { skip: skipChromium }, async () => {
+  const box = `<div><ol>${list(5, 100)}</ol></div>`;
+  const full = page(`<div><ul>${list(8)}</ul></div>${box}`);
+  for (const while_loading of ['<ul></ul>', '<p>Loading</p>']) {
+    let cur = full;
+    const s = createShapeSession({ site: 'demo', base: BASE, readShape: async (o) => runInPage(cur, shapeExpression(o), { base: BASE }) });
+    assert.equal((await s.read()).posts.length, 8);
+    const learned = s.learned.ids;
+    cur = page(`<div>${while_loading}</div>${box}`);
+    for (let i = 0; i < 2; i++) assert.equal((await s.read()).posts.length, 0, while_loading);
+    assert.equal(s.learned.ids, learned, while_loading);
+    cur = page(`<div><ul>${list(11)}</ul></div>${box}`);
+    assert.deepEqual((await s.read()).posts.map((p) => p.link), [9, 10, 11].map((n) => `https://site.test/p/${n}`), while_loading);
+  }
+});
+
+test("barefeed's own layer is never looked into: not by the whole-page search, not at a learned address", { skip: skipChromium }, () => {
+  const add = (mark) => `const h = document.createElement('div'); h.id = 'barefeed-layer'; ${mark} document.documentElement.appendChild(h); h.attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(`<ul>${list(6)}</ul>`)};`;
+  const found = (mark, opts = {}) => runInPage(page(''), `(() => { ${add(mark)} return ${shapeExpression({ base: BASE, ...opts })}; })()`, { base: BASE }).found;
+  assert.equal(found("h.dataset.barefeed = '';"), 0);
+  assert.equal(found("h.dataset.barefeed = '';", { learned: { ids: '2/#/0', how: 'sig', beside: [] } }), 0);
+  assert.equal(found(''), 6);   // a page's own element that happens to use the id is read
+});
+
 test("a slider's slides outside its frame count for nothing: the list on the page wins over it", { skip: skipChromium }, () => {
   const style = '<style>.win{width:800px;overflow:hidden}.track{display:flex;width:5600px}.slide{width:800px;height:500px;flex:none}#latest li{height:70px;width:800px}</style>';
   const slides = Array.from({ length: 7 }, (_, k) => `<div class="slide"><h2><a href="/feat/${k}">Featured invented story ${k} of the slider</a></h2><p>A short standfirst for slide ${k}.</p></div>`).join('');
