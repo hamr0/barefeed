@@ -156,7 +156,8 @@ if (!oursOrEmpty) fail(`${chrome} holds something else, and it would be emptied`
 unpacked(chrome, forChrome);
 fs.writeFileSync(path.join(chrome, 'manifest.json'), JSON.stringify(chromeManifest(manifest), null, 2) + '\n');
 if (chromeOnly) process.exit(0);
-// no folder argument: its manifest is the source's, so a folder pack wrote could not be told from a copy of ext/
+// no folder argument: its manifest is the source's, so a folder pack wrote could not be told from a copy of ext/. Every full run
+// replaces it, and the zips of the same version, without asking: raise the version before a release.
 unpacked(path.join(out, 'firefox'), extension);
 zip(path.join(out, `barefeed-${manifest.version}-firefox.zip`), extension);
 zip(path.join(out, `barefeed-${manifest.version}-chrome.zip`), { ...forChrome, 'manifest.json': path.join(chrome, 'manifest.json') });

@@ -22,6 +22,8 @@ A temporary add-on disappears when Firefox restarts; load it again. Run `node ex
 
 In Chrome 148 or newer: open `chrome://extensions`, turn on Developer mode, press "Load unpacked" and pick `dist/chrome` (without `npm ci`, `node ext/pack.mjs chrome` writes only that folder). Chrome has no address bar button: read a page from the toolbar menu or with Alt+Shift+U.
 
+Updating and moving: press "Reload", do not press "Remove". Reload keeps your followed pages, newspapers and counts. In Firefox, loading the add-on from another folder over the old one keeps them too, but if you press Remove first and then load it, they are gone. In Chrome the add-on's id comes from its folder, so loading it from another folder makes a new add-on that starts empty. The old one keeps its data while it stays installed.
+
 ## Use
 
 1. Open a page and press **Read**: the barefeed button in the address bar, or Alt+Shift+U. Firefox may ask for no permission; it only touches the tab you used it on. A second press closes the reading. On a page it cannot read, the toolbar button shows "N/A" and both buttons say why in their tooltip. Firefox hides the address bar button in windows 600 px wide or narrower; the popup and the shortcut stay.
@@ -79,7 +81,7 @@ By default only the pill says how the page was read: **Page**, **RSS**, **Articl
 - Kept in `storage.local` under the one key `stats`: a version number and, per month and per site (host without "www."), numbers only. Never post text, titles, names, addresses or paths. Nothing from private windows. Months older than 12 are dropped. Only the background script (`bg.js`) writes it.
 - A reading is one press of the button. "Load more" adds to the same reading. Switching between page and feed view adds nothing.
 - Failed: nothing usable was read, or the self-check failed and no feed replaced the page reading. Drops of a page reading that the feed replaced are not counted.
-- The counts stay over an add-on "Reload" and over a Firefox restart (measured in a throwaway profile, Firefox 162). What "Remove" on the add-on does to them was not checked.
+- The counts stay over an add-on "Reload" and over a Firefox restart (measured in a throwaway profile, Firefox 162). Pressing "Remove" on the add-on and loading it again loses them (see Load in Firefox).
 
 ## The caption
 
