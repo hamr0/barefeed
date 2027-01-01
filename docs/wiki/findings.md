@@ -1183,3 +1183,8 @@ Three ways a paper could lose real stories, all found by a review on invented pa
 - **A side-list rule was tried and taken out (2027-01-01).** During that empty moment the search can take a side box, learn it and stay on it (open; 1.0.0 does the same; on lemmy.ca the empty moments seen found no other list). The rule refused any list that had stood beside the learned one, but it knew lists by their place in the page: once the page moved, the real list was the one refused.
 - **Lesson.** Unit tests, the full suite and the saved pages were green for both rules; only a real page, or a page built to move or repeat itself, showed what they broke.
 - **Seen in passing, older, open.** Firefox sometimes stops barefeed's script for running too long ("Script terminated by timeout"), and loading ends there: one lemmy.ca paper came out at 2 of 12 pages with no reason stored. The warning also stands in earlier builds' runs, at other lines.
+
+## 2027-01-01: branch review of the Chrome branch, two small faults left open
+
+- **A document with no `<body>`.** `setApart` (article.mjs) reads `live.body` unchecked, so Read on such a document (an XML or SVG file) says "barefeed failed on this page" with a TypeError instead of that it cannot read the page. Reproduced in headless Chromium on an invented page with its body removed, old source against this branch; no real XML or SVG file was opened.
+- **Titles shaped like addresses.** The self-check counts a line such as "v1.4.0", "Node.js" or "README.md" as a web address, so a list whose posts say only that reads as posts with no text. Shown by calling the check on invented posts; not tried on a page, and the DOM finder already dropped such lines before this branch.
