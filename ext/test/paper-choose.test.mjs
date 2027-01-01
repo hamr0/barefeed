@@ -106,12 +106,18 @@ test('pool: every job has ended before a failure is passed on', async () => {
 test('the same writer and headline, or words, on one site is one story; no writer, another link or another site is not', async () => {
   const p = (n, o) => ({ author: 'ada_fern', headlines: 1, link: `https://forum.example/c/${n}/t`, link_kind: 'post', images: [], videos: [], blocks: null, ...o });
   const head = 'My invented tide clock is finished', spelt = 'https://forum.example/c';
+  // over one link to another site, written in the post; its own address is its own page
+  const carried = (n, words, extra = {}) => p(n, { blocks: [...words.split('\n').map((t) => ({ tag: 'p', runs: [t] })), { tag: 'p', runs: [{ k: 'a', href: 'https://a.example/clock', c: ['the plans'] }] }], text: `${words}\nthe plans`, ...extra });
   const cases = {
-    'one headline, other words': [[p(1, { text: `${head}\nPosted to the makers.` }), p(2, { text: `${head}\nPosted to the sailors.` })], 1],
+    'one headline, other words': [[p(1, { text: `${head}\nPosted to the makers.` }), p(2, { text: `${head}\nPosted to the sailors.` })], 2],
     'one copy read without its headline': [[p(1, { text: `${head}\nIt took a month.` }), p(2, { headlines: 0, text: `${head}\nIt took a month.\nada_fern` })], 1],
-    'the same short words, no headline': [[p(1, { headlines: 0, text: 'Yes, today.' }), p(2, { headlines: 0, text: 'Yes, today.' })], 1],
+    'the same short words, no headline': [[p(1, { headlines: 0, text: 'Yes, today.' }), p(2, { headlines: 0, text: 'Yes, today.' })], 2],
+    'the same short words, the same picture': [[p(1, { headlines: 0, text: 'Look.', images: ['https://img.example/a.jpg'] }), p(2, { headlines: 0, text: 'Look.', images: ['https://img.example/a.jpg'] })], 1],
+    'one outside link and headline, other words': [[carried(1, `${head}\nPosted to the makers.`), carried(2, `${head}\nPosted to the sailors.`)], 1],
+    'one outside link, the title spelled in each address': [[carried(1, `${head}\nPosted to the makers.`, { headlines: 0, link: `${spelt}/1/my_invented_tide_clock` }), carried(2, `${head}\nPosted to the sailors.`, { headlines: 0, link: `${spelt}/2/my_invented_tide_clock` })], 1],
+    'one outside link and words, no headline': [[carried(1, 'Yes, today.', { headlines: 0 }), carried(2, 'Yes, today.', { headlines: 0 })], 1],
     'the same short words, other pictures': [[p(1, { headlines: 0, text: 'Look.', images: ['https://img.example/a.jpg'] }), p(2, { headlines: 0, text: 'Look.', images: ['https://img.example/b.jpg'] })], 2],
-    'no headline read, the title spelled in each address': [[p(1, { headlines: 0, link: `${spelt}/1/my_invented_tide_clock`, text: `${head}\nPosted to the makers.` }), p(2, { headlines: 0, link: `${spelt}/2/my_invented_tide_clock`, text: `${head}\nPosted to the sailors.` })], 1],
+    'no headline read, the title spelled in each address': [[p(1, { headlines: 0, link: `${spelt}/1/my_invented_tide_clock`, text: `${head}\nPosted to the makers.` }), p(2, { headlines: 0, link: `${spelt}/2/my_invented_tide_clock`, text: `${head}\nPosted to the sailors.` })], 2],
     'one opening line, numbered addresses': [[p(1, { headlines: 0, link: `${spelt}/status/101`, text: `${head}\nDay one.` }), p(2, { headlines: 0, link: `${spelt}/status/102`, text: `${head}\nDay two.` })], 2],
     'two writers': [[p(1, { text: `${head}\nOne.` }), p(2, { author: 'bo_quill', text: `${head}\nTwo.` })], 2],
     'no writer': [[p(1, { author: null, text: `${head}\nOne.` }), p(2, { author: null, text: `${head}\nTwo.` })], 2],

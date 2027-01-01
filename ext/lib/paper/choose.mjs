@@ -14,16 +14,17 @@ export const AT_ONCE = 3;
 
 // One writer putting one thing in two places of a site (a cross-post): the same author and, over the same outside link, the same
 // headline or the same words, as the paper would print them. A headline is the paper's title, or else a first line that the
-// post's own address is spelled from (/a1/my_tide_clock). For this paper only: a weekly post keeps its author and headline.
+// post's own address is spelled from (/a1/my_tide_clock). With no outside link a headline says nothing (a weekly thread), and
+// neither do a few words ("Good morning"): only the same whole words, long ones or with the same picture. For this paper only.
 function copyNames(post, host) {
   const { by, title = '', blocks, open, pics } = toStory(post, { id: '', source: '', pageHost: host });
   if (!by) return [];
   const lines = blocks.map((b) => flat(b.text)), own = webUrl(post.discussion || (post.link_kind === 'post' && post.link));
   const slug = own ? flat(new URL(own).pathname.replace(/\/+$/, '').split('/').pop()) : '';
   const about = JSON.stringify([siteOf(host), by, open]), words = flat(title) + lines.join('');
-  const head = flat(title) || (slug.length >= 12 && lines[0]?.startsWith(slug) ? lines[0] : '');
+  const head = open ? flat(title) || (slug.length >= 12 && lines[0]?.startsWith(slug) ? lines[0] : '') : '';
   const names = head ? [`head ${about} ${head}`] : [];
-  if (words) names.push(`words ${about} ${words} ${!head && words.length < 25 ? pics[0] || '' : ''}`);
+  if (words && (open || words.length >= 25 || pics[0])) names.push(`words ${about} ${words} ${!head && words.length < 25 ? pics[0] || '' : ''}`);
   return names;
 }
 

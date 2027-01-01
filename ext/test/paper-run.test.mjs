@@ -363,7 +363,8 @@ timed('note: Stop records the readings that ended; one cut off is left as it was
 
 timed('a post put in two places is printed once, and the copy left out is not in the next paper either', async () => {
   const w = world({ sites: { a: 40 } }), head = 'My invented tide clock is finished';
-  const two = [1, 2].map((n) => post('a', n, { headlines: 1, text: `${head}\nPosted in place number ${n}.` }));
+  // the same headline over the same link to another site, written in each
+  const two = [1, 2].map((n) => post('a', n, { headlines: 1, text: `${head}\nPosted in place number ${n}.`, blocks: [{ tag: 'p', runs: [head] }, { tag: 'p', runs: [`Posted in place number ${n}.`] }, { tag: 'p', runs: [{ k: 'a', href: 'https://far.example/clock', c: ['the plans'] }] }] }));
   w.parts.checker.visit = async () => ({ reason: '', got: { list: two, drawn: true } });
   await make(w);
   assert.deepEqual(links(w, 1), ['https://a.example/s/1']);
