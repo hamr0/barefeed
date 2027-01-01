@@ -51,7 +51,8 @@ export function pickLink(anchors, origin) {
 
 // An address of one part (/name) is a person's or a place's, not a post's, when another of the row's links lies two parts or
 // more under it (/name/status/1) or the row shows it as "@name". Never the address of a heading: that is a story's own.
-const under = (href, place) => { const u = URL.parse(href), p = URL.parse(place); return !!u && !!p && u.origin === p.origin && u.pathname.startsWith(`${p.pathname.replace(/\/$/, '')}/`) && u.pathname.slice(p.pathname.replace(/\/$/, '').length).split('/').filter(Boolean).length >= 2; };
+const depth = (u) => u.pathname.split('/').filter(Boolean).length;
+const under = (href, place) => { const u = URL.parse(href), p = URL.parse(place); return !!u && !!p && holds(p.origin + p.pathname, [u.origin + u.pathname]) && depth(u) - depth(p) >= 2; };
 const isPlace = (link, anchors) => bare(link) && !anchors.some((a) => a.href === link && a.heading)
   && anchors.some((a) => under(a.href, link) || (a.href === link && a.text.startsWith('@') && readsAsAddress(a)));
 

@@ -128,6 +128,14 @@ test('nothing but a place or a name: it is said to be the author\'s, never a pos
   ]) assert.equal(built(anchors).link_kind, 'author', anchors.map((x) => x.href).join(' '));
 });
 
+test('a one-part address is a place only with a link two parts or more under it, on the same site', () => {
+  const at = `${T}/ada_fern`;
+  const kind = (below) => built([a('Ada Fern', at), a('2.1K', below)]).link_kind;
+  for (const two of [`${at}/status/901`, `${at}/status/901?s=1`, `${at}//status/901/`]) assert.equal(kind(two), 'author', two);
+  for (const not of [`${at}/status`, `${at}/?a=/b/c`, `${T}/ada_fernery/status/901`, 'https://other.test/ada_fern/status/901', 'http://social.test/ada_fern/status/901']) assert.equal(kind(not), 'post', not);
+  assert.equal(built([a('Ada Fern', `${at}/`), a('2.1K', `${at}/status/901`)]).link_kind, 'author');
+});
+
 test('a story at a one-part address with its comments and age under it stays the post', () => {
   const slug = `${T}/quay-opens-late`;
   for (const under of [[a('12 comments', `${slug}/comments`), a('2 hours ago', `${slug}/comments`)], [a('2 hours ago', `${slug}#c`)]]) {

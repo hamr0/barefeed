@@ -4,6 +4,7 @@
 //   "printed"   { v: 1, keys }      what was printed before: short hashes, oldest first
 // A save is one set() call, which Firefox runs as one transaction: all of it is stored, or none.
 import { monthOf, oldestMonth } from '../months.mjs';
+import { flat } from '../extract/normalize.mjs';
 
 export const KEPT = 7;                         // how many papers are kept: the newest ones, however old
 export const PRINTED_MAX = 100000;             // about 1.6 MB; past it the oldest are forgotten and could be printed again
@@ -25,7 +26,7 @@ export function namesOf({ link, link_kind, discussion, text, author, images, vid
     const anchor = SAME_PAGE.test(url.hash) ? '' : url.hash;
     names.push(`link ${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}${anchor}`);
   }
-  const words = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const words = flat(text);
   const known = urls.length ? words : words.slice(0, 120);
   const picture = images?.[0] || videos?.[0]?.poster || '';
   if (words.length >= 25) names.push(`words ${known}`);

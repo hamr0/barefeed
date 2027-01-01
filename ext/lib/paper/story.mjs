@@ -1,6 +1,8 @@
 // What a read post becomes in the paper: its blocks as plain text, without the page's own furniture, its headline, the link it
 // carries, and whether a followed page is a page of articles. Pure: data in, data out. Page text is only ever data here; the
 // only addresses kept are http and https.
+import { flat } from '../extract/normalize.mjs';
+
 export const POST_MAX = 700;          // a longer post is cut at a word, with "…"; the post itself opens the original
 export const ARTICLES = { headed: 0.5, shortText: 600, probes: 2, longer: 3, full: 1500, fullLonger: 1.5 };
 const TITLE_MAX = 220, WORD_MAX = 40, CODE_LINES = 12, SHORT_LINE = 40;
@@ -9,7 +11,6 @@ const TITLE_MAX = 220, WORD_MAX = 40, CODE_LINES = 12, SHORT_LINE = 40;
 export const isWhole = (got) => !!(got?.single && got.list[0]?.article);
 export const webUrl = (u) => { const x = URL.parse(String(u || '')); return x && /^https?:$/.test(x.protocol) ? x.href : null; };
 const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-const flat = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const hostOf = (u) => new URL(u).hostname.replace(/^www\./, '');
 // near enough the registrable part of a host: the last two labels, three under a two-letter country code with a short second
 export function siteOf(host) {

@@ -7,6 +7,7 @@
 //     left out of this paper; to be recorded as printed with it
 import { namesOf } from './store.mjs';
 import { webUrl, toStory, siteOf } from './story.mjs';
+import { flat } from '../extract/normalize.mjs';
 
 export const WANTS = [25, 50, 100, 200, 400];   // posts a followed page is read down to, one step further each time it runs dry
 export const AT_ONCE = 3;
@@ -17,7 +18,6 @@ export const AT_ONCE = 3;
 function copyNames(post, host) {
   const { by, title = '', blocks, open, pics } = toStory(post, { id: '', source: '', pageHost: host });
   if (!by) return [];
-  const flat = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const lines = blocks.map((b) => flat(b.text)), own = webUrl(post.discussion || (post.link_kind === 'post' && post.link));
   const slug = own ? flat(new URL(own).pathname.replace(/\/+$/, '').split('/').pop()) : '';
   const about = JSON.stringify([siteOf(host), by, open]), words = flat(title) + lines.join('');
