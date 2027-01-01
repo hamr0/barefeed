@@ -8,9 +8,11 @@
 
 > The content, without the crap.
 
-You open a page to read something, and first you get the cookie box, the pop-up, the video that follows you down and the ads between every paragraph. You open your feed to see what people posted, and an hour later you are still scrolling.
+The newspaper had a last page. You read it once a day, maybe twice, you were caught up, and you got on with your life. A feed has no last page. You open it to see what people posted, and an hour later you are still scrolling.
 
-Barefeed does a few simple things well. It **strips a page to its bones**, it **shows your feed as just the posts**, and it **prints you a newspaper** of everything you follow, when you ask for one.
+Barefeed gives you the last page back. Follow the pages you care about, press Generate, and it **prints you a newspaper** of what's new on them: posts and full articles, set like a classic paper. Read it with your coffee, and again in the evening if you like. Then it ends, and you move on with your day.
+
+For everything you open in between, it **strips a page to its bones**, without the cookie box, the pop-up, the video that follows you down and the ads between every paragraph. And it **shows your feed as just the posts**.
 
 It lives in your toolbar. Everything happens in your own browser, with your own logins.
 
@@ -20,9 +22,9 @@ It lives in your toolbar. Everything happens in your own browser, with your own 
 
 ## What it does for you
 
+- **Prints your newspaper.** Catch up once or twice a day instead of scrolling all day. You pick how long it is, up to 50 pages, and get a real paper: articles in full, posts around them, and a last page. The next one brings stories the earlier ones didn't have. It is printed only when you ask, and your last 7 papers are kept.
 - **Reads any page, down to the bones.** One click, and what remains is text, pictures and links. The ads, pop-ups, sign-up boxes and autoplaying video are out of your way. If the article's text is in the page behind all that, you can read it.
 - **Shows social media as posts.** Reddit, X, YouTube, Bluesky and others become one plain column of posts: no ads, no reposts, no "someone liked this".
-- **Prints your newspaper.** Want to put a limit on the scrolling? Follow the pages you care about, press Generate, and get a real paper: up to 50 pages, articles in full, and then it ends. It is printed only when you ask, and your last 7 papers are kept.
 
 <p align="center">
   <img src="store-assets/posts.png" alt="A forum page read by Barefeed: one plain column of posts" width="720">
