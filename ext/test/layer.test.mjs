@@ -12,7 +12,7 @@ import { relTime, samePage } from '../lib/extract/fields.mjs';
 import { qualityCheck } from '../lib/extract/quality.mjs';
 import { createFeedSession, readFields } from '../lib/extract/index.mjs';
 import { FIX, treeTextFromPage } from './helpers.mjs';
-import { runInPage, runInLivePage, skipChromium, runInFirefox, skipFirefox } from './page.mjs';
+import { runInPage, runInLivePage, skipChromium, runInFirefox, skipFirefox, sleep } from './page.mjs';
 
 const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let built = null;
@@ -426,6 +426,52 @@ test('a wrapper inside the article whose class names comments but holds the text
   }
 });
 
+// ---- what a page keeps apart from its article: it is neither weighed against the article nor read with it ----
+const many = (w, n = 24) => Array.from({ length: n }, (_, i) => para(i, w)).join('');
+const panel = (attrs) => `<div ${attrs}><h2>Choices</h2>${many('consent')}<ul><li>checkbox label</li></ul></div>`;
+const whole = (o, name) => {
+  assert.equal(o.tag, 'Article', name);
+  for (const i of [0, 4, 7]) assert.match(o.text, new RegExp(`Sentence ${i} of the story text`), `${name}: paragraph ${i}`);
+};
+const readOg = (body) => runInPage(doc('<meta property="og:type" content="article">', body), scenario(artFacts), { base: BASE });
+test('a consent panel, dialog or banner longer than the article: not one line of it in the card, with or without <main>', { skip: skipChromium || skipBuild }, () => {
+  const apart = {
+    'closed consent panel': panel('style="display:none;position:fixed" role="region"'),
+    'short banner fixed on the screen': `<div style="position:fixed;bottom:0;height:80px;overflow:auto">${many('consent', 4)}</div>`,
+    'open dialog': panel('role="dialog"'),
+    'closed <dialog>': `<dialog><div>${many('consent')}</div></dialog>`,
+    'hidden box in the flow': panel('style="display:none"'),
+  };
+  for (const [name, box] of Object.entries(apart)) {
+    const o = readOg(`<div class="page"><div class="story">${storyBody}</div></div>${box}`);
+    whole(o, name);
+    assert.doesNotMatch(o.text, /consent text|checkbox label|Choices/, name);
+  }
+});
+test('text outside <main> does not count against the article: the page is not gathered whole', { skip: skipChromium || skipBuild }, () => {
+  const links = Array.from({ length: 40 }, (_, i) => `<li><a href="/m/${i}">${sentence(i, 'menu')}</a></li>`).join('');
+  const o = readOg(`<div class="site"><ul>${links}</ul></div><main><div class="story">${storyBody}</div></main>`);
+  whole(o, 'main');
+  assert.doesNotMatch(o.text, /menu text/);
+});
+test('a closed share menu inside a body cut by ad slots: every chunk is read, the menu is not', { skip: skipChromium || skipBuild }, () => {
+  const menu = '<div style="display:none;position:absolute"><ul><li>Copy the link</li><li>Link copied</li></ul></div>';
+  const o = readOg(`<main>${chunked().replace('<article><div>', `<article><div>${menu}`)}</main>${panel('style="display:none;position:fixed"')}`);
+  inOrder(o);
+  assert.doesNotMatch(o.text, /Link copied|consent text/);
+});
+test('the article\'s own hidden or folded text stays: <details>, "read more", a box fixed on the screen that is the page itself', { skip: skipChromium || skipBuild }, () => {
+  const folded = `<details><summary>Background</summary>${para(1, 'folded')}</details><div class="rest">${para(2, 'more')}</div><button>Read more</button>`;
+  const o = readOg(`<style>.rest{display:none}</style><main><article>${storyBody}${folded}</article></main>`);
+  whole(o, 'folded');
+  assert.match(o.text, /Sentence 1 of the folded text/);
+  assert.match(o.text, /Sentence 2 of the more text/);
+  // a body in chunks with a hidden one: gathered, the hidden chunk too
+  const cut = readOg(`<main>${chunked().replace('<div class="ad"></div><div>', '<div class="ad"></div><div style="display:none">')}</main>`);
+  inOrder(cut);
+  for (const [name, html] of [['with a title', `<div style="position:fixed;inset:0;overflow:auto">${storyBody}</div>`], ['most of the paragraphs', `<h1>Headline of the story</h1><div style="position:fixed;inset:0;overflow:auto">${storyBody.replace(/<h1>.*?<\/h1>/, '')}</div>`]]) whole(readOg(html), name);
+});
+
 test('article code block: its line breaks, <br> and first-line indentation are drawn; a long line scrolls inside the block on a narrow screen', { skip: skipChromium || skipBuild }, () => {
   const long = `const address = '${'x'.repeat(200)}';`;
   const code = `    indented first line\nsecond line<br>third line<br><br>after a blank line\n  indented again\n${long}`;
@@ -715,6 +761,14 @@ test('more control: a next page that cannot be fetched is said, and the loop end
   assert.equal(o.n0, 25);
   assert.match(o.note, /nothing new in 3 tries.*the next page could not be fetched \(blocked by the page policy\)/);
   assert.doesNotMatch(o.note, /failed:/);
+});
+
+test('more control: a next page the site refuses is said, and the reading carries why it ended short', { skip: skipChromium || skipBuild }, () => {
+  for (const status of [429, 503]) {
+    const o = runInPage(nextPage, scenario(`out.cut = globalThis.__barefeedLayer.reading().cut; out.note = layerOf().querySelector('.note').textContent;`, { pre: `globalThis.fetch = async () => new Response('Sorry', { status: ${status} });` }), { base: 'https://news.test/news', stripScripts: false });
+    assert.match(o.note, new RegExp(`the next page could not be fetched \\(the site answered ${status}\\)`));
+    assert.equal(o.cut, `The next page could not be loaded (the site answered ${status}).`);
+  }
 });
 
 // ---- a sectioned news page: several sections, each a grid of story cards (one slot of each grid holds three stories) ----
@@ -1186,12 +1240,13 @@ test('load more: a next page that never answers, or whose body never does, ends 
   const hang = `new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason)); })`;
   for (const stub of [`(u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return ${hang}; }`, `async (u, o = {}) => { window.__calls = (window.__calls || 0) + 1; return { ok: true, headers: { get: () => null }, arrayBuffer: () => ${hang} }; }`]) {
     const o = loadOnce(`const ended = (p) => Promise.race([p.then(() => true), wait(1500).then(() => false)]); const more = () => layerOf().querySelector('.more');
-      out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent;
+      out.ended = await ended(L.loadMore({ settle: 20, cap: 400 })); out.loading = L.state.loading; out.disabled = more().disabled; out.note = (layerOf().querySelector('.note') || {}).textContent; out.cut = L.reading().cut;
       await ended(L.loadMore({ settle: 20, cap: 400 })); out.calls = window.__calls; out.items = document.querySelectorAll('li').length;`, `globalThis.fetch = ${stub};`);
     assert.equal(o.ended, true, stub);
     assert.equal(o.loading, false);
     assert.equal(o.disabled, false);
     assert.match(o.note, /time cap/);
+    assert.equal(o.cut, 'barefeed ran out of time loading it.');
     assert.equal(o.calls, 2, 'a page the cap cut off is asked for again by the next press');
     assert.equal(o.items, 8);
   }
@@ -1411,7 +1466,7 @@ test('+: a page read well offers it; pressing asks the background with the site 
   assert.deepEqual(o.msgs.find((m) => m.type === 'bf-follow-open'), { type: 'bf-follow-open', name: 'Gazette', pictures: 0.5 });
   assert.deepEqual([o.later, o.laterHidden], ['Following', false]);
   assert.equal(o.msgs.at(-1).type, 'bf-open-following');
-  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, thread: false, ok: true, why: '' });
+  assert.deepEqual(o.reading, { posts: 6, pictures: 0.5, single: false, thread: false, ok: true, why: '', cut: '' });
 });
 
 test('+: off with the plain reason when the page was not read well enough', { skip: skipChromium || skipBuild }, () => {
@@ -1764,20 +1819,19 @@ test('short article that the page declares twice (og:type and one <article>) is 
 
 // ---- Close and Esc in Firefox, with real key presses and clicks ----
 const ESC = '\uE00C';
-const nap = (t) => new Promise((r) => setTimeout(r, t));
 const cardsOf = (n) => Array.from({ length: n }, (_, i) => `<div class="card"><h3><a href="/n/${i}">Headline number ${i} about a story that matters</a></h3><p>A summary sentence for story ${i} of the day.</p></div>`).join('');
 // the bundle put in the page and started, not waited for
 const start = (opts = '{ autoFill: false }') => `(globalThis.__bfNoAuto = true, (0, eval)(${lit(built)}), globalThis.__barefeed.run(${opts}).then((r) => { globalThis.__ran = r; }), true)`;
 const ROOT = `document.getElementById('barefeed-layer')?.shadowRoot`;
 const up = `!!document.getElementById('barefeed-layer')`;
 const closeAt = `(() => { const r = [...${ROOT}.querySelectorAll('button')].find((b) => b.textContent === 'Close (Esc)').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
-const till = async (page, js, what) => { for (let i = 0; i < 300; i++) { if (await page.value(js)) return; await nap(100); } assert.fail('never happened: ' + what); };
+const till = async (page, js, what) => { for (let i = 0; i < 300; i++) { if (await page.value(js)) return; await sleep(100); } assert.fail('never happened: ' + what); };
 const opened = async (page, opts) => { await page.value(start(opts)); await till(page, `!!globalThis.__ran`, 'the first reading'); };
 const firefox = { skip: skipFirefox || skipBuild };
 const swallow = (type, how) => `<script>addEventListener('${type}', (e) => { ${how.map((h) => `e.${h}();`).join(' ')} }, true);</script>`;
 const closingPage = (scripts) => doc(scripts, `<main>${cardsOf(8)}</main>`);
 // after one try: the layer is gone and nothing of the run is left
-const gone = async (page, what) => { await nap(500); assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, document.querySelectorAll('[data-bb-ref]').length]`), [false, false, 0], what); };
+const gone = async (page, what) => { await sleep(500); assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, document.querySelectorAll('[data-bb-ref]').length]`), [false, false, 0], what); };
 
 for (const clickFirst of [false, true]) {
   test(`Esc closes a layer on a page that stops the key press at the window${clickFirst ? ', after a click inside the layer' : ''}`, firefox, async () => {
@@ -1796,9 +1850,9 @@ test('the dialog closed by the browser ends the run: the loading stops and the p
     await page.value(start('{ settleMs: 150, target: 200 }'));
     await till(page, `globalThis.__barefeedLayer?.state.loading && scrollY > 0`, 'Load more scrolling the page');
     await page.key(ESC);
-    await nap(1000);
+    await sleep(1000);
     const seen = [];
-    for (let i = 0; i < 4; i++) { seen.push(await page.value('scrollY')); await nap(400); }
+    for (let i = 0; i < 4; i++) { seen.push(await page.value('scrollY')); await sleep(400); }
     assert.deepEqual(seen, [0, 0, 0, 0]);
     await gone(page, 'nothing left of the run');
   });
@@ -1827,7 +1881,7 @@ test('a raise over a page dialog closes the dialog for a moment and does not clo
   await runInFirefox(doc('', `<main>${cardsOf(8)}</main><dialog id="wall"><p>Sign in to go on</p></dialog>`), async (page) => {
     await opened(page);
     assert.equal(await page.value(`(document.getElementById('wall').showModal(), true)`), true);
-    await nap(500);
+    await sleep(500);
     assert.deepEqual(await page.value(`[${up}, !!globalThis.__barefeedLayer, ${ROOT}.querySelector('dialog').open]`), [true, true, true]);
     await page.click(await page.value(closeAt));
     await gone(page, 'Close is on top again');
@@ -1890,7 +1944,7 @@ const frames = async (body, use, cards = 8) => {
   try { await runInFirefox(html, (page) => use(page, other), { at: `http://127.0.0.1:${srv.address().port}/` }); } finally { srv.closeAllConnections(); srv.close(); }
 };
 const hears = `<script>addEventListener('message', (e) => { if (e.data === 'taken') window.__taken = true; });</script>`;
-const heard = async (page) => { await till(page, `!!globalThis.__taken`, 'the frame taking the keyboard'); await nap(1200); };   // longer than the layer's check takes to come round
+const heard = async (page) => { await till(page, `!!globalThis.__taken`, 'the frame taking the keyboard'); await sleep(1200); };   // longer than the layer's check takes to come round
 for (const [what, body, take] of [
   ['a frame of another site takes the keyboard', (o) => `<iframe src="${o}/held"></iframe>`, `(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
   ['a frame of another site inside a shadow root takes the keyboard', (o) => `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '<iframe src="${o}/held"></iframe>';</script>`, `(document.getElementById('host').shadowRoot.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`],
@@ -1898,7 +1952,7 @@ for (const [what, body, take] of [
 ]) {
   test(`Esc closes the layer after ${what}`, firefox, () => frames(body, async (page, o) => {
     await opened(page);
-    await nap(1500);   // a page that has settled: in its first moments a `blur` listener still noticed this, later it did not
+    await sleep(1500);   // a page that has settled: in its first moments a `blur` listener still noticed this, later it did not
     await page.value(typeof take === 'function' ? take(o) : take);
     await heard(page);
     await page.key(ESC);
@@ -1915,7 +1969,7 @@ for (const [what, body, show] of [
     await runInFirefox(doc('', `<main>${cardsOf(8)}</main>${body}`), async (page) => {
       await opened(page);
       await page.value(show);
-      await nap(1200);
+      await sleep(1200);
       await page.click(await page.value(closeAt));
       await gone(page, 'one click');
     });
@@ -1929,7 +1983,7 @@ test('in a hidden tab the layer leaves the page alone, and takes the top when th
     await page.value(`(window.__moves = 0, new MutationObserver((m) => { window.__moves += m.length; }).observe(${ROOT}, { attributes: true, attributeFilter: ['open'], subtree: true }), true)`);
     await page.front();
     await page.value(`(document.getElementById('wall').showModal(), true)`);
-    await nap(1200);
+    await sleep(1200);
     assert.deepEqual(await page.value('[document.visibilityState, window.__moves]'), ['hidden', 0]);
     await page.back();
     await till(page, 'window.__moves > 0', 'the layer back on top');
@@ -1948,14 +2002,14 @@ test('focus and a text selection inside the layer are left alone', firefox, asyn
     const before = await page.value(inLayer);
     assert.equal(before[0], 'Dashboard');
     assert.equal(before[1].length, 9);
-    await nap(1200);
+    await sleep(1200);
     assert.deepEqual(await page.value(inLayer), before);
   });
 });
 
 test('while text is selected in the layer the keyboard is not taken back, even from a frame', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
   await opened(page);
-  await nap(1500);
+  await sleep(1500);
   await page.value(selectCard);
   await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
   await heard(page);
@@ -1973,12 +2027,12 @@ const keysScroll = async (page) => {
   for (const [name, key] of [['Space', SPACE], ['PageDown', PAGEDOWN]]) {
     const from = await page.value(scrolled);
     await page.key(key);
-    await nap(500);
+    await sleep(500);
     assert.equal(await page.value(up), true, `${name} closed the layer`);
     assert.ok(await page.value(scrolled) > from, `${name} did not scroll the layer`);
   }
   await page.key(ENTER);
-  await nap(500);
+  await sleep(500);
   assert.equal(await page.value(up), true, 'Enter closed the layer');
 };
 const long = (extra = '') => doc('', `<main>${cardsOf(40)}</main>${extra}`);
@@ -1997,8 +2051,8 @@ test('Space and Enter pressed while the first read is still going do not close t
     // the reading waits at its first step until let go
     await page.value(`(() => { const gate = new Promise((ok) => { globalThis.__go = ok; }), y = scheduler.yield.bind(scheduler); scheduler.yield = () => gate.then(y); return true; })()`);
     await page.value(start());
-    await nap(500);
-    for (const key of [SPACE, ENTER]) { await page.key(key); await nap(500); }
+    await sleep(500);
+    for (const key of [SPACE, ENTER]) { await page.key(key); await sleep(500); }
     assert.deepEqual(await page.value(`[${up}, !!globalThis.__ran]`), [true, false]);
     await page.value('(__go(), true)');
     await till(page, `!!globalThis.__ran`, 'the first reading');
@@ -2026,7 +2080,7 @@ test('a click on plain card text leaves Space and PageDown to scroll the layer, 
   await runInFirefox(long(), async (page) => {
     await opened(page);
     await page.click(await page.value(firstText));
-    await nap(1200);
+    await sleep(1200);
     await keysScroll(page);
   });
 });
@@ -2036,7 +2090,7 @@ test('after Load more was pressed, which greys the button out, leaves Space and 
     await opened(page, '{ autoFill: false, settleMs: 50 }');
     await page.click(await page.value(`(() => { const b = ${ROOT}.querySelector('.more'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
     await till(page, `!!globalThis.__barefeedLayer?.state.loadNote && !globalThis.__barefeedLayer.state.loading`, 'the loading ending');
-    await nap(1200);
+    await sleep(1200);
     await page.value(`(${ROOT}.querySelector('dialog').scrollTo(0, 0), true)`);
     await keysScroll(page);
   });
@@ -2046,15 +2100,59 @@ test('after the layer took the top again over a page dialog, leaves Space and Pa
   await runInFirefox(long('<dialog id="wall"><p>Sign in to go on</p></dialog>'), async (page) => {
     await opened(page);
     await page.value(`(document.getElementById('wall').showModal(), true)`);
-    await nap(1200);
+    await sleep(1200);
     await keysScroll(page);
   });
 });
 
 test('after the layer took the keyboard back from a frame, leaves Space and PageDown to scroll the layer', firefox, () => frames((o) => `<iframe src="${o}/held"></iframe>`, async (page) => {
   await opened(page);
-  await nap(1500);
+  await sleep(1500);
   await page.value(`(document.querySelector('iframe').contentWindow.postMessage('take', '*'), true)`);
   await heard(page);
   await keysScroll(page);
 }, 40));
+
+// A timeline as a signed-in page sets it: a few rows, most of them reposts and adverts, each with its writer's links, its age
+// on its own address and, on some, a card to another site.
+const timeline = (kinds) => doc('', `<main>${kinds.map((kind, i) => {
+  const name = ['Ada Fern', 'Bo Quill', 'Cy Marsh', 'Di Stone', 'Ed Vale'][i], at = `/${name.toLowerCase().replace(' ', '_')}`;
+  return `<article>${kind === 'repost' ? '<div><a href="/zed_pool">Zed Pool reposted</a></div>' : ''}<div><a href="${at}"><img src="data:," width="40" height="40" alt=""></a> <a href="${at}"><span>${name}</span></a> <a href="${at}"><span>@${at.slice(1)}</span></a> · <a href="${at}/status/90${i}"><time datetime="2026-12-29T1${i}:00:00Z">${i + 1}h</time></a>${kind === 'ad' ? ' <span>Ad</span>' : ''}</div><div><span>Invented words number ${i} about the harbour tide and the weather on the quay today.</span></div>${i === 2 ? '<div><a href="https://t.example/c2">A long card headline about the harbour</a></div>' : ''}<div><a href="${at}/status/90${i}/analytics">${i + 2}K</a></div></article>`;
+}).join('')}</main>`);
+const readTimeline = `(async () => { globalThis.__bfNoAuto = true; (0, eval)(${built && lit(built)});
+  await globalThis.__barefeed.run({ autoFill: false, settleMs: 20, quiet: true });
+  const s = globalThis.__barefeedLayer.state, of = (p) => [p.author, new URL(p.link).pathname, p.link_kind, p.discussion ? new URL(p.discussion).pathname : ''];
+  return { route: s.stats.route.id, posts: s.posts.map(of), dom: s.page.dom.posts.map(of) }; })()`;
+const TWO = [['Ada Fern', '/ada_fern/status/900', 'post', ''], ['Cy Marsh', '/cy_marsh/status/902', 'post', '']];
+const TIMELINE = { route: 3, posts: TWO, dom: TWO };   // the card's link stays in the post's words
+for (const [engine, skip, read] of [['Chromium', skipChromium, (h) => runInPage(h, readTimeline, { base: 'https://social.test/home' })], ['Firefox', skipFirefox, (h) => runInFirefox(h, (page) => page.value(readTimeline), { base: 'https://social.test/home' })]]) {
+  test(`${engine}: a timeline of few rows, mostly reposts and adverts, is read by its labels; either finder gives each post its own address`, { skip: skip || skipBuild }, async () => {
+    assert.deepEqual(await read(timeline(['post', 'repost', 'post', 'repost', 'ad'])), TIMELINE);
+  });
+}
+
+// A link list whose "load more" button takes its rows away to load others, as a single-page site does, and puts them back with
+// the next ones at the next press (the same stories, their comment counts moved on). While the list is empty the finder finds
+// no list on the page and takes barefeed's own cards, bare of words, for one.
+const reloadingList = doc('<style>li{margin-bottom:40px}</style>', `<ul></ul><button>Load more</button><script>
+const list = document.querySelector('ul'); let presses = 0;
+const row = (n, c) => '<li><h3><a href="/post/' + n + '">Invented headline number ' + n + ' about the harbour tides</a></h3> <a href="https://other.example/story-' + n + '"><img src="https://pics.example/' + n + '.jpg" width="200" height="150" alt=""></a> <a href="https://other.example/story-' + n + '">other.example</a> <a href="/post/' + n + '">' + c + ' comments</a><p>' + ('Some invented words about the harbour, the tide tables and the late ferry, told for story ' + n + '. ').repeat(3) + '</p></li>';
+const fill = (to, c) => { list.innerHTML = Array.from({ length: to }, (_, n) => row(n, c)).join(''); };
+fill(12, 3);
+document.querySelector('button').onclick = () => { presses++; if (presses === 1) list.replaceChildren(); else if (presses === 2) fill(18, 4); };
+</script>`);
+const emptied = () => runInPage(reloadingList, scenario(`${press} await press(); out.rows = L.state.posts.map((p) => [p.link, p.discussion || '', p.text.split('\\n')[0]]); out.cards = layerOf().querySelectorAll('article').length;`), { base: 'https://feed.test/', stripScripts: false });
+test('load more over a list that empties while it loads its next rows: every story stands once, with its own page and text, and the list is read on', { skip: skipChromium || skipBuild }, () => {
+  const o = emptied();
+  // a story's own page is among its two addresses, whichever the row's link is
+  const own = o.rows.map((r) => r.slice(0, 2).find((u) => /^https:\/\/feed\.test\/post\/\d+$/.test(u)) || r[0]);
+  assert.deepEqual(own, Array.from({ length: 18 }, (_, n) => `https://feed.test/post/${n}`));
+  assert.deepEqual([o.cards, o.rows.filter((r) => !r[2]).length], [18, 0]);
+});
+// shape.mjs writes the layer's marks out again (it is sent into the page as text): this is what fails when they part from draw.mjs's
+test('the finder looks at the page with the layer on it and finds no list in the layer', { skip: skipChromium || skipBuild }, async () => {
+  const { shapeExpression } = await import('../lib/extract/shape.mjs');
+  const o = runInPage(reloadingList, scenario(`out.cards = layerOf().querySelectorAll('article').length; out.lists = ${shapeExpression({ base: 'https://feed.test/' })}.candidates.map((c) => c.path);`, { runOpts: ', autoFill: false' }), { base: 'https://feed.test/', stripScripts: false });
+  assert.ok(o.cards >= 12 && o.lists.length, `cards ${o.cards}, lists ${o.lists.length}`);
+  assert.deepEqual(o.lists.filter((p) => p.includes('::shadow')), []);
+});

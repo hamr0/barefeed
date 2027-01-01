@@ -12,7 +12,7 @@ export function createShapeSession({ site, base, readShape }) {
   const origin = new URL(base).origin;
   const seen = [];              // item keys already read
   const posts = [], keys = new Set();
-  const drops = { ads: 0, social: 0, repost: 0 };
+  const drops = { ads: 0, social: 0, repost: 0, notfollowed: 0 };
   let learned = null, owner = null, found = 0;
 
   async function read() {

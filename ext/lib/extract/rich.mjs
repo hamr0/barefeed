@@ -3,7 +3,7 @@
 // caller's choice (`kept`); this file only sets them, plus what is part of a kept sentence. Pure: data in, data out.
 import { leaf, leaves } from './article.mjs';
 import { safeUrl, samePage } from './fields.mjs';
-import { isCounter } from './filters.mjs';
+import { isCounter, isLeftWord } from './filters.mjs';
 
 export const SENTENCE_MIN = 20;
 export const linesOf = (blocks) => leaves(blocks).map((b) => b.text).join('\n');
@@ -79,7 +79,18 @@ export function compose(segs, kept, chrome, { once = false, own = [] } = {}) {
   }
   const onlyCounter = (r) => !!r && r.length > 1 && isCounter(r.map((x, i) => (i && (x.sp || lineOf(x) !== lineOf(r[i - 1])) ? ' ' : '') + x.t).join(''));
   const counter = (s) => onlyCounter(rows.get(s)) || onlyCounter(links.get(at(s, 'a')?.id));
-  const take = segs.filter((s) => (kept.has(s) || inSentence(s)) && !counter(s));
+  // A counter's word on a line of its own, left behind by its number. Never in running text, a heading or code, nor in a list
+  // item that says something besides the two.
+  const left = new Set();
+  let before = null;
+  for (const s of segs) {
+    if (s.sr) continue;
+    const li = itemOf(s)?.li;
+    if (before && rows.get(s).length === 1 && !at(s, 'p', 'quote', 'pre', 'h') && isLeftWord(s.t, before.t)
+      && !(li && segs.some((x) => x !== s && x !== before && !x.sr && itemOf(x)?.li === li))) left.add(s);
+    before = s;
+  }
+  const take = segs.filter((s) => (kept.has(s) || inSentence(s)) && !counter(s) && !left.has(s));
   const visible = new Set(take.filter((s) => !s.sr).map((s) => s.t)), said = new Set();
   let prev = '';   // the text of the piece before
 

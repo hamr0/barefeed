@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChecker, lostPictures, verdict } from '../lib/follow/check.mjs';
 import { runExtPage, skipChromium } from './page.mjs';
+import { onClock } from './helpers.mjs';
 import { createPapers } from '../lib/paper/store.mjs';
 import { monthOf, oldestMonth } from '../lib/months.mjs';
 
@@ -17,24 +18,11 @@ const FAST = { load: 60, step: 40, read: 200, retry: 5, wait: { tab: 30, window:
 const good = { posts: 12, pictures: 0.5, single: false, ok: true, why: '' };
 const none = { posts: 0, pictures: 0, single: false, ok: false, why: 'no posts found' };
 
-// The check and bg.js tests run on a made-up clock: it moves 1 ms only when all work due has run. So a busy machine cannot use
-// up a wait of a few ms before the next reading, and every time in them (FAST, sleep, Date.now) is the same on any machine.
-const timed = (name, run) => test(name, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  let done = false;
-  const result = run().finally(() => { done = true; });
-  result.catch(() => {});
-  while (!done) {
-    await new Promise(setImmediate);
-    if (Date.now() >= 60000) throw new Error('the test did not end within a minute on its clock');
-    t.mock.timers.tick(1);
-  }
-  await result;
-});
+const timed = onClock();   // the check and bg.js tests run on a made-up clock (FAST, sleep and Date.now are on it)
 
 // A browser with tabs and windows. `page(way, attempt)` says what one reading in a tab of that way gives: a reading, 'gone'
 // (the page loaded anew under the reader), 'hang' (the script never returns).
-function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], focused = true, store = {}, origins = [] } = {}) {
+function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], focused = true, store = {}, origins = [], noPageAction = false } = {}) {
   const log = { opened: [], closed: [], windows: [], focus: [], muted: [] };
   const live = new Map(tabs.map((t) => [t.id, t]));
   let next = 100, listener, connect;
@@ -55,10 +43,10 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
       update: async (id, o) => { log.focus.push([id, o]); },
     },
     scripting: {
-      async executeScript({ target, func }) {
+      async executeScript({ target, func, args }) {
         const t = live.get(target.tabId);
         if (!t) throw new Error('no tab');
-        if (func?.name === 'startReading') { t.got = page(t.way, ++t.attempts, t.url); if (t.got === 'hang') await new Promise(() => {}); }
+        if (func?.name === 'startReading') { log.wants = [...(log.wants || []), args[0]]; t.got = page(t.way, ++t.attempts, t.url); if (t.got === 'hang') await new Promise(() => {}); }
         if (func?.name === 'collect') return [{ result: t.got === 'gone' ? null : { done: true, got: t.got } }];
         return [{}];
       },
@@ -77,7 +65,8 @@ function fakeBrowser({ page = () => good, address = (url) => url, tabs = [], foc
       id: 'me@barefeed', getURL: (p) => 'moz-extension://abc/' + p, openOptionsPage: async () => { log.options = (log.options || 0) + 1; },
       onStartup: { addListener() {} }, onMessage: { addListener: (f) => { listener = f; } }, onConnect: { addListener: (f) => { connect = f; } },
     },
-    pageAction: { onClicked: { addListener() {} } },
+    pageAction: noPageAction ? undefined : { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     send: (msg, sender) => Promise.resolve(listener(msg, sender)),
     // our own "Follow?" tab connecting: say(msg) from it, heard = what it was told, leave() = the tab is closed
     port({ sender = { url: 'moz-extension://abc/following/follow.html', tab: { id: 5, windowId: 1 } }, name = 'bf-check' } = {}) {
@@ -164,6 +153,24 @@ timed('check: plain reasons, and everything closed: stuck script, another site, 
   assert.match((await checked({ page: () => ({ ...good, posts: 2 }) })).r.reason, /Only 2 posts were found/);
 });
 
+timed('check: rereadUndrawn: a good tab that was not drawn and came up short is read in a window too', async () => {
+  const run = async (tab, win, rereadUndrawn = true) => {
+    let told = 0;
+    const b = fakeBrowser({ page: (way) => (way === 'tab' ? { ...good, ...tab } : { ...good, ...win }) });
+    const r = await createChecker(b, FAST, { rereadUndrawn }).check('https://a.example/', { homeWindowId: 1, onWindow: () => told++ });
+    assert.deepEqual([r.ok, b.live.size, told], [true, 0, b.log.windows.length]);
+    return [r.way, b.log.windows.length, b.log.wants[0], b.log.wants.at(-1)];
+  };
+  const short = { posts: 8, drawn: false };
+  assert.deepEqual(await run({ posts: 25, drawn: false }, {}), ['tab', 0, 25, 25], 'the tab gave enough');
+  assert.deepEqual(await run({ posts: 8, drawn: true }, {}), ['tab', 0, 25, 25], 'drawn: the page has no more');
+  assert.deepEqual(await run(short, { posts: 40, drawn: true }), ['window', 1, 25, 25]);
+  assert.deepEqual(await run({ posts: 20, drawn: false }, { posts: 25, drawn: true }), ['tab', 1, 25, 25], '80% of the window is enough');
+  assert.deepEqual(await run({ posts: 19, drawn: false }, { posts: 25, drawn: true }), ['window', 1, 25, 25]);
+  assert.deepEqual(await run(short, { posts: 40, ok: false, why: 'posts missing links' }), ['tab', 1, 25, 25], 'the window reading fails: the tab stands');
+  assert.deepEqual(await run(short, { posts: 40 }, false), ['tab', 0, 4, 4], 'without the option: as before');
+});
+
 test('verdict: a single post is refused with that reason, read or not; a followed page that is one fails the same way', () => {
   for (const got of [{ ...good, posts: 1, single: true, thread: true }, { ...good, posts: 0, single: true, thread: true, ok: false, why: 'no posts found' }]) assert.match(verdict(got), WHY.thread);
 });
@@ -194,9 +201,11 @@ const ALL = ['http://*/*', 'https://*/*'];
 const BG = read('bg.js').replace(/^import .*$/gm, '');
 function background(o) {
   const b = fakeBrowser(o), warned = [];
-  new Function('browser', 'console', 'createChecker', 'createPapers', 'monthOf', 'oldestMonth', 'createRunner', 'createLayout', BG)(b, { warn: (...a) => warned.push(a) }, (x) => createChecker(x, FAST), createPapers, monthOf, oldestMonth, () => ({}), null);
+  new Function('browser', 'console', 'createChecker', 'createPapers', 'monthOf', 'oldestMonth', 'createRunner', 'createLayout', BG)(b, { warn: (...a) => warned.push(a) }, (x, t, o) => createChecker(x, FAST, o), createPapers, monthOf, oldestMonth, () => ({}), null);
   return { ...b, warned };
 }
+// Chrome: no address bar button
+const inChrome = (o) => background({ ...o, noPageAction: true });
 const web = (url, extra) => ({ url, tab: { id: 3, windowId: 1, index: 2, url, ...extra } });
 const own = { url: 'moz-extension://abc/dashboard/dashboard.html', tab: { id: 8, url: 'moz-extension://abc/dashboard/dashboard.html' } };
 async function follow(b, url, name = 'A site') {
@@ -217,6 +226,15 @@ timed('follows: a good check adds the page without its #fragment, with the way t
   const added = pages(b)[0].added;
   await follow(b, 'https://a.example/news?tab=new', 'A site');
   assert.deepEqual([pages(b).length, pages(b)[0].added], [1, added]);
+});
+
+timed("follows: the window for a short, undrawn tab is Chrome's alone: with an address bar button the tab is kept", async () => {
+  const page = (way) => ({ ...good, posts: way === 'tab' ? 8 : 40, drawn: way !== 'tab' });
+  for (const [make, way, opened] of [[background, 'tab', ['tab']], [inChrome, 'window', ['tab', 'window']]]) {
+    const b = make({ page });
+    await follow(b, 'https://a.example/x');
+    assert.deepEqual([pages(b)[0].way, b.log.opened], [way, opened]);
+  }
 });
 
 timed('follows: two added at once both land; a page not read is not added', async () => {
@@ -364,9 +382,9 @@ const QUERY = '?url=https%3A%2F%2Fwww.a.example%3A8080%2Fr%2Fx%3Fs%3Dnew&name=%3
 
 test('follow page: one Allow button asking for all sites, said on the page; refused stays; allowed checks at once; Added', { skip: skipChromium }, () => {
   const no = page('follow', followStub({ grant: false }), `out.first = seen(); d.getElementById('allow').click(); await tick(); out.after = seen(); out.asked = asked; out.sent = sent;`, { query: QUERY, width: 320 });
-  assert.deepEqual(no.first, { title: 'Follow <b>A?', address: 'https://www.a.example:8080/r/x?s=new', say: 'To check it, barefeed opens this page by itself. Firefox asks you once, for all sites, and barefeed only opens pages you follow or are adding.', buttons: ['Allow'], list: false, more: false });
+  assert.deepEqual(no.first, { title: 'Follow <b>A?', address: 'https://www.a.example:8080/r/x?s=new', say: 'To check it, barefeed opens this page by itself. Your browser asks you once, for all sites, and barefeed only opens pages you follow or are adding.', buttons: ['Allow'], list: false, more: false });
   assert.deepEqual(no.asked, [{ origins: ALL }]);
-  assert.deepEqual([no.after.say, no.after.buttons, no.sent], ['Not added. Firefox did not give the permission, so barefeed cannot open the page.', ['Allow'], ['hello']]);
+  assert.deepEqual([no.after.say, no.after.buttons, no.sent], ['Not added. The browser did not give the permission, so barefeed cannot open the page.', ['Allow'], ['hello']]);
   assert.ok(no.wide <= 320, `scroll width ${no.wide}`);
   const yes = page('follow', followStub(), `d.getElementById('allow').click(); await tick(); out.checking = seen(); onMessage({ type: 'done', ok: true, name: 'A', count: 20 }); out.done = seen(); out.sent = sent;`, { query: QUERY });
   assert.match(yes.checking.say, /^Checking:/);

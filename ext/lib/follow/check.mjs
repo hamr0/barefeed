@@ -1,10 +1,11 @@
 // The tabs barefeed opens by itself, for the check behind + and for the newspaper: open one address, read it, close it again.
 // A reading that is not good enough is taken again for a while: a page may still be filling in.
 // Runs in the background; needs the host permission of the address. It stores nothing.
-//   createChecker(browser, times?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), visit(url, way, options), sweep() }
+//   createChecker(browser, times?, { rereadUndrawn }?) -> { check(url, { homeWindowId, pictures, signal, onWindow }), visit(url, way, options), sweep() }
 //   check -> { ok: true, way: 'tab' | 'window' } or { ok: false, reason: one plain sentence }
 //   visit -> { reason: '' or one plain sentence, got: the last reading that could be had, or null }
 import { FLOOR, THREAD_WHY } from '../extract/quality.mjs';
+import { WANTS } from '../paper/choose.mjs';
 
 export const TIMES = {
   load: 20000,                 // a page to finish loading
@@ -18,6 +19,8 @@ export const TIMES = {
 const MORE_CAP = 15000;      // one Load more inside a page, unless the caller says otherwise
 // the user's own reading a moment ago had pictures on this share of posts or more, and this one has under half of that
 const PICTURES_FRONT = 0.3, PICTURES_KEPT = 0.5;
+// a tab that was not drawn keeps the page only with this share of the posts a window of its own reads
+const TAB_SHARE = 0.8;
 
 const WHY = {
   open: 'The page could not be opened, or took too long.',
@@ -26,12 +29,14 @@ const WHY = {
   article: 'The page was read as one article, not as a list of posts.',
   thread: THREAD_WHY,
 };
-const named = (name) => Object.assign(new Error(name), { name });
+export const named = (name) => Object.assign(new Error(name), { name });
 
 // ---- run inside the tab: each function is sent as source, so it can use nothing from this file ----
 function prepare() { globalThis.__bfNoAuto = true; }
 function startReading(want, cap) {
   const box = (globalThis.__bfCheck = { done: false });
+  let drawn = false;   // whether the browser draws this tab at all: a frame comes only then
+  requestAnimationFrame(() => { drawn = true; });
   (async () => {
     if (globalThis.__barefeedLayer) globalThis.__barefeedLayer.close();   // an earlier try in this same page
     await globalThis.__barefeed.run({ autoFill: false, settleMs: 500, quiet: true });
@@ -40,7 +45,7 @@ function startReading(want, cap) {
     if (got.posts && got.posts < want && !got.single) { await layer.loadMore({ want: want - got.posts, cap }); got = layer.reading(); }
     // the posts as plain data, for the newspaper
     const list = (layer.state?.posts || []).map((p) => ({ author: p.author || null, text: p.text || '', blocks: p.blocks || null, images: p.images || [], videos: (p.videos || []).map((v) => ({ poster: v.poster || null })), link: p.link || null, link_kind: p.link_kind || null, discussion: p.discussion || null, headlines: p.headlines || 0, titleLine: p.titleLine ?? null, article: !!p.article }));
-    box.got = { ...got, list };
+    box.got = { ...got, list, drawn };
   })().catch(() => {}).finally(() => { box.done = true; });
 }
 const collect = () => globalThis.__bfCheck || null;   // null = the page loaded anew and the reader went with it
@@ -58,7 +63,10 @@ export function verdict(got) {
 }
 export const lostPictures = (front, got) => front >= PICTURES_FRONT && got < front * PICTURES_KEPT;
 
-export function createChecker(browser, times = TIMES) {
+// rereadUndrawn: a page read well in a hidden tab that was not drawn, but short of what a newspaper asks for, is read in a
+// window too. What waits to come on screen never loads in such a tab.
+export function createChecker(browser, times = TIMES, { rereadUndrawn = false } = {}) {
+  const want = rereadUndrawn ? WANTS[0] : FLOOR.minPosts;   // posts the check reads a page down to
   const sleep = (ms, signal) => new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(named('Stopped'));
     const stop = () => { clearTimeout(timer); reject(named('Stopped')); };
@@ -162,18 +170,22 @@ export function createChecker(browser, times = TIMES) {
   // the check's one step up the ladder. Lost pictures are not a reason to read again: they are judged after, in check().
   async function rung(url, way, options) {
     const { reason, got } = await visit(url, way, options);
-    return { reason, pictures: got ? got.pictures : 0 };
+    return { reason, pictures: got ? got.pictures : 0, posts: got ? got.posts : 0, drawn: !!got?.drawn };
   }
 
   return {
     visit,
     // A hidden background tab first, then a window of its own. Throws "Stopped" when the signal ends it (all closed by then).
     async check(url, { homeWindowId, pictures = 0, signal, onWindow } = {}) {
-      const hidden = await rung(url, 'tab', { homeWindowId, signal });
-      if (!hidden.reason && !lostPictures(pictures, hidden.pictures)) return { ok: true, way: 'tab' };
+      const hidden = await rung(url, 'tab', { homeWindowId, signal, want });
+      const good = !hidden.reason && !lostPictures(pictures, hidden.pictures);
+      const short = good && rereadUndrawn && !hidden.drawn && hidden.posts < want;
+      if (good && !short) return { ok: true, way: 'tab' };
       if (signal?.aborted) throw named('Stopped');
       onWindow?.();
-      const own = await rung(url, 'window', { homeWindowId, signal });
+      const own = await rung(url, 'window', { homeWindowId, signal, want });
+      // the tab's reading was good: it stands unless the window reads clearly more
+      if (short) return { ok: true, way: !own.reason && hidden.posts < TAB_SHARE * own.posts ? 'window' : 'tab' };
       return own.reason ? { ok: false, reason: own.reason } : { ok: true, way: 'window' };
     },
     // tabs an earlier run left open (add-on reloaded, Firefox closed midway): only those muted by this add-on

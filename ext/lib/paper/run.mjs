@@ -3,11 +3,12 @@
 //   { v: 1, state: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted', vol, percent, doing, reason }
 // state() gives the same from memory, which is right also when storage could not be written; the Dashboard asks for it.
 // Tabs are the checker's (lib/follow/check.mjs), the choosing is choose.mjs, the pages are layout.mjs, the store is store.mjs.
-//   createRunner({ browser, checker, papers, createLayout, report, look, ready }) -> { start({ pages, windowId }), stop(), state(), idle() }
+//   createRunner({ browser, checker, papers, createLayout, report, look, ready, rereadUndrawn }) -> { start({ pages, windowId }), stop(), state(), idle() }
 //     report(follow, reason): how the first reading of a followed page ended; reason '' = read. Not called for one cut off by Stop.
 import { createChooser, pool, AT_ONCE } from './choose.mjs';
-import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, webUrl } from './story.mjs';
+import { toStory, isEmpty, opensAsArticle, probesOf, isArticlePage, isFull, isWhole, webUrl } from './story.mjs';
 import { FLOOR } from '../extract/quality.mjs';
+import { named } from '../follow/check.mjs';
 
 export const PAGES = { from: 6, most: 50 };
 export const ALL_SITES = ['http://*/*', 'https://*/*'];
@@ -23,7 +24,6 @@ const PICTURE_WAIT = 8000, PICTURE_MIN = 140;   // px wide: smaller is an icon, 
 const READ_END = 25, SET_END = 97;
 const BEAT = 10000;              // Firefox stops an idle background after 30 s; an API call of this kind keeps it
 
-const named = (name) => Object.assign(new Error(name), { name });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // at most n jobs at a time, first come first served
@@ -50,7 +50,7 @@ export async function lookAt(src, signal) {
   return near >= 1024 * 0.93 || bitmap.width < PICTURE_MIN ? null : { ratio: bitmap.height / bitmap.width };
 }
 
-export function createRunner({ browser, checker, papers, createLayout, report = () => {}, look = lookAt, ready = Promise.resolve() }) {
+export function createRunner({ browser, checker, papers, createLayout, report = () => {}, look = lookAt, ready = Promise.resolve(), rereadUndrawn = false }) {
   let writing = Promise.resolve(), shown = { v: VERSION };
   const tell = (change) => {
     shown = { ...shown, ...change };
@@ -75,7 +75,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
     let percent = 0;
     const step = (to, doing) => { percent = Math.max(percent, Math.min(SET_END, Math.floor(to))); return tell({ percent, ...(doing ? { doing } : {}) }); };
 
-    if (!(await browser.permissions.contains({ origins: ALL_SITES }))) throw fail('Firefox did not give the permission, so barefeed cannot open the pages.');
+    if (!(await browser.permissions.contains({ origins: ALL_SITES }))) throw fail('The browser did not give the permission, so barefeed cannot open the pages.');
     const follows = (await browser.storage.local.get('follows')).follows;
     const list = (follows?.v === 1 && follows.pages) || [];
     if (!list.length) throw fail('You follow no page yet. Open a page, press Read, then +.');
@@ -94,19 +94,26 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       return way === 'window' ? oneWindow(job) : job();
     }
 
-    // a followed page, read down to `want` posts: the way that worked when it was followed, else the other one
+    // a followed page, read down to `want` posts: the way that worked when it was followed, else the other one.
+    // rereadUndrawn (as in check.mjs): a hidden tab that was not drawn cannot load more, so a further reading that brought
+    // nothing new there is taken once in a window. If the window brings more, the list is read in one for the rest of the run;
+    // articles keep the page's own way.
     async function read(source, want) {
       await step(percent, source.had ? `Loading more from ${source.name}` : `Reading ${source.name}`);
       const options = source.had ? { want, cap: MORE_CAP } : { want };
-      let r = await visit(source.url, source.way, options);
+      let r = await visit(source.url, source.listWay || source.way, options);
       if (r.reason) {
         const way = source.way === 'tab' ? 'window' : 'tab';
         const other = await visit(source.url, way, options);
         if (!other.reason) { r = other; source.way = way; }
       }
+      if (rereadUndrawn && source.had && source.way === 'tab' && !source.listWay && !r.reason && !r.got.drawn && r.got.list.length <= source.had) {
+        const own = await visit(source.url, 'window', options);
+        if (!own.reason && own.got.list.length > source.had) { r = own; source.listWay = 'window'; }
+      }
       // loading further down is not reported: the page was read before it
       if (!source.had) await report(list.find((f) => f.url === source.url), r.reason);
-      return r.reason ? { reason: r.reason, posts: [] } : { reason: '', posts: r.got.list };
+      return r.reason ? { reason: r.reason, posts: [] } : { reason: '', posts: r.got.list, cut: r.got.cut };
     }
 
     // an article: in full when the reader reads the page as one article, else null. One tab per site at a time, with a pause.
@@ -116,9 +123,8 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const found = (sites.get(host) || Promise.resolve()).then(async () => {
         alive();
         await step(percent, `Reading articles from ${source.name}`);
-        const whole = (got) => !!(got?.single && got.list[0]?.article);
-        const r = await visit(url, source.way, { sameSite: false, want: FLOOR.minPosts, cap: 1, good: whole, waitMs: ARTICLE_WAIT });
-        return whole(r.got) ? r.got.list[0] : null;
+        const r = await visit(url, source.way, { sameSite: false, want: FLOOR.minPosts, cap: 1, good: isWhole, waitMs: ARTICLE_WAIT });
+        return isWhole(r.got) ? r.got.list[0] : null;
       });
       sites.set(host, found.then(() => sleep(SITE_PAUSE), () => {}));
       articles.set(url, found);
@@ -155,10 +161,10 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
 
     const layout = await createLayout({ maxPages: pages, css: browser.runtime.getURL('paper/paper.css') });
     try {
-      const posts = new Map();   // story id -> the post it was made from, for the record of what was printed
+      const posts = new Map();   // story id -> what it was made from and that post's copies, for the record of what was printed
       let next = 0, dry = false, late = false;
 
-      async function story({ source, post }, n) {
+      async function story({ source, post, copies }, n) {
         const about = { source: source.name, pageHost: source.host };
         if (source.articles && opensAsArticle(post, source.url)) {
           const url = webUrl(post.link);
@@ -167,13 +173,13 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
             if (isFull(full, post)) {
               const made = await picture(toStory(post, { ...about, id: `a${n}`, article: full }));
               const fits = layout.fits(made);
-              if (fits === 'yes') return { story: made, post };
+              if (fits === 'yes') return { story: made, post, copies };
               if (fits === 'later') return null;   // not printed, so the next paper can have it
             }
           }
         }
         const made = await picture(toStory(post, { ...about, id: `s${n}` }));
-        return isEmpty(made) ? null : { story: made, post };
+        return isEmpty(made) ? null : { story: made, post, copies };
       }
 
       const progress = (doing) => step(READ_END + ((SET_END - READ_END) * (layout.pages.length + 0.9 * layout.filled)) / pages, doing);
@@ -194,7 +200,7 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
           alive();
           if (!batch.length) { dry = true; continue; }
           const made = await pool(batch, AT_ONCE, ({ x, n }) => story(x, n));
-          for (const m of made.filter(Boolean)) { posts.set(m.story.id, m.post); layout.add(m.story); }
+          for (const m of made.filter(Boolean)) { posts.set(m.story.id, m); layout.add(m.story); }
           await progress();
         }
         if (layout.finish()) break;
@@ -205,14 +211,14 @@ export function createRunner({ browser, checker, papers, createLayout, report = 
       const note = chooser.sources.filter((s) => s.failure).map((s) => ({ name: s.name, reason: s.failure }));
       if (late) note.push({ name: 'Time', reason: `barefeed stopped collecting after ${MINUTES} minutes.` });
       if (!made.pages.length) {
-        const unread = chooser.sources.every((s) => s.failure);
+        const unread = chooser.sources.every((s) => s.failure && !s.had);
         throw fail(unread ? `No page you follow could be read. ${chooser.sources[0]?.failure || ''}`.trim() : 'barefeed found nothing on the pages you follow that an earlier paper has not printed.');
       }
       const paper = { ...made, note, ...(made.pages.length < pages ? { asked: pages } : {}) };
       await step(SET_END, 'Storing the paper');
       alive();
       try {
-        await papers.save(paper, Object.keys(made.stories).map((id) => posts.get(id)));
+        await papers.save(paper, Object.keys(made.stories).flatMap((id) => [posts.get(id).post, ...posts.get(id).copies]));
       } catch (e) {
         console.warn('barefeed: the newspaper was not saved', e);
         throw fail('The newspaper was not saved: the browser could not store it.');

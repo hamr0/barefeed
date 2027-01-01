@@ -2,6 +2,58 @@
 
 Notable changes to barefeed, newest first.
 
+## [2.0.0] - 2027-01-01
+
+Barefeed now works in Chrome 148 or newer as well as in Firefox, with the same features: reading a page, following pages, the newspaper and the Dashboard. This release also fixes repeats, leftover lines and short papers found in real newspapers.
+
+### Added
+
+#### Chrome
+
+- Barefeed for Chrome 148 or newer, made from the same source as the Firefox add-on.
+- Read a page from the toolbar button's menu or with Alt+Shift+U. Chrome has no address bar button.
+- Chrome does not draw a hidden tab, so a page that comes up short there is briefly opened in a window of its own, both when you follow it and when a newspaper is made.
+
+#### The newspaper
+
+- One writer's post in two places is printed once in a paper, when both carry the same link to another site and the same headline or words, or when their whole text is the same.
+
+### Changed
+
+- A paper that comes out shorter than you asked for now says when stories were held back because they would not fill a page.
+- Messages that named Firefox now say "the browser".
+
+### Fixed
+
+#### Reading a page
+
+- A list read while it was still filling in, such as a timeline in a background tab, is less often read the wrong way, which lost the authors and gave writers' pages in place of the posts' own links.
+- "Load more" no longer takes Barefeed's own cards for new posts of the page.
+- Consent panels and closed menus are no longer read as part of an article.
+- A web address or the writer's name alone no longer counts as a post's text, so a page whose headlines have not arrived yet is read again.
+- Fewer leftover lines in posts and articles: counter words and ages left beside their number or time, video badges and "Article continues below" lines.
+
+#### The newspaper
+
+- A followed page that shows 50 or more posts at once is now read further down, so papers are no longer cut short by it.
+- A page that refuses or fails to give more posts is now named at the foot of the paper with the reason, instead of the paper just ending short.
+- Fewer repeats of stories from earlier papers: a post is known by its own address and its discussion page, never by its writer's page.
+- Fewer leftover lines in print: picture credits, newsletter asks, date-changed and "More on" lines, links written out as addresses, a repeated link name or author, and labels that only point to a section.
+
+### Known issues
+
+- Some pages cannot be read, or are read wrongly; a few news front modules still come out as one card.
+- On some pages Close or Esc can still fail, and on heavy pages it can take a few seconds.
+- A newspaper can be shorter than you asked for: a page that loads more only as you scroll can stop early in a background tab (in Firefox), such a page gives at most 200 posts, and a paper made mostly from news articles can leave off its last pages.
+- A long newspaper takes many minutes to make. After 40 minutes Barefeed stops collecting and prints what it has.
+- Some sites block or limit automatic visits, and their terms may not allow them.
+- A story can still be printed twice, for example when its address or wording changes, or when one writer posts it in two places with different words. The same news from different people is printed for each.
+- Some leftover lines still reach the paper, such as subscription offers in some articles, a lone tag word as a post's text, or a link's headline printed twice.
+- On a list where every post's date leads to the same page, posts can be lost, so that only one is shown or printed.
+- Barefeed reads the view you are on: for a newest-first feed, choose that view on the site first. LinkedIn posts link to the author, not the post.
+- Streaming video is shown as a still picture with a link.
+- Firefox hides the address bar button in narrow windows (600 px or less); use the toolbar button or the shortcut.
+
 ## [1.0.0] - 2026-12-29
 
 First full release. Barefeed now does two things: it reads the page you are on as clean posts or an article, and it makes a newspaper from the pages you follow. It is packaged as a real add-on for Firefox 148 or newer, under its own permanent ID.

@@ -109,6 +109,19 @@ test('paper page: the last page names the pages that failed and says why it is s
   assert.match(o.short, /could not get more .* this paper has 2 of its 6 pages/);
 });
 
+test('paper page: stories held back are what a short paper names, at 320 px, also when time ran out', { skip: skipChromium }, () => {
+  const late = { name: 'Time', reason: 'barefeed stopped collecting after 40 minutes.' };
+  const last = (extra) => page(store([paper(1, { asked: 6, ...extra })]), `if (d.getElementById('next').disabled === false) await click('#next');
+    out.short = text('.foot .short')[0]; out.note = text('.foot .endnote p');`, { width: 320 });
+  const many = last({ held: 8, note: [late] });
+  assert.equal(many.short, '8 stories would not fill a page and were not printed, so this paper has 2 of its 6 pages.');
+  assert.deepEqual(many.note, [`Time: ${late.reason}`]);
+  assert.ok(many.wide <= 320, `scroll width ${many.wide}`);
+  const one = last({ held: 1, pages: paper(1).pages.slice(0, 1) });
+  assert.equal(one.short, '1 story would not fill a page and was not printed, so this paper has 1 of its 6 pages.');
+  assert.match(last({ held: 0 }).short, /could not get more/);
+});
+
 test('paper page: 360 px wide, one column with everything, nothing sideways', { skip: skipChromium }, () => {
   const o = page(store([paper(1)]), `out.flow = d.querySelectorAll('.flow').length; out.jump = text('.jump'); out.title = text('#stage h2');`, { width: 360 });
   assert.equal(o.flow, 1);

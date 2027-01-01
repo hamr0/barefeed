@@ -7,7 +7,7 @@ import { PAGES, ALL_SITES } from '../lib/paper/run.mjs';
 
 const WAKE = 5000;   // while a paper is made: asking again wakes the background, which would mark a run it lost as cut short
 const PRIVATE = 'barefeed makes no newspaper from a private window, so that nothing from it is stored. Press Generate in an ordinary window.';
-const REFUSED = 'Firefox did not give the permission, so barefeed cannot open the pages.';
+const REFUSED = 'The browser did not give the permission, so barefeed cannot open the pages.';
 const $ = (id) => document.getElementById(id);
 const papers = createPapers(browser.storage.local);
 const day = (iso, month = 'long') => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month });
@@ -20,7 +20,7 @@ const makingNow = async () => (await browser.runtime.sendMessage({ type: 'bf-pap
 function why(making) {
   if (making?.state === 'failed') return `No paper was made. ${making.reason}`;
   if (making?.state === 'stopped') return 'Stopped. Nothing was stored.';
-  if (making?.state === 'interrupted') return 'The last paper did not finish: Firefox or barefeed closed while it was printing.';
+  if (making?.state === 'interrupted') return 'The last paper did not finish: the browser or barefeed closed while it was printing.';
   return '';
 }
 

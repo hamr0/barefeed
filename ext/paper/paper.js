@@ -32,7 +32,11 @@ function header(paper, n) {
 function footer(paper, n) {
   const f = el('footer', 'foot');
   if (n === paper.pages.length - 1) {
-    if (paper.asked) f.append(el('p', 'short', `barefeed could not get more from the pages you follow, so this paper has ${paper.pages.length} of its ${plural(paper.asked, 'page')}.`));
+    if (paper.asked) {
+      const why = !paper.held ? 'barefeed could not get more from the pages you follow'
+        : paper.held === 1 ? '1 story would not fill a page and was not printed' : `${paper.held} stories would not fill a page and were not printed`;
+      f.append(el('p', 'short', `${why}, so this paper has ${paper.pages.length} of its ${plural(paper.asked, 'page')}.`));
+    }
     if (paper.note?.length) {
       const note = el('div', 'endnote');
       note.append(el('b', '', 'Not in this paper'));
@@ -156,7 +160,7 @@ async function readInBarefeed(url) {
   let allowed = false;
   try { allowed = await browser.permissions.request({ origins: ALL_SITES }); } catch { /* treated as refused */ }
   if (allowed) { await browser.runtime.sendMessage({ type: 'bf-read-link', url }); return; }
-  say('Firefox did not give the permission, so this page opens without barefeed’s article view.');
+  say('The browser did not give the permission, so this page opens without barefeed’s article view.');
   await browser.tabs.create({ url });
 }
 

@@ -1,6 +1,6 @@
 # barefeed — PRD
 
-Status: 2026-12-28. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2: the tab test was a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"); following pages and the newspaper are built and live-checked by the user. Now: the first public version on Firefox Add-ons (see First public version).
+Status: 2026-12-30. Module 0 closed: go on all three sites (one accepted deviation, see M0 result). Module 1 closed: live checks and gates done 2026-12-23, merged to m0 (findings, "2026-12-23: M1 live checks in real Firefox"). M2: the tab test was a go, with caveats (findings, "2026-12-25: tab test (go/no-go for the newspaper), first runs"); following pages and the newspaper are built and live-checked by the user. The first public version, 1.0.0, is released and submitted to Firefox Add-ons (see First public version). Now: the Chrome version (findings, "Chrome port", parts 1 to 3).
 
 This file is the decision portal. It changes as POCs report back. A result that flips the go/no-go or a module's assumption is a spec change here, not a footnote. Results and learnings go to `docs/wiki/findings.md`, named below by section.
 
@@ -241,7 +241,7 @@ A throwaway test, run by the user in real Firefox. Riskiest assumption: sites, i
 **Proposed by the orchestrator, accepted by the user ("go", round 12):**
 - No adding by typed address in the first version. No Reset button: unfollow one by one.
 - + is off, with a reason, when the reading is uncertain. It is not offered on single articles or in private windows.
-- Pressing + also makes barefeed open and read the page by itself once, the way the newspaper will, and refuses if that fails (YouTube read fine in front and gave nothing in a hidden tab).
+- Pressing + also makes barefeed open and read the page by itself once, the way the newspaper will, and refuses if that fails (YouTube read fine in front and gave nothing in a hidden tab). In Chrome (2026-12-30), where a hidden tab is not drawn, a page read well there but short of the 25 posts a paper first asks for is read in a window too, and `window` is kept when the tab gave under 80% of it (findings, "2026-12-30: Chrome port, part 2").
 - The Following list is its own extension page.
 - Marks are stored apart from the monthly counts, so Clear cannot remove them. Following a page means storing its address: the one exception to "no page addresses", which stays true for the stats.
 - Known limit: X's "For you" and "Following" share one address, so barefeed gets whichever X opens.
@@ -264,7 +264,8 @@ The check on every follow stays. A page that reads fine in front of the user can
 
 **Decided (user, rounds 8 and 9):**
 - Made from the pages the user follows (round 12); no guessing. When it is built and how long it is kept: see round 13.
-- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while Firefox is open; no offline building.
+- On fetch, barefeed opens the followed pages in tabs, reads the stories, opens each article it needs for the full text, closes every tab it opened, and stops when the chosen number of pages is filled or the pages have nothing more (round 13). It runs only while the browser is open; no offline building.
+- **In Chrome (2026-12-30)** the same runner and layout run in an offscreen document, since the background there is a service worker with no document; everything that needs the extension's APIs stays in the background. The Chrome manifest adds `offscreen` and `unlimitedStorage` (findings, "2026-12-30: Chrome port, part 3"). A followed list that brings nothing new further down in a hidden tab that was not drawn is read once in a window, and in a window for the rest of the run when that brings more (2026-12-30).
 - Which stories get in: go round the followed pages in turn, taking the next story from the top of each, until the pages are full.
 - Size is one setting, the number of pages: starts at 6, up to 50. Measured 2026-12-28: 50 pages are made, stored and drawn without slowness when the followed pages have enough; from public sites it took 22.5 minutes (findings, "2026-12-28: two wrong messages and three risks of the newspaper").
 - Articles are printed as full articles; what does not fit continues on the next page. The look is round 13's (it replaces the simple layout with posts classified-ad style).
@@ -279,7 +280,8 @@ Carried from round 6, not revisited since: an edition is dated by capture (not t
 - Every press makes a new paper. The last 7 newspapers are kept. The Vol. number counts every paper generated.
 - **On the Dashboard:** the latest paper on one line (Open, Generate, pages, Delete), and under it a line of the earlier papers, each with its own Delete. Delete asks first; the Vol. is not used again and the stories stay printed.
 - **A followed page that could not be read** in the last run says so in the followed list, with the date and reason, until a run reads it.
-- A paper never repeats a story from an earlier paper; when in doubt whether two posts are the same story, a rare repeat is preferred to losing a story for good. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages; only when they have no more is the paper shorter.
+- A paper never repeats a story from an earlier paper; when in doubt whether two posts are the same story, a rare repeat is preferred to losing a story for good. When the new stories do not fill the chosen pages, barefeed loads more from the followed pages. The paper is shorter when they give no more, when the time runs out, or when its last pages cannot be filled and are left off; in the last case it says how many stories would not fill a page (2026-12-30).
+- **A post is unique by its own id and writer (user, 2026-12-30):** the same news posted by different people is not brought together. Social media repeats itself by nature; out of focus, a known limit. One exception, kept as the code has it (user, 2026-12-31): the same text of 25 or more letters and digits, posted twice (by two people, or by one with two pictures), is printed once, the first only. As the code stands, two posts whose own link is the same article's address (a link list) are also printed once.
 - **On screen:** one upright page at a time, about two screens tall, seen whole with one scroll. A flip button with a simple page-turn animation. Responsive.
 - **Look:** a traditional newspaper in Times Roman, an article in the middle with posts around and above it, a source pill on each story. Colour pictures, and a button that turns the paper black and white.
 - The sample in `poc/paper/` is the look to match (approved 2026-12-27), with its blackletter "Barefeed" logo and the two boxes beside it.
@@ -312,6 +314,7 @@ One chronological scroll: source, author, time, text, images in full, link to th
 
 - Newspaper extras beyond round 13's layout: front page, sections sorted mechanically (flip pages moved into scope in round 13). A generative UI (possibly A2UI) could render it.
 - AI-assisted capture for pages the mechanical extractor cannot read.
+- Bringing together the same news posted by different people in one paper, for example by comparing the words two posts share (Jaccard similarity).
 
 ## Open questions
 

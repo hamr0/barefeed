@@ -7,7 +7,7 @@
 //     fetchFields(reqs) -> readFields results for tree blocks         (page-fields.mjs, called with { base })
 //     readShape(opts)   -> readShape result                          (shape.mjs, shapeExpression)
 import { createFeedSession } from './index.mjs';
-import { AD_RE, headerLine, contextKind } from './filters.mjs';
+import { AD_RE, headerLine, contextKind, isFollowControl } from './filters.mjs';
 import { buildDomPost } from './dom-post.mjs';
 import { normPost, splitNonPosts, headlineLinked } from './normalize.mjs';
 import { chooseRoute } from './route.mjs';
@@ -38,12 +38,17 @@ export function domRoute(site, shape, origin) {
     if (short.some((s) => AD_RE.test(s.t))) { drops.ads++; continue; }
     const ctx = short.find((s) => headerLine(s.t, !!s.head || !!s.path?.some((x) => x.k === 'h'), segs.slice(0, segs.indexOf(s)).filter((b) => !b.sr).map((b) => b.t), !!s.path?.some((x) => x.k === 'a')));
     if (ctx) { drops[contextKind(ctx.t) === 'repost' ? 'repost' : 'social']++; continue; }
+    if (f.facts.controls?.some((c) => isFollowControl(c.name, c.button))) { drops.notfollowed++; continue; }
     const p = normPost(buildDomPost(site, f, f.facts, origin, shape.owner), 4);
     const key = p.link || p.text;
     if (seen.has(key)) continue;
     seen.add(key);
     posts.push(p);
   }
+  // a "discussion" address several posts give is no post's own page (an archive behind each date): none of them is known by it
+  const talk = new Map();
+  for (const p of posts) talk.set(p.discussion, (talk.get(p.discussion) || 0) + 1);
+  for (const p of posts) if (talk.get(p.discussion) > 1) delete p.discussion;
   return { posts, drops };
 }
 

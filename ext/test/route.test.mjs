@@ -89,3 +89,35 @@ test('label cards: short real posts stay (an author, a time, a picture, a senten
     post({ author: 'NASA', text: 'NASA Moon Base: The First Six Months' }), bare('k3s-io / k3s\nLightweight Kubernetes\nGo'), bare('Topic: War', { time: '2026-12-08T10:00:00Z' })];
   for (const k of keep) assert.equal(splitNonPosts([...stories(6), k]).posts.length, 7, k.text);
 });
+
+// The DOM container counts every row in it, the adverts and reposts too: the tree finder's share is of all it saw, not of what it kept.
+test('a few rows, most of them reposts and adverts: the rows the tree finder dropped still count as seen', () => {
+  const dom = { posts: many(2, { author: null }) };
+  const r = chooseRoute({ tree: { posts: many(2), drops: { ads: 1, repost: 2 } }, dom, domTop: 5 });
+  assert.equal(r.route, 3, r.reason);
+  const few = chooseRoute({ tree: { posts: many(2), drops: { ads: 1 } }, dom, domTop: 30 });
+  assert.deepEqual([few.route, /tree kept 2 \(saw 3\) < 0\.5 x DOM top 30/.test(few.reason)], [4, true], few.reason);
+  // rows outside the feed's column are no rows of that container
+  const beside = chooseRoute({ tree: { posts: many(2), drops: { ads: 1, offcolumn: 20 } }, dom, domTop: 30 });
+  assert.equal(beside.route, 4, beside.reason);
+});
+
+// The finders are compared on the rows both read, not on their sums.
+test('rows only one finder kept do not decide; a tie goes to the tree for a labelled timeline, or a DOM reading that missed most of it', () => {
+  const tree = { posts: many(4), container: 'labels:articles' };
+  const extra = many(3, (i) => ({ link: `https://x.test/card${i}` }));
+  const r = chooseRoute({ tree, dom: { posts: [...many(4), ...extra] }, domTop: 7 });
+  assert.equal(r.route, 3, r.reason);
+  assert.deepEqual(r.fill, { tree: 16, dom: 16 });
+  assert.equal(chooseRoute({ tree: { posts: many(4) }, dom: { posts: many(4) }, domTop: 4 }).route, 4, 'no labels: the DOM finder');
+  assert.equal(chooseRoute({ tree: { posts: many(9) }, dom: { posts: many(3) }, domTop: 9 }).route, 3, 'the DOM finder read a third of them');
+});
+
+test('no row in common: the two lists are compared whole, and the fuller one is used', () => {
+  const links = many(5, () => ({ author: null, time: null })).map((p, i) => ({ ...p, link: `https://help.test/page-${i}` }));
+  const r = chooseRoute({ tree: { posts: many(3) }, dom: { posts: links }, domTop: 5 });
+  assert.equal(r.route, 3, r.reason);
+  // one full labelled post beside a longer list does not take its place
+  const other = many(4).map((p, i) => ({ ...p, author: null, link: `https://y.test/${i}` }));
+  assert.equal(chooseRoute({ tree: { posts: many(1) }, dom: { posts: other }, domTop: 2 }).route, 4);
+});

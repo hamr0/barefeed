@@ -15,6 +15,12 @@ export const normPost = (p, route) => ({ ...p, route, text: normText(p.text), ti
 // labelled route's posts are built, so the route rule counts them as linked: they are what would be shown.
 export const headlineLinked = ({ headLink, ...p }) => (headLink ? { ...p, link: headLink, link_kind: 'post' } : p);
 
+// ---------- a web address standing as a line ----------
+// whole, "(site.tld)" or "site.tld/path", with or without its "https://": where something is, not what it says
+export const DOMAIN = '\\(?[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:\\/\\S*)?\\)?';
+const ADDRESS_RE = new RegExp(`^(?:https?://)?${DOMAIN}$`, 'i');
+export const isAddressLine = (t) => ADDRESS_RE.test(t);
+
 export const hasTime = (p) => !!(p.time || p.time_text);
 export const hasPic = (p) => p.images.length + p.videos.length > 0;
 
@@ -33,7 +39,8 @@ export const ODD_SHARE = 0.6;
 // thing throughout is not made of labels) is a label too, whatever its shape.
 export const LABEL_MAX = 40, LABEL_REPEAT = 3, LABEL_SHARE = 0.2;
 const words = (t) => t.split(/\s+/).filter(Boolean).length;
-const squash = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// a text's letters and digits alone: how two writings of the same words are compared, here and in the newspaper
+export const flat = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const labelShaped = (lines) => {
   const t = lines.join(' ');
   if (/[.!?…]/.test(t)) return false;
@@ -47,7 +54,7 @@ const labelBase = (p) => {
   const lines = String(p.text || '').split('\n').filter(Boolean), t = lines.join(' ');
   if (lines.some(dateOf)) return false;   // a date of its own that was not read as the post's time (a forum row)
   if (!lines.length || t.length > LABEL_MAX) return false;
-  const a = squash(p.author), x = squash(t);
+  const a = flat(p.author), x = flat(t);
   return !a || a.includes(x);   // the "author" is the label read again, never a name the text merely contains
 };
 
@@ -56,8 +63,8 @@ export function splitNonPosts(posts) {
   const marked = (p) => !!(p.author || hasTime(p));
   const odd = dated.length >= 4 && dated.filter(marked).length >= ODD_SHARE * dated.length;
   const seen = new Map();
-  for (const p of posts) { const k = squash(p.text); if (k && labelBase(p)) seen.set(k, (seen.get(k) || 0) + 1); }
-  const label = (p) => labelBase(p) && (labelShaped(String(p.text).split('\n').filter(Boolean)) || (seen.get(squash(p.text)) >= Math.max(LABEL_REPEAT, LABEL_SHARE * posts.length) && seen.get(squash(p.text)) < posts.length / 2));
+  for (const p of posts) { const k = flat(p.text); if (k && labelBase(p)) seen.set(k, (seen.get(k) || 0) + 1); }
+  const label = (p) => labelBase(p) && (labelShaped(String(p.text).split('\n').filter(Boolean)) || (seen.get(flat(p.text)) >= Math.max(LABEL_REPEAT, LABEL_SHARE * posts.length) && seen.get(flat(p.text)) < posts.length / 2));
   const bare = (p) => !p.text && !hasPic(p) && !marked(p);   // a link and nothing else: a list's own "More" row
   const keep = (p) => !isNonPost(p) && !bare(p) && !(odd && !marked(p)) && !label(p);
   return { posts: posts.filter(keep), dropped: posts.filter((p) => !keep(p)) };

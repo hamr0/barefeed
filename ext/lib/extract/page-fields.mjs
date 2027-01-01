@@ -70,7 +70,7 @@ export function readFields(reqs, opts = {}) {
   // the headlines that are links, each with its address: a story finder's evidence of several stories in one block
   const storyHeads = (el) => headsOf(el).map((h) => ({ h, to: linkOf(h), level: level(h) })).filter((x) => x.to);
 
-  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads, ART };   // pure helpers (storyHeads reads elements)
+  if (reqs === 'helpers') return { urnToLink, urnsIn, dateOf, holds, inProfile, isProfilePage, authorPages, isComment, storyHeads, HEADINGS, ART };   // pure helpers (storyHeads reads elements)
 
   const deepQ = (sel) => {   // first match in the document or any open shadow root
     const f = (root) => { const r = root.querySelector(sel); if (r) return r; for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { const x = f(h.shadowRoot); if (x) return x; } return null; };
@@ -215,7 +215,8 @@ export function readFields(reqs, opts = {}) {
   // ---- author ----
   // Only what the page shows as the author: an explicit mark, else a link to a person's own page. Never the first link there is.
   const JUNK = /^(?:Please reload|Sponsor\b|View profile\b|Follow\b|Sign in|Log in)/i;   // a button or label on a profile link
-  const nameOf = (x) => { const l = (x.getAttribute('aria-label') || '').trim(), t = (x.textContent || '').trim().replace(/\s+/g, ' '); return l && !JUNK.test(l) ? l.replace(/\s+/g, ' ') : t; };
+  // the label's words name the link, unless they are its own words and a note on them ("ada - New user")
+  const nameOf = (x) => { const l = (x.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' '), t = (x.textContent || '').trim().replace(/\s+/g, ' '); return l && !JUNK.test(l) && !(t && l.startsWith(t + ' - ')) ? l : t; };
   const readAuthor = (el, anchors, link) => {
     let author = el.getAttribute('author') || (el.querySelector('[author]') || { getAttribute() { return null; } }).getAttribute('author') || null;
     if (!author) { const a = el.querySelector('[rel~=author],[itemprop=author]'); if (a) author = (a.textContent || '').trim(); }
@@ -301,6 +302,7 @@ export function readFields(reqs, opts = {}) {
         if (!t || !shows(n)) { if (!t) gap = true; return; }
         const seg = { t, sp: gap || /^\s/.test(raw), br: br || (keep && /^\s*\n/.test(raw)), path, btn, sr };
         if (head) seg.head = head;
+        if (n.parentElement?.closest('svg')) seg.drawing = true;
         if (pre) seg.raw = raw;
         else if (keep && raw.trim().includes('\n')) seg.lines = raw.split('\n').map(squash).filter(Boolean);
         out.push(seg);
@@ -326,12 +328,16 @@ export function readFields(reqs, opts = {}) {
     return out;
   };
   const unseen = (e, cs) => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(e.tagName) || cs.display === 'none' || cs.visibility === 'hidden' || e.hasAttribute('hidden') || e.getAttribute('aria-hidden') === 'true';   // the tree reader's own rule
-  const readFacts = (els) => {
-    const anchors = [], dates = [];
+  const readFacts = (els, hdr) => {
+    const anchors = [], dates = [], controls = [];
     const shows = (n) => !!n.parentElement && !n.parentElement.closest('script,style,noscript,template,button,svg,summary,details:not([open])') && n.parentElement.checkVisibility();
     const segs = textPieces(els, { deep: false, skip: () => false, shows });
     for (const el of els) {
+      for (const c of el.querySelectorAll('button,[role="button"],a[href],[role="link"]')) {
+        if (c.checkVisibility()) controls.push({ button: c.matches('button,[role="button"]'), name: squash(c.getAttribute('aria-label') || c.textContent).slice(0, 100) });
+      }
       for (const a of [...(el.matches('a[href]') ? [el] : []), ...el.querySelectorAll('a[href]')]) {
+        if (hdr && hdr.contains(a)) continue;
         const href = abs(a.getAttribute('href'));
         if (!href || /^(javascript:|#)/i.test(a.getAttribute('href')) || /^https?:\/\/[^/]+\/?#/.test(href)) continue;
         anchors.push({ href, picture: !!a.querySelector('img,picture'), text: squash(a.textContent), heading: !!a.closest('h1,h2,h3,h4,[role=heading]'), title: a.getAttribute('title') || '', cls: String(a.className || '') });
@@ -341,7 +347,7 @@ export function readFields(reqs, opts = {}) {
         if (d.datetime || d.title || d.text) dates.push(d);
       }
     }
-    return { anchors, segs, dates: dates.slice(0, 30) };
+    return { origin, anchors, segs, controls, dates: dates.slice(0, 30) };
   };
 
   const out = [];
@@ -369,8 +375,8 @@ export function readFields(reqs, opts = {}) {
     for (let e = req.els ? req.els[0] : el; e && !comment; e = e.parentElement || e.getRootNode().host) comment = isComment(e);
     const res = { ref, images: readImages(el), posters: readPosters(el), files: readFiles(el), headlines: countHeadlines(el), time, link, authorHref, author, headLink: link ? null : headlineLink(el, anchors), y: Math.round(r.top + scrollY), h: Math.round(r.height), x: Math.round(r.left + scrollX), w: Math.round(r.width), dbg };
     if (comment) res.comment = true;
-    if (req.facts) res.facts = readFacts(req.els || [el]);
-    else if (ref != null) res.segs = textPieces([el], { deep: true, skip: unseen, shows: () => true });
+    if (req.facts) res.facts = readFacts(req.els || [el], hdr);
+    if (ref != null) res.segs = textPieces([el], { deep: true, skip: unseen, shows: () => true });
     out.push(res);
   }
   return out;

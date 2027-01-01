@@ -12,8 +12,8 @@ import { readFields } from './page-fields.mjs';
 
 // -> candidates, best first: { container (element), path, ids, items, layout, how, K, off, score, withLink, withTime, withImage, groups: [[element]] }
 //   opts.only = { ids, how } : look at that container only (a feed learned on an earlier read), with the same grouping.
-//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links; opts.art : the selector of a declared composition
-//   (both from page-fields.mjs, handed in by readShape).
+//   opts.heads(el) -> [{ h, to, level }] : the headlines in el that are links; opts.headings : the selector of a heading;
+//   opts.art : the selector of a declared composition (all from page-fields.mjs, handed in by readShape).
 export function findShape(document, opts = {}) {
   const MIN = opts.min || 4, DEPTH = opts.depth || 3, TOP = opts.top || 5, RUNS = opts.runs || [1, 2, 3];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'SVG', 'PATH', 'BR', 'HR']);
@@ -22,6 +22,10 @@ export function findShape(document, opts = {}) {
   const low = (s) => (s || '').toLowerCase();
   const kids = (n) => Array.from(n.children || []).filter((c) => !SKIP.has(c.tagName.toUpperCase()));
   const hostOf = (n) => (n.nodeType === 11 ? n.host : n);
+  // The shadow root that may be looked into. Never barefeed's own layer's: its cards are the best list on any page, above all
+  // while the page's own list is loading. Its marks are written by layer/draw.mjs; they stand here in full because this
+  // function is sent into the page as text.
+  const shadowOf = (el) => (el.matches('#barefeed-layer[data-barefeed]') ? null : el.shadowRoot);
 
   // structural signature: tag + set of descendant tags to DEPTH (no classes, no order); inline noise ignored below top level
   const NOISE = new Set(['span', 'b', 'i', 'em', 'strong', 'small', 'wbr', 'svg', 'path', 'use', 'g', 'br']);
@@ -88,7 +92,7 @@ export function findShape(document, opts = {}) {
     if (ids === '') return n;
     for (const s of ids.split('/')) {
       if (!n) return null;
-      n = s === '#' ? n.shadowRoot : n.children[+s];
+      n = s === '#' ? shadowOf(n) : n.children[+s];
     }
     return n || null;
   };
@@ -247,15 +251,15 @@ export function findShape(document, opts = {}) {
   // stories it shows (link previews), which a cut would lose: running text outside links, in a paragraph or a headline's length
   // of it, in a part with no heading (one with a heading titles a section or is an entry of its own). -> null for that post: no
   // cut of any kind.
-  const HEADING = 'h1,h2,h3,h4,h5,h6,[role="heading"]', LABEL = 'a,button,time,' + HEADING;
-  const running = (x) => {
+  const LABEL = 'a,button,time,' + opts.headings;
+  const runningText = (x) => {
     if (x.nodeType === 3) return x.textContent.trim();
     if (x.nodeType !== 1 || SKIP.has(x.tagName.toUpperCase()) || x.matches(LABEL) || !x.checkVisibility()) return '';
-    return Array.from(x.childNodes, running).join(' ').trim();
+    return Array.from(x.childNodes, runningText).join(' ').trim();
   };
   const says = (x) => {
-    const el = x.nodeType === 1, t = running(x);
-    if (el && (x.matches(HEADING) || x.querySelector(HEADING))) return false;
+    const el = x.nodeType === 1, t = runningText(x);
+    if (el && (x.matches(opts.headings) || x.querySelector(opts.headings))) return false;
     return t.length >= UNIT_TEXT || (!!t && el && (x.matches('p') || !!x.querySelector('p')));
   };
   function storiesOf(el) {
@@ -313,7 +317,7 @@ export function findShape(document, opts = {}) {
       const all = [root].concat(Array.from(root.querySelectorAll ? root.querySelectorAll('*') : []));
       for (const el of all) {
         if (el.nodeType !== 1 && el.nodeType !== 11 && el.nodeType !== 9) continue;
-        if (el.nodeType === 1) { if (!SKIP.has(el.tagName.toUpperCase())) scan(el); if (el.shadowRoot) walk(el.shadowRoot); }
+        if (el.nodeType === 1) { if (!SKIP.has(el.tagName.toUpperCase())) scan(el); const inner = shadowOf(el); if (inner) walk(inner); }
         else if (el.nodeType === 11) scan(el);
       }
     })(document.documentElement);
@@ -358,9 +362,9 @@ export function findShape(document, opts = {}) {
 //        items: [{ key, fields }] (unseen only, fields = readFields result with facts), owner }
 export function readShape(find, read, opts = {}) {
   const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const { storyHeads: heads, ART: art } = read('helpers', { base: opts.base });
-  let cands = opts.learned ? find(document, { only: opts.learned, heads, art }) : [];
-  if (!cands.length) cands = find(document, { heads, art });
+  const { storyHeads: heads, HEADINGS: headings, ART: art } = read('helpers', { base: opts.base });
+  let cands = opts.learned ? find(document, { only: opts.learned, heads, headings, art }) : [];
+  if (!cands.length) cands = find(document, { heads, headings, art });
   const top = cands[0];
   const meta = (sel) => { const m = document.querySelector(sel); return m ? squash(m.getAttribute('content')) : ''; };
   // a profile page (og:type "profile": a YouTube channel) has one owner: its name is the author of items that show none

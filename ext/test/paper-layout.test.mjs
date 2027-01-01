@@ -183,7 +183,7 @@ const RUNNER = `
       await runner.idle();
       const p = data['paper:' + vol].paper;
       const onPages = new Set(p.pages.flatMap((x) => x.pieces.map((c) => c.id)).filter(Boolean));
-      made_.push({ vol: p.vol, pages: p.pages.length, asked: p.asked, blank: p.pages.map((x) => Math.round(x.blank * 1000) / 10), printed: p.posts,
+      made_.push({ vol: p.vol, pages: p.pages.length, asked: p.asked, held: p.held, blank: p.pages.map((x) => Math.round(x.blank * 1000) / 10), printed: p.posts,
         onPages: onPages.size, stored: Object.keys(p.stories).length, links: Object.values(p.stories).map((x) => x.url), listed: data.papers.kept.find((e) => e.vol === vol).pages });
     }
     return { ...made_[0], added, loads, state: data.making.state, all: made_ };
@@ -237,6 +237,7 @@ test('the last pages that what there is cannot fill are left off, and the next p
   assert.deepEqual([one.vol, one.asked, one.listed, one.onPages, one.stored], [1, 6, one.pages, one.printed, one.printed]);
   assert.ok(one.pages >= 2 && one.printed < 130, JSON.stringify([one.pages, one.printed]));
   assert.deepEqual([two.vol, two.printed, two.links.filter((l) => one.links.includes(l))], [2, 130 - one.printed, []]);
+  assert.deepEqual([one.held, two.held], [130 - one.printed, 0]);   // what the paper says it left out
 });
 
 test('an article that runs on into a thin last page is not cut off', { skip: skipChromium }, () => {

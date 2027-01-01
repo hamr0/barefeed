@@ -8,17 +8,21 @@ The reader in detail. It reads the page you are on and draws just the posts over
 node ext/build.mjs
 ```
 
-Needs barebrowse: `npm ci` in `ext/` (the version pinned in `package.json`), its source next to this repo (`../barebrowse/src`), or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. The files for addons.mozilla.org are made by `node ext/pack.mjs` (see `BUILD.md`).
+Needs barebrowse: `npm ci` in `ext/` (the version pinned in `package.json`), its source next to this repo (`../barebrowse/src`), or `BAREBROWSE_SRC=<path>`. It writes `ext/vendor/` and `ext/dist/barefeed.js`, the one script the extension injects. `node ext/pack.mjs` (after `npm ci`) makes the folders each browser loads, `dist/firefox/` and `dist/chrome/`, and their zips in `dist/` (see `BUILD.md`).
 
 ## Load in Firefox
 
 Needs Firefox 148 or newer: a fetched next page goes through the browser's HTML sanitizer (`Element.setHTML`).
 
 1. Open `about:debugging#/runtime/this-firefox`.
-2. "Load Temporary Add-on...", pick `ext/manifest.json`.
+2. "Load Temporary Add-on...", pick `dist/firefox/manifest.json`.
 3. The barefeed button is put on the toolbar; the Read button appears in the address bar on web pages.
 
-A temporary add-on disappears when Firefox restarts; load it again. Rebuild and press "Reload" on the add-on's card after any code change.
+A temporary add-on disappears when Firefox restarts; load it again. Run `node ext/pack.mjs` again and press "Reload" on the add-on's card after any code change.
+
+In Chrome 148 or newer: open `chrome://extensions`, turn on Developer mode, press "Load unpacked" and pick `dist/chrome` (without `npm ci`, `node ext/pack.mjs chrome` writes only that folder). Chrome has no address bar button: read a page from the toolbar menu or with Alt+Shift+U.
+
+Updating and moving: press "Reload", do not press "Remove". Reload keeps your followed pages, newspapers and counts. In Firefox, loading the add-on from another folder over the old one keeps them too, but if you press Remove first and then load it, they are gone. In Chrome the add-on's id comes from its folder, so loading it from another folder makes a new add-on that starts empty. The old one keeps its data while it stays installed.
 
 ## Use
 
@@ -35,8 +39,8 @@ A temporary add-on disappears when Firefox restarts; load it again. Rebuild and 
 ## Following pages
 
 1. Read a page, then press **+** in the bar. It is off, with the reason as its tooltip and in the details, when the page was not read well enough (or only its feed was). It is not there on a single article or in a private window, and it is off on the page of a single post.
-2. A barefeed tab opens. The first time, press **Allow**: Firefox asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
-3. barefeed opens the page by itself in a hidden tab, reads it and closes it. A reading that is not good enough (no posts, a failed self-check, fewer than 4 posts, one article) is taken again for a while, about 15 seconds in the hidden tab, because the page may still be filling in. When that does not work, or far fewer pictures show than you just saw, it tries a window of its own (read again for about 45 seconds), which gets the focus for a moment and hands it back. This can take a minute or more. Closing the barefeed tab stops it.
+2. A barefeed tab opens. The first time, press **Allow**: the browser asks once, for all sites. barefeed only opens pages you follow or are adding. After that there is no button and the check starts at once.
+3. barefeed opens the page by itself in a hidden tab, reads it and closes it. A reading that is not good enough (no posts, a failed self-check, fewer than 4 posts, one article) is taken again for a while, about 15 seconds in the hidden tab, because the page may still be filling in. When that does not work, or far fewer pictures show than you just saw, it tries a window of its own (read again for about 45 seconds), which gets the focus for a moment and hands it back. Chrome does not draw a hidden tab, so a list that loads only when its end is on screen stops early there: in Chrome, a page read well but with fewer than 25 posts in a tab that was not drawn is read in the window too, and followed that way when the tab had under 80% of the window's posts. This can take a minute or more. Closing the barefeed tab stops it.
 4. **Added** or **Not added** with the reason. "Following" in the bar or a link on that screen opens the Dashboard, which lists the followed pages with Unfollow on each. The tab closes by itself after the page was added, and stays open with the reason when it was not.
 
 - Kept in `storage.local` under `follows`: per page its address (without `#...`, the query kept), the site's name, when it was added, which way worked (`tab` or `window`) and, while the last newspaper run could not read it, the date and reason. Only `bg.js` writes it. Clear counts on the Dashboard leaves it alone.
@@ -52,15 +56,17 @@ To test the approval (use pages on sites you have not allowed before):
 
 ## The newspaper
 
-1. Follow a few pages, open the Dashboard, pick the number of pages (1 to 50, starts at 6) and press **Generate**. Firefox asks for the permission for all sites if it is not there.
-2. barefeed opens the followed pages by itself (at most 3 tabs at once, muted, closed again), opens each article for its full text, sets the pages and stores the paper. The Dashboard shows a bar; you can close it and come back. **Stop** closes what was opened and stores nothing. A run that Firefox or a reload of the add-on cut short is said to have not finished.
+1. Follow a few pages, open the Dashboard, pick the number of pages (1 to 50, starts at 6) and press **Generate**. The browser asks for the permission for all sites if it is not there.
+2. barefeed opens the followed pages by itself (at most 3 tabs at once, muted, closed again), opens each article for its full text, sets the pages and stores the paper. The Dashboard shows a bar; you can close it and come back. **Stop** closes what was opened and stores nothing. A run that the browser or a reload of the add-on cut short is said to have not finished.
 3. **Open newspaper** shows it: flip with the buttons or the arrow keys, black and white, and the last 7 newspapers. The Dashboard links the earlier ones under the latest paper, and each can be deleted there (asked first; its Vol. is not used again, and its stories stay printed). A post opens its original; an article, or the link a post carries, opens in barefeed's article view.
-4. Every press makes a new paper, and a story printed once is not normally printed again (a story whose address and words both change can be); a page whose top is used up is read further down (to 400 posts). When barefeed cannot get more from the followed pages the paper is shorter and says so; a feed that loads as you scroll may stop early in the hidden tab, which is not drawn. A page that failed is named at the foot of the last page.
+4. Every press makes a new paper, and a story printed once is not normally printed again (a story whose address and words both change can be); a page whose top is used up is read further down (barefeed asks for up to 400 posts; a page read while it scrolls gives at most 200). A paper that comes out shorter says why: barefeed could not get more from the followed pages, or some stories would not fill a page. In Firefox a feed that loads as you scroll may stop early in the hidden tab; in Chrome, whose hidden tab is not drawn, it is then read in a window of its own. A page that failed, or that could not be read further down (a refused next page, too little time), is named at the foot of the last page.
 
 - Stories are taken in turn from the top of each followed page. A followed page whose stories are headlines on its own site, the first two of which read as long articles, is a page of articles. Articles take about half a page or less, posts the rest, and an article runs on over as many pages as it needs. One that does not fit in the pages left waits for the next paper; one longer than the whole paper is printed as its headline and link.
 - A post over 700 characters is cut with "…".
+- Some lines of page furniture are left out of the paper: a picture's credit, a newsletter ask, an article's closing date and "More on …" lines, a link written out as its address, a short line that only repeats the link's site or the author. The rules go by the words and shape of the line, so some still get through.
 - After 40 minutes barefeed stops collecting and sets the paper with what it has.
 - While a paper is made the background script keeps itself awake (Firefox would stop it after 30 seconds).
+- In Chrome, whose background has no document to set pages in, the run is in an offscreen document (`paper/press.html`); tabs, storage and the followed pages stay with the background, which answers a short list of requests (`lib/paper/press.mjs`). Chrome may stop the background during a run: a request that gets no answer is sent again.
 - Code: `lib/paper/` (story.mjs what a post becomes, choose.mjs which story next, layout.mjs and pieces.mjs the pages, run.mjs the run, store.mjs the store), `paper/` the page, `dashboard/paper.js` the panel.
 
 ## The pill
@@ -76,7 +82,7 @@ By default only the pill says how the page was read: **Page**, **RSS**, **Articl
 - Kept in `storage.local` under the one key `stats`: a version number and, per month and per site (host without "www."), numbers only. Never post text, titles, names, addresses or paths. Nothing from private windows. Months older than 12 are dropped. Only the background script (`bg.js`) writes it.
 - A reading is one press of the button. "Load more" adds to the same reading. Switching between page and feed view adds nothing.
 - Failed: nothing usable was read, or the self-check failed and no feed replaced the page reading. Drops of a page reading that the feed replaced are not counted.
-- The counts stay over an add-on "Reload" and over a Firefox restart (measured in a throwaway profile, Firefox 162). What "Remove" on the add-on does to them was not checked.
+- The counts stay over an add-on "Reload" and over a Firefox restart (measured in a throwaway profile, Firefox 162). Pressing "Remove" on the add-on and loading it again loses them (see Load in Firefox).
 
 ## The caption
 
@@ -129,6 +135,7 @@ Part of the details behind the pill.
 - A picture the page loads only when it nears the screen is brought into view once (and the scroll put back) so the page loads it; a video card with no still shows a plain video box with its link.
 - Pages Firefox blocks for extensions (about:, addons.mozilla.org) show an "N/A" badge on the toolbar button.
 - Automated tests run on saved and invented pages in headless Chromium, and in headless Firefox for the keyboard and closing tests; behaviour with the installed extension on live sites is checked by hand (all M1 live checks passed, 2026-12-23).
+- The newspaper prints a post once, not a news item once: two people's posts about one article can both be printed, but not where the article's address is each post's own link (a link list such as Hacker News). The same text of 25 or more letters and digits is printed once, whoever posted it and whatever its pictures. The same writer's post in two places is also printed once per paper, on real evidence only: the same link to another site with the same headline or words, or else the same whole text (a short one with the same picture). A headline alone, such as a weekly thread's, is none.
 
 ## Pages to try
 

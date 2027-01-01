@@ -1,4 +1,4 @@
-// "Follow <site>?": opened by the + in the overlay. Allow asks Firefox once for all sites (no button when it is already
+// "Follow <site>?": opened by the + in the overlay. Allow asks the browser once for all sites (no button when it is already
 // given); bg.js then opens the page, reads it, and adds it when the reading is good.
 // While this page is open its port keeps the background awake; closing it stops the check.
 // Everything is set through textContent. Wrapped, so a test can run it more than once in one page.
@@ -32,7 +32,7 @@
     if (m.type === 'ready') {
       if (m.followed) return done(`Following ${name}`, 'You already follow this page.');
       if (await browser.permissions.contains({ origins: ALL_SITES })) return check();
-      say('To check it, barefeed opens this page by itself. Firefox asks you once, for all sites, and barefeed only opens pages you follow or are adding.');
+      say('To check it, barefeed opens this page by itself. Your browser asks you once, for all sites, and barefeed only opens pages you follow or are adding.');
       $('allow').hidden = false;
     }
     if (m.type === 'window') say('Still checking: trying again in a window of its own. It closes by itself.');
@@ -51,7 +51,7 @@
     let granted = false;
     try { granted = await browser.permissions.request({ origins: ALL_SITES }); } catch { /* treated as refused */ }
     if (granted) return check();
-    say('Not added. Firefox did not give the permission, so barefeed cannot open the page.');
+    say('Not added. The browser did not give the permission, so barefeed cannot open the page.');
     return undefined;
   });
   send('hello');

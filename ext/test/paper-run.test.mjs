@@ -5,27 +5,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRunner } from '../lib/paper/run.mjs';
 import { createPapers } from '../lib/paper/store.mjs';
+import { onClock } from './helpers.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// as in follow.test.mjs: time moves 1 ms only when all work due has run, so nothing here depends on the machine
-const timed = (name, run) => test(name, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
-  let done = false;
-  const result = run().finally(() => { done = true; });
-  result.catch(() => {});
-  while (!done) {
-    await new Promise(setImmediate);
-    if (Date.now() >= 1_000_000 + 120000) throw new Error('the test did not end on its clock');
-    t.mock.timers.tick(1);
-  }
-  await result;
-});
+const timed = onClock(1_000_000, 120000);
 
 const post = (site, n, o = {}) => ({ author: 'A Writer', text: `Invented story number ${n} of the ${site} page, long enough to be known by`, images: [], videos: [], link: `https://${site}.example/s/${n}`, link_kind: 'post', headlines: 0, blocks: null, ...o });
 const whole = (site, n) => ({ article: true, author: 'A Reporter', link: `https://${site}.example/s/${n}`, link_kind: 'post', images: [], videos: [], blocks: [{ tag: 'h1', text: `Invented title ${n}` }, { tag: 'p', text: 'words '.repeat(400) }] });
 
-// sites = { name: how many posts its page has, or a fail sentence }; `articles` names the sites whose headlines are articles
-function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3, slow = {}, breaks = [] } = {}) {
+// sites = { name: how many posts its page has, or a fail sentence }; `articles` names the sites whose headlines are articles.
+// short = { name: sentence }: that page shows 25 posts and the layer says why it could load no more
+// stuck = { name: posts }: a hidden tab of that page is not drawn and shows these and no more, whatever is asked for
+function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store = {}, way = {}, delay = 3, slow = {}, breaks = [], stuck = {}, short = {} } = {}) {
   const log = { opened: 0, open: 0, most: 0, visits: [], made: [], layouts: [], closed: 0 };
   const follows = { v: 1, pages: Object.keys(sites).map((s) => ({ url: `https://${s}.example/`, name: s, way: 'tab' })) };
   const data = { follows, ...store };
@@ -50,8 +41,9 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
         if (n) return articles.includes(site) ? { reason: 'article', got: { single: true, list: [whole(site, n)] } } : { reason: '', got: { single: false, list: [] } };
         if (typeof sites[site] === 'string' || (way[site] && way[site] !== how)) return { reason: typeof sites[site] === 'string' ? sites[site] : 'No posts.', got: null };
         if (breaks.includes(site) && want > 25) return { reason: 'No further.', got: null };
-        const list = Array.from({ length: Math.min(want, sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
-        return { reason: '', got: { list } };
+        const undrawn = how === 'tab' && site in stuck;
+        const list = Array.from({ length: undrawn ? stuck[site] : Math.min(want, short[site] ? 25 : sites[site]) }, (_, i) => post(site, i + 1, articles.includes(site) ? { headlines: 1, text: `Invented headline number ${i + 1} of ${site}\nShort.` } : {}));
+        return { reason: '', got: { list, drawn: !undrawn, cut: want > 25 ? short[site] : '' } };
       } finally { log.open--; }
     },
   };
@@ -83,7 +75,7 @@ function world({ sites = { a: 40, b: 40 }, articles = [], granted = true, store 
   const room = browser.storage.local.set;
   const fail = (on) => { browser.storage.local.set = on ? async () => { throw new Error('QuotaExceededError'); } : room; };
   const papers = createPapers(browser.storage.local);
-  const runner = () => createRunner({ browser, checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) });
+  const runner = (options) => createRunner({ browser, checker, papers, createLayout, look: async () => ({ ratio: 0.5 }), ...options });
   return { browser, data, log, papers, runner, parts: { checker, papers, createLayout, look: async () => ({ ratio: 0.5 }) }, full: () => { quota = true; }, fail };
 }
 const make = async (w, pages = 2, runner = w.runner()) => { await runner.start({ pages, windowId: 1 }); await runner.idle(); return w.data.making; };
@@ -168,12 +160,38 @@ timed('a run cut short (add-on reloaded, Firefox closed) is marked so at the nex
 
 timed('the plain reasons: no permission, nothing followed, no page readable, not stored', async () => {
   const refused = await make(world({ granted: false }));
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'Firefox did not give the permission, so barefeed cannot open the pages.']);
+  assert.deepEqual([refused.state, refused.reason], ['failed', 'The browser did not give the permission, so barefeed cannot open the pages.']);
   assert.match((await make(world({ sites: {} }))).reason, /^You follow no page yet/);
   assert.equal((await make(world({ sites: { a: 'The page showed no posts.' } }))).reason, 'No page you follow could be read. The page showed no posts.');
   const w = world();
   w.full();
   assert.deepEqual([(await make(w)).state, w.data.making.reason], ['failed', 'The newspaper was not saved: the browser could not store it.']);
+});
+
+const listReads = (w) => w.log.visits.filter((v) => !v.article).map((v) => `${v.site} ${v.how} ${v.want}`);
+
+timed('rereadUndrawn: a list that brings nothing new in a tab that was not drawn is read in a window from then on', async () => {
+  const run = async (options) => {
+    const w = world({ sites: { a: 200 }, stuck: { a: 30 } });
+    await make(w, 12, w.runner(options));
+    return [listReads(w), paperOf(w, 1).pages.length];
+  };
+  assert.deepEqual(await run({ rereadUndrawn: true }), [['a tab 25', 'a tab 50', 'a window 50', 'a window 100', 'a window 200'], 12]);
+  assert.deepEqual(await run(), [['a tab 25', 'a tab 50'], 4], 'without it (Firefox) no window is opened');
+});
+
+timed('rereadUndrawn: the articles of a list read in a window keep the page\'s own way', async () => {
+  const w = world({ sites: { a: 200 }, stuck: { a: 30 }, articles: ['a'] });
+  await make(w, 12, w.runner({ rereadUndrawn: true }));
+  assert.ok(listReads(w).includes('a window 50'), String(listReads(w)));
+  assert.ok(links(w, 1).includes('https://a.example/s/31'), 'a story only the window brought');
+  assert.deepEqual([...new Set(w.log.visits.filter((v) => v.article).map((v) => v.how))], ['tab']);
+});
+
+timed('rereadUndrawn: when the window brings no more either, the page is done after that one window', async () => {
+  const w = world({ sites: { a: 30, b: 200 }, stuck: { a: 30 } });
+  await make(w, 12, w.runner({ rereadUndrawn: true }));
+  assert.deepEqual(listReads(w).filter((r) => r.startsWith('a ')), ['a tab 25', 'a tab 50', 'a window 50']);
 });
 
 timed('the size asked for is kept between 1 and 50 pages; a long run keeps the background awake', async () => {
@@ -215,6 +233,7 @@ function background() {
   let message;
   const browser = {
     pageAction: { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     scripting: { executeScript: async (o) => { if (o.files) log.injected.push([o.target.tabId, ...o.files]); return [{}]; } },
     runtime: { onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } }, getURL: (p) => 'moz-extension://abc/' + p },
     tabs: { create: async (o) => { log.tabs.push(o); return { id: 30, status: 'loading', url: 'about:blank' }; }, get: async () => ({ id: 30, status: 'complete', url: log.tabs[0].url }), update: async () => { log.muted++; } },
@@ -254,6 +273,7 @@ function wired(w) {
   const browser = {
     ...w.browser,
     pageAction: { onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
     runtime: { ...w.browser.runtime, onStartup: { addListener() {} }, onConnect: { addListener() {} }, onMessage: { addListener: (f) => { message = f; } } },
   };
   new Function('browser', 'createChecker', 'createPapers', 'createRunner', 'createLayout', BG)(browser, () => ({ sweep: async () => {} }), () => w.parts.papers,
@@ -311,6 +331,14 @@ timed('note: nothing new, or a failure further down, is not a failure', async ()
   assert.deepEqual(noted(far), []);
 });
 
+timed('note: a page whose loading was cut short is named in the paper; an empty paper does not call it unreadable', async () => {
+  const w = world({ sites: { a: 40 }, short: { a: 'The next page could not be loaded.' } });
+  await make(w, 6);
+  assert.deepEqual(w.data['paper:1'].paper.note, [{ name: 'a', reason: 'It could not be read further down. The next page could not be loaded.' }]);
+  await make(w, 6);
+  assert.doesNotMatch(w.data.making.reason, /could be read/);
+});
+
 timed('note: a page unfollowed during the run stays gone; one followed again is not marked by the old reading', async () => {
   const w = world({ sites: { a: 'Reason A.', b: 'Reason B.', c: 40 }, delay: 40 }), bg = wired(w);
   await bg.start();
@@ -331,4 +359,14 @@ timed('note: Stop records the readings that ended; one cut off is left as it was
   await bg.stop();
   await bg.idle();
   assert.deepEqual([w.data.making.state, noted(w), entry(w, 'c').unread], ['stopped', ['a', 'c'], old]);
+});
+
+timed('a post put in two places is printed once, and the copy left out is not in the next paper either', async () => {
+  const w = world({ sites: { a: 40 } }), head = 'My invented tide clock is finished';
+  // the same headline over the same link to another site, written in each
+  const two = [1, 2].map((n) => post('a', n, { headlines: 1, text: `${head}\nPosted in place number ${n}.`, blocks: [{ tag: 'p', runs: [head] }, { tag: 'p', runs: [`Posted in place number ${n}.`] }, { tag: 'p', runs: [{ k: 'a', href: 'https://far.example/clock', c: ['the plans'] }] }] }));
+  w.parts.checker.visit = async () => ({ reason: '', got: { list: two, drawn: true } });
+  await make(w);
+  assert.deepEqual(links(w, 1), ['https://a.example/s/1']);
+  assert.deepEqual(await w.papers.printed(two), [true, true]);
 });

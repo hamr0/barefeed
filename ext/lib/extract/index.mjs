@@ -94,7 +94,7 @@ export function createFeedSession({ site, fetchFields }) {
     for (const g of groups) for (const k of g.kids) if (!containerOf.has(k.ref)) { containerOf.set(k.ref, g.ref); blocks.push(k); }
     const fresh = blocks.filter((b) => !seen.has(b.ref));
     const ctxs = contextsOf(fresh);
-    const metas = fresh.length ? await fetchFields(fresh.map((b, i) => ({ ref: b.ref, skip: skipRef(ctxs[i]) }))) : [];
+    const metas = fresh.length ? await fetchFields(fresh.map((b, i) => ({ ref: b.ref, skip: skipRef(ctxs[i]), facts: true }))) : [];
     fresh.forEach((b, i) => {
       seen.add(b.ref);
       drafts.push(buildDraft(b, metas[i], ctxs[i], { site, screenNo, container: containerOf.get(b.ref) }));

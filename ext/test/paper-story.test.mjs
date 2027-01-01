@@ -13,9 +13,9 @@ const link = (href, words) => ({ k: 'a', href, c: [words] });
 const about = { id: 's1', source: 'Gazette', pageHost: 'news.example' };
 
 test('furniture: times, counters, handles and buttons; a sentence that holds such a word stays', () => {
-  for (const line of ['3h', '1 day ago', 'an hour ago', '1/2', '12 / 30', '@ann', '@ann@social.example', 'Site search', 'Expand this post', 'Show more', 'Translate post', 'Load more comments', 'Share',
+  for (const line of ['3h', '1 day ago', 'an hour ago', '1/2', '12 / 30', '@ann', '@ann@social.example', 'Site search', 'Expand this post', 'Show more', 'Translate post', 'Load more comments', 'Share', 'upvotes', 'downvotes',
     'Jul 6', 'Dec 27 (1 hour ago)', 'Jul 6 (3 days ago)', '6 July 2026', 'December 27th, 2026', 'Tue, Jul 6', '4 comments Jul 2', '1,204 points', '3k views']) assert.ok(isFurniture(line), line);
-  for (const line of ['It was 3 days ago.', 'We share the harbour', 'Read more books, she said', 'Half is 1/2 of it', 'Search parties went out at dawn', 'May 5 boats sail?', 'March on, she said', '40 comments were unkind', 'Jul 6 was the day']) assert.ok(!isFurniture(line), line);
+  for (const line of ['It was 3 days ago.', 'We share the harbour', 'Read more books, she said', 'Half is 1/2 of it', 'Search parties went out at dawn', 'upvotes helped a lot', 'May 5 boats sail?', 'March on, she said', '40 comments were unkind', 'Jul 6 was the day']) assert.ok(!isFurniture(line), line);
 });
 
 test('leftover lines of a post: a label that comes back, and under a headline the section or a name with a date', () => {
@@ -166,4 +166,60 @@ test('an article only where the link stays on the followed page’s own site', (
   assert.equal(opensAsArticle(post(1, { link: 'https://blog.news.example/a' }), PAGE), true);
   assert.equal(opensAsArticle(post(1, { link: 'https://news.example.org/a' }), PAGE), false);
   assert.equal(opensAsArticle(post(1, { link: PAGE + '#x' }), PAGE), false);
+});
+
+test('a paper post does not say again the carried link’s host or the author’s name, unless that is all it says', () => {
+  const told = (lines, o = {}) => texts(toStory({ text: lines.join('\n'), link: 'https://www.far.example/a', link_kind: 'post', author: 'annq@server.example', images: [], videos: [], headlines: 0, titleLine: '', discussion: 'https://news.example/i/1', ...o }, about).blocks);
+  const words = 'The boats came in early today.';
+  assert.deepEqual(told([words, 'far.example', '(www.far.example)', 'AnnQ', '@server.example']), [words, 'far.example']);
+  assert.deepEqual(told([words, 'other.example', 'annq was on the quay']), [words, 'other.example', 'annq was on the quay', 'far.example']);
+  assert.deepEqual(told(['far.example', 'annq']), ['far.example', 'annq', 'far.example'], 'nothing else would be left');
+});
+
+test('a picture credit on a line of its own goes from an article; a line that only names an agency or a slash stays', () => {
+  const told = (line, t = 'p') => tidy([p('The first sentence of it.'), { t, text: line }, p('The last sentence of it.')], { article: true }).length === 3;
+  for (const line of ['Image source, Getty Images', 'Ann Leeson/AP', 'Harbour Post/AP', 'Ann B. Leeson/Getty Images', 'Film Still Art/Picturebank/Getty Images', 'AFP via Getty Images',
+    'Ann de la Ray/XYZ', 'Ann Leeson/AP; Bo Ray/Getty Images; Cy Dale/XYZ']) assert.ok(!told(line), line);
+  for (const line of ['TCP/IP', 'Input/Output', 'He sold it via Getty Images.', 'The photo came via Getty Images', 'Ann Leeson/AP said the boats came in.', 'Image sources differ on the matter']) assert.ok(told(line), line);
+  assert.ok(told('Bo Ray/AP', 'li'), 'a list item stays');
+});
+
+test('the closing lines of an article: the newsletter ask, the date it was changed, more from the outlet', () => {
+  const body = ['The first sentence of it.', 'A second sentence.', 'Third one.'];
+  const told = (...lines) => texts(tidy([...body, ...lines].map(p), { article: true }));
+  for (const line of ["For stories about the harbour, subscribe to the Gazette's Tides newsletter.", 'Sign up for our morning newsletter', 'Updated Dec 9, 2026', 'Dec 9, 2026|Updated Dec 9, 2026 7:29 p.m.']) assert.deepEqual(told(line), body, line);
+  for (const line of ['She told them to subscribe to her newsletter.', 'Subscribe to a newsletter. It helps, she said.', 'Updated Dec 9, 2026 plans show a new pier.']) assert.deepEqual(told(line), [...body, line]);
+  assert.deepEqual(told('More on the harbour vote from the Gazette:', 'Gazette podcasts'), body);
+  assert.deepEqual(told('More on that later:', 'Gazette podcasts'), [...body, 'More on that later:', 'Gazette podcasts']);
+});
+
+test('a link shown as its own address on lines of its own goes with them; a linked sentence stays', () => {
+  const short = 'https://sho.rt/abc';
+  const line = (words, href = short) => ({ tag: 'p', runs: [link(href, words)], text: words });
+  const told = (lines) => texts(toStory({ blocks: [{ tag: 'p', runs: ['The boats came in early today.'] }, ...lines], link: 'https://news.example/s/1', link_kind: 'post', headlines: 0, titleLine: '', images: [], videos: [] }, about).blocks);
+  const kept = 'The boats came in early today.';
+  assert.deepEqual(told([line('https://'), line('far.example/harbour-new'), line('s-of-the-day-12?utm_campaign=x'), line('…')]), [kept, 'sho.rt']);
+  assert.deepEqual(told([line('https://'), line('far.example/4abcd')]), [kept, 'sho.rt']);
+  assert.deepEqual(told([line('Read the whole report')]), [kept, 'Read the whole report', 'sho.rt']);
+  assert.deepEqual(told([line('Node.js')]), [kept, 'Node.js', 'sho.rt']);
+  assert.deepEqual(told([line('https://'), { tag: 'p', runs: ['is what every address starts with'] }]), [kept, 'https://', 'is what every address starts with', 'sho.rt']);
+});
+
+test('a post with a link card does not say its own long line twice; short lines said twice stay', () => {
+  const long = 'Earn three times the points and save on every single stay by the wide invented sea';
+  const told = (lines) => texts(toStory({ blocks: lines.map((l) => ({ tag: 'p', runs: [l] })).concat({ tag: 'p', runs: [link('https://far.example/a', 'Book a room by the sea')] }), link: 'https://news.example/s/1', link_kind: 'post', headlines: 0, titleLine: '', images: [], videos: [] }, about).blocks);
+  assert.deepEqual(told([long, `${long}...`]), [long, 'Book a room by the sea', 'far.example']);
+  assert.deepEqual(told(['Row, row the boat', 'Row, row the boat']), ['Row, row the boat', 'Row, row the boat', 'Book a room by the sea', 'far.example']);
+});
+
+test('a line that only says where it goes is no story: a place’s own name, or a topic’s page', () => {
+  const made = (text, url, o = {}) => isEmpty({ by: '', url, blocks: [p(text)], ...o });
+  assert.ok(made('r/Harbour', 'https://forum.example/r/Harbour/'));
+  assert.ok(made('Harbour council', 'https://news.example/hub/harbour-council'));
+  assert.ok(!made('Farm bill becomes law', 'https://news.example/article/farm-bill-12ab'), 'a short headline of a story');
+  assert.ok(!made('Big win', 'https://news.example/category/sport/big-win'), 'a story filed under a section');
+  assert.ok(!made('Harbour council', 'https://news.example/hub/harbour-council', { by: 'Ann Lee' }));
+  assert.ok(!made('Harbour council', 'https://news.example/hub/harbour-council', { pic: { src: 'https://i.example/a.jpg' } }));
+  assert.ok(!made('We met about r/Harbour', 'https://forum.example/r/Harbour/'));
+  assert.ok(!made('lol same', null));
 });

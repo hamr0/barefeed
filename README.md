@@ -7,12 +7,12 @@
 ```
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-work%20in%20progress-2a4f8c" alt="status: work in progress">
-  <img src="https://img.shields.io/badge/browser-Firefox-2a4f8c" alt="browser: Firefox">
+  <img src="https://img.shields.io/badge/version-2.0.0-2a4f8c" alt="version: 2.0.0">
+  <img src="https://img.shields.io/badge/browser-Firefox%20%7C%20Chrome-2a4f8c" alt="browser: Firefox and Chrome">
   <img src="https://img.shields.io/badge/license-Apache%202.0-2a4f8c" alt="license: Apache 2.0">
 </p>
 
-**One place to read everything you follow. Chronological, no ads, no recommendation algorithm. A Firefox extension, using your own logins in your own browser.**
+**One place to read everything you follow. Chronological, no ads, no recommendation algorithm. An extension for Firefox and Chrome, using your own logins in your own browser.**
 
 Reading what you follow means visiting each site and taking its algorithm, its ads and its noise. RSS fixed that for sites that still publish feeds. Reddit, X and LinkedIn don't.
 
@@ -20,7 +20,7 @@ barefeed reads the page you are logged in to the way [barebrowse](https://github
 
 ## Status
 
-**Work in progress.** It is not on addons.mozilla.org yet. The extension can be loaded temporarily in Firefox 148 or newer: see [ext/README-preview.md](ext/README-preview.md). In your browser it stores the pages you follow, a few counts and your last 7 newspapers.
+**Version 2.0.0, for Firefox and Chrome 148 or newer**, with the same features in both. To load it yourself: in Firefox see [ext/README-preview.md](ext/README-preview.md), in Chrome see [BUILD.md](BUILD.md). What changed is in the [changelog](CHANGELOG.md). In your browser it stores the pages you follow, a few counts and your last 7 newspapers.
 
 Module 0, the extractor test, passed on Reddit, X and LinkedIn, logged in, on their chronological views. LinkedIn items link to the author, not the post.
 
@@ -39,7 +39,7 @@ Only original posts by people you follow are kept: no "likes this", no reposts, 
 
 - Post, like, reply or write anything to a site. It only reads.
 - Use AI, a server, an account or a paid service.
-- Sync across devices, run on a phone, or run in Chrome (yet).
+- Sync across devices or run on a phone.
 - Play streaming video (HLS, DASH), expand cut-off posts, or show comment threads.
 
 ## bare suite

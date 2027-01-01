@@ -877,7 +877,7 @@ Effect on 80 saved pages at three widths (sealed set not opened): changed readin
 
 ## 2026-12-27: reading faults closed before publishing (ledger 3, 7, 9, 10, 14, 22, 24, 26)
 
-- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The released feed decoder used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
+- **Firefox content scripts refuse `subarray()` and `slice()` on a byte view of fetched data** ("Permission denied to access property constructor"). Chromium allows both. The feed decoder that came in after 0.1.0 (133c93a, fixed before 1.0.0) used `subarray()`, so a feed whose headers named no charset could not be read in Firefox. Fetched bytes are now read through a view made with an explicit length; a guard test rules `subarray` out. Probed in headless Firefox 162 and working: attribute names, assigned slot nodes, DOM lists and collections, `searchParams` walked directly, headers, mutation records, `setHTML` options, abort signals, JSON arrays.
 - **A post's own link**: this site (and its subdomains) first; another site's post-like address only when it is the headline, or, with no headline, stands on its own line. The first version of the rule treated a subdomain as another site and sent 10 Slashdot links to their comments.
 - **The route rule counts a labelled post's headline link as its link.** Without it, removing a wrong outside link could leave a labelled feed counted as empty while the other finder read nothing. No post changed on 71 saved pages.
 - **Activity headers**: "boosted", "follows", "likes this" after a name count only when the line is a link or the name stood before it; every named header on the saved social pages is one. An unlinked one-piece "Name likes this" would now be kept as a post.
@@ -1000,3 +1000,191 @@ Five causes, all reproduced with real keys and clicks in headless Firefox on sav
 **Corrected the same day.** Until this fix the plain opening still put the keyboard on Close, so Space or Enter pressed right after opening closed the layer, and the four tests above did not cover it. It now opens on the dialog, by an explicit focus: headless Chromium ignores `autofocus` on the dialog itself. The dialog is named "barefeed" for screen readers (not tried with one).
 
 **Counter links in a sentence, measured.** The rule that keeps a counter link beside other words (rich.mjs, `running`) changes no card on the saved pages: 53 pages with cards, 1,932 cards, old against new, 0 differ; sealed and held-out pages left out. On invented lines it also keeps a count beside a meta line ("Posted under Local News 42 comments"). Seven simple rules tried on 11 invented lines (words on both sides, words after, at least 2, 3, 4 or 5 words, 20 characters) each got at least 2 wrong, so none was chosen; it waits for a real case. Limits: mostly list pages, one saved run per signed-in site, headless Chromium, no Load more.
+
+## 2026-12-29: Chrome trial (go/no-go, not the port)
+
+Source: poc/chrome-tabs (branch `chrome`, uncommitted); scripts, logs and results in ~/.cache/barefeed-work/chrome-trial/.
+
+**Questions.** Q1: do a background tab and a window of its own give as many posts as a front tab in Chrome, read by the real reader? Q2: can a long newspaper run finish with no barefeed page open, with the run in an offscreen document and the service worker doing tabs and scripts?
+
+**Pass marks, fixed before the runs.** Q1: two public runs; in each, at least 4 of 5 sites reach 80% of the front count, and at least 4 of 5 sites give full text on at least 2 of 3 articles; background tab and own window judged apart. Q2: (a) a run of 12 minutes or more with idle gaps over 60 s finishes with every step logged; (b) the real layout composes a page in the offscreen document; (c) see whether the run goes on when the service worker is stopped.
+
+**Method.** Chromium 159.0.8154.112 (Fedora), headed, on a virtual KWin screen, fresh temporary profile, extension loaded with `--load-extension`, driven over the DevTools protocol. Five public sites signed out; everything else on invented local pages. Q1 opener adapted from the Firefox tab test; own window as ext/lib/follow/check.mjs opens it (front window size, focus given back). Q2 ran the real check.mjs, run.mjs, story, choose, layout and store code, with a stand-in for `browser` that asks the service worker. The timed runs ran at normal priority on a shared machine (load about 1 at the start of the first). Another session used about 4.5 cores around 22:42-22:46, so timings of the two repeated-stop runs and the first reader check are disturbed; they were not rerun, as no pass mark rests on their timing. The last two short background checks ran at nice -n 19.
+
+**Q1 results** (front / background / own window; articles background, window):
+
+| Site | Run 1 | Run 2 | Articles, each run |
+|---|---|---|---|
+| npr | 54 / 54 / 54 | 54 / 54 / 54 | 3/3, 3/3 |
+| theverge | 27 / 27 / 27 | 27 / 27 / 27 | 2/3, 2/3 |
+| bbc | 7 / 7 / 7 | 7 / 7 / 7 | 2/3, 2/3 |
+| hackaday | 7 / 7 / 7 | 7 / 7 / 7 | 2/3, 2/3 |
+| dev.to | 46 / 46 / 46 | 31 / 30 / 45 | 3/3, 3/3 |
+
+- **Pass, background tab and own window**, on these public pages: 5 of 5 sites in both runs. 45 tabs opened and 45 closed each run.
+- A 25 ms wait took about 1000 ms in every background tab; in front tabs and own windows usually 25 ms (up to some hundreds on a heavy page with 3 windows open). A background read took about 24-36 s, a visible one about 5-25 s.
+- In a background tab nothing is drawn and the on-screen watcher never fires. On a local list that loads more only when its end comes on screen, the background tab got 12 posts, a visible page 26 or 40. The public pages did not need that kind of loading, so **this pass says little about endless feeds**.
+- The failed articles were the same addresses' results in both ways and both runs, so the way of opening is not the cause. What those links lead to was not inspected.
+
+**Q2 results. Pass: (a), (b), (c) with a condition.**
+
+- (a) 14 minutes, ten 75 s idle gaps (each measured at 75 s), then a whole newspaper (6 pages, 52 posts, 5 articles) from invented pages; no barefeed page open. Chrome stopped the idle worker and woke it again: 10 restarts. No request was lost; every step was logged.
+- (b) The real layout composed in the offscreen document: nameplate font loaded, 2 pages, 61 pieces, none with zero height, the same numbers as in an ordinary tab. The offscreen document reported "visible" and its 25 ms waits took 25 ms.
+- (c) Worker stopped by the test. 7 stops, no retry: 2 requests lost, one page load failed and was taken the other way, the paper finished. 7 stops with retry: no request happened to be in flight, so this showed nothing about retry. Added afterwards, a stop every 0.4 s: without retry 87 stops, 30 lost requests, the run failed and left 3 tabs open; with retry 124 stops, 47 lost and resent, the paper finished but 2 tabs were left open. **The run goes on if lost requests are sent again; a port also needs to find and close its leftover tabs.**
+
+**Facts for a port** (measured in Chromium 159; oldest version with all of them: unknown, not readable from local data):
+
+- `browser` namespace, returning a promise from a message listener, Element.setHTML, URL.parse, AbortSignal.any, OffscreenCanvas: all there.
+- `pageAction` is not there. ext/bg.js calls `browser.pageAction.onClicked` at the top level, so its background does not start; with the two pageAction lines removed (in a copy) it starts and answers.
+- `background.scripts`: the unchanged folder loads with no reported error but no background runs. It needs `background.service_worker` (type module).
+- barefeed.js on three local pages (list, list with a next page, article): no errors; the layer opened, Load more and the fetched next page worked.
+- The newspaper needs a DOM, so it cannot run in the service worker. Functions cannot travel in a message, so check.mjs's four in-tab functions must be reachable by name in the worker (or the checker must live there).
+- The follow check would accept a background tab that gives fewer posts than a visible page, as long as it passes the floor.
+
+**Not shown.** Reddit, X and YouTube (only the user may run them, signed in; they decide too). Windows or macOS, where a covered window may count as hidden. A minimised window. The user's own desktop. Other Chrome versions or Google Chrome. Runs of hours, sleep, low memory, discarded tabs, no browser window at all. The popup, Dashboard, paper page and follow page were not tried.
+
+### The user's own runs, signed in (Chromium 159, real desktop, 2026-12-29)
+
+- Two runs by hand: the "public" list once (484 s, 47 tabs opened, 47 closed) and the "mine" list once (113 s, 10 opened, 10 closed). The planned second run of "mine" was not done.
+
+**Mine**, posts, 25 asked for:
+
+| Site | Front | Background tab | Own window |
+|---|---|---|---|
+| Reddit | 28 | 3 | 28 |
+| X | 5 | 4 | 27 |
+| YouTube | 0 | 0 | 41 |
+
+- Reddit's background tab and own window gave 11% and 100% of its front count.
+- The front counts of X and YouTube are not a fair yardstick: in those two front reads the page said "visible" but was not drawn (no animation frame, on-screen watcher did not fire); an earlier X front read was hidden part way (8 posts). Why they were not drawn is not known. So "at least 80% of front" is met by Reddit's own window, and cannot be judged properly for X and YouTube. What can be said: the own window reached the 25 posts asked for on all three, and was drawn in all three.
+- The background tab failed on all three (3, 4 and 0 posts). It was hidden, not drawn, and its 25 ms waits took about 1000 ms.
+
+**Public**, posts; articles in full were the same for background tab and own window:
+
+| Site | Front | Background tab | Own window | Articles |
+|---|---|---|---|---|
+| npr | 56 (not valid: hidden) | 56 | 56 | 3/3 |
+| theverge | 29 | 27 | 27 | 2/3 |
+| bbc | 7 | 7 | 7 | 1/3 |
+| hackaday | 7 | 7 | 7 | 2/3 |
+| dev.to | 46 | 46 | 46 | 3/3 |
+
+- The other session's tests were using the processor during part of this time.
+
+**Reading of it: go, with the own window for feeds that load as you scroll.** Consequence for the port: the check's floor is 4 posts (`FLOOR.minPosts`, ext/lib/extract/quality.mjs), so a background tab with 3 posts would be refused by it, but X's 4 would pass that floor although 25 were asked for. So in Chrome a tab that was not drawn and came up short of what was asked must be read again in an own window.
+
+## 2026-12-29: Chrome port, part 1 (reading a page)
+
+- **Lowest version: Chrome 148.** It is the first with the `browser` namespace and with a promise returned from a `runtime.onMessage` listener (developer.chrome.com/docs/extensions/develop/concepts/browser-namespace; browser-compat-data 8.1.14, `webextensions.api.runtime.onMessage.return_promise`: 148, without the restriction on extensions with a DevTools page from 152). A one-line `browser` alias would not lower it, because of the listener. The rest the reader and background use is older (browser-compat-data): `Element.setHTML` and `Sanitizer` 146, `scheduler.yield` 129, `URL.parse` 126, `checkVisibility` `opacityProperty` 121, `AbortSignal.any` 116. Only 159 has been run.
+- Chrome's copy of the extension is `dist/chrome/`, written by `pack.mjs`; only its manifest differs.
+- **Driving it in tests:** headless Chromium 159 loads the folder with the DevTools `Extensions.loadUnpacked` and presses the toolbar button with `Extensions.triggerAction` (over `--remote-debugging-pipe`, with `--enable-unsafe-extension-debugging`), which grants activeTab as a click does. A key sent over DevTools does not reliably reach a command there: it did once after a popup had been opened on the tab and did not without one; why is not known. The test fires the command's event in the background instead, so a real Alt+Shift+U press is checked by hand.
+
+## 2026-12-30: Chrome port, part 2 (following pages and the Dashboard)
+
+- **The window rule.** In Chrome the check asks the hidden tab, and then the window, for 25 posts (`WANTS[0]`). A good reading that came up short in a tab that got no animation frame is read in a window too, and followed as `window` when the tab had under 80% of the window's posts; if the window reading fails, the tab's stands. "Not drawn" is measured in the page (`requestAnimationFrame` during the reading).
+- **Firefox is left out by an option** (`rereadUndrawn`, set in `bg.js` where there is no `pageAction`). In headless Firefox 162 a hidden tab did get a frame and its on-screen watcher fired, but the desktop finding of 2026-12-28 is that a feed stops early in a hidden tab, so headless is no proof either way.
+- **Cost, headless Chromium 159, local page of 8 posts:** the hidden-tab stage took 5.3 s asking for 25 against 0.8 s for the whole check asking for 4; with the window the check took 8.9 s. A list that grows as it should took 7.3 s. A real desktop's hidden tab has slower timers, so expect more there; each load of further posts is capped at 15 s.
+- **Checked in headless Chromium 159:** the address `+` sends is the tab's also after `pushState`, with `activeTab` only; the Dashboard is opened once and brought to the front; a 65 s check finished with no debugger on the background; with the background stopped midway the Follow page says barefeed was restarted, and the check's tab stays until the next event starts the background, then is closed; our muted tabs carry our id; a private window stored nothing and offered no `+`. Focus going back after an own window cannot be judged headless (every window reports focused).
+- **Headless Firefox, against the released 1.0.0:** three invented lists (8, 40, and one that grows on screen) were followed as `tab` by both.
+
+## 2026-12-30: Chrome port, part 3 (the newspaper) and the store zip
+
+- **How it is made.** The runner, the layout and the picture look (`lib/paper/`, unchanged but for `isWhole` moving to `story.mjs`) run in an offscreen document (`paper/press.html`). The background keeps the checker, the store, `storage`, `windows`, `permissions` and the note on a followed page, and answers one table of names to that page only (`lib/paper/press.mjs`). Reason given to Chrome: `BLOBS` (no listed reason is about measuring text). `runtime.getContexts` tells whether the document is there; `offscreen.hasDocument` needs Chrome 150.
+- **A stopped background.** A request with no answer is sent again, up to 6 times, 0.5 s apart; a save only while the next Vol. has not moved. In the test that stops the background during visits and after the save, 5 stops left 3 requests unanswered, and one paper was stored. While the document exists a starting background sweeps nothing and marks nothing; after a run it sweeps once (not while a check behind `+` runs) and closes the document.
+- **Long run, headless Chromium 159**, slow local pages, no barefeed page open and no debugger on the background: 892 s, finished, 10 of 34 pages (11 articles, 109 posts). The browser's target list showed the background's worker going twice in the first minute and never after; why is not known. The followed page read all 70 headlines; why the paper stopped at 10 pages is below.
+- **Why that paper had 10 pages** (the real layout and runner, the same invented stories): 30 pages were set; the posts ran out on page 9, the pages after held articles alone, all of one length, each 16 to 19% blank, and `finish()` left off the whole tail back to page 10, which an article runs on into: 40 articles unprinted, left for the next paper. The last page was level (1.5%) but had been judged thin before it was levelled, which starts the cascade. Mixed article lengths (1.8k to 16k characters), same sources: 28 pages, nothing left out, because the last page was not thin. So it is all or nothing on the last pages. Invented mostly-news readers (three pages of 30 headlines, mixed lengths, six orders): at the default 6 pages, 3 orders came out at 4, 2 and 3 pages with 6, 21 and 8 stories left out; with a 25-post feed beside two news pages all six were full; at 12 and 20 pages the shortfall was almost all stories running out. The paper then says barefeed "could not get more", which is not so when stories were left out. In a throwaway copy with the limit at 25% blank instead of 10%, the 10-page case set 39 of 50 with nothing left out and the three 6-page cases set 6, 5 and 6; pages with such holes then stay, against the decision that trailing pages over 10% blank are left off. `layout.mjs`, `pieces.mjs`, `choose.mjs`, `store.mjs` and `paper.css` are those of 1.0.0 and `run.mjs` and `story.mjs` differ only in a message and where `isWhole` lives, so Firefox 1.0.0 does the same.
+- **Same paper both ways:** the offscreen document and the direct path gave identical pages and stories (Chromium); headless Firefox gave an identical paper from the work copy and from the released 1.0.0.
+- **Storage quota.** Chrome's `storage.local` holds 10 MB (10,485,760 bytes; developer.chrome.com/docs/extensions/reference/api/storage). Bytes as Chrome counts them: a full printed list (100,000 hashes) 1.9 MB; a 50-page paper 0.65 to 0.76 MB with articles, 1.04 MB of short posts with pictures, 1.80 MB of very short posts without. Seven of the last and the printed list are 13.8 MiB, so Chrome's manifest asks for `unlimitedStorage`. No warning is listed for it or for `offscreen` (developer.chrome.com/docs/extensions/reference/permissions-list).
+
+## 2026-12-30: long papers, the short-paper line, pack, a hanging test
+
+All on invented local pages; Chromium 159 and Firefox, both headless.
+
+- **A list that showed 50 or more posts at once was never read further down, in both browsers.** The paper asked for 25, then 50; a page already past 50 loads nothing for that, and "nothing more" ended it. Six pages asked, window way, first batch 49: 6 pages; 50: 1 page. Now each step asks for more than the last reading gave.
+- **Chrome's hidden tab does not grow.** A further reading there that brings nothing new is taken once in a window (`rereadUndrawn`, as the check's). One followed page, first batch 30: 1 page before, 6 after. Windows with four such pages: 8 for a 6-page paper, 12 for 12 pages, 16 for 30. A page with no more posts costs 1 window in each run that asks it for more.
+- **Headless Firefox, first batch 60, 6 pages asked:** followed as `tab`, 1 page and 60 posts in 4.5 and 5.9 s before, 2 pages and 120 in 16.8 and 18.4 s after. Its hidden tab grew once and no further. Followed as `window`: 1 page in 2.7 s before, 3 pages and 192 posts in 11.9 s after.
+- **One page gives at most 200 posts when it is read while it scrolls** (`opts.max || 200` in `lib/extract/shape.mjs`: the first 200 items on the page are looked at). Invented page growing to 600: 200; with the number raised to 1000 in a copy: 420 asked for 400. Not changed. A 50-page paper needs about 1,500 short posts, so at least eight such pages.
+- **The short-paper line.** Three invented news pages, 6 asked: 3 pages, 8 stories held back, and the line said barefeed "could not get more". It now names the held stories. A second Generate on the same pages printed 2 of the 8 and held 6 again, so the line promises no next paper.
+- **`pack.mjs chrome .`, `../ext` or any copy of the source emptied that folder.** A folder counts as pack's own only with a service worker in its manifest as well as the name.
+- **The background test that hung under load** had a DevTools call pending on the printing page as it closed; DevTools answers no such call. The test now rejects the calls of a detached session. In about 3,200 product requests with about 390 stops of the background, every `sendMessage` settled.
+
+## 2026-12-30: left-behind counter words and ages; paper lines said twice
+
+Two reading faults, reproduced on saved pages and fixed by structure. (1) A counter set as two pieces lost its number to the line filters and kept its word ("votes" on 50 of 50 tildes cards); an age in whole words ("16 hours ago") stayed in the text although the card head shows the exact time (43 of those cards). Now a counter word goes when it stands alone right after a bare number (never in running text, headings or code, nor in a list item that says more), "votes" joined the one counter-word list, and a written age alone in its element goes only where the post has an exact time. (2) The newspaper printed a post's link host and author name as body lines; a short line equal to either is now left out, unless nothing else of the post would be left. Saved pages before and after (51 with cards, 1,477 cards; sealed, held-out and held-back sets not opened): the layer changed only on tildes (50 cards, lines removed, none added); the paper changed 56 stories (lemmy.world 13, tildes 43). On tildes the paper's existing trailing-label rule now also reaches the source's name and "Article" / "Video" under a headline, which "votes" had shielded. Word-then-number order shows on no card, so nothing was built for it. Still open: two "upvotes" lines on the saved Reddit page (no number before them); lemmy.world and Slashdot lines holding a domain where the paper has no link line. dev.to was not opened (held-out), so its "reactions" / "comments" lines are unchecked.
+
+## Page furniture left in the newspaper (after 0534caf)
+
+Two 12-page papers still carried furniture. Rules, by structure or by the words of the kind of furniture:
+
+- **At the reading** (view and paper): video badges `CC`, `chapters`, `N chapters` (case as shown), "Streamed/Premiered … ago", "Volume N%", "More coverage" joined the engagement list; an article's "Article continues below this ad" lines are left out (filters.mjs, article.mjs).
+- **In the paper** (story.mjs): a lone `upvotes`/`downvotes` line (at the reading it would differ from the saved Reddit baseline in `regress.mjs`, which is the user's to change); in an article, a whole paragraph that is a picture credit ("Image source, …", "Name/Agency", "Agency via Getty Images", "Two Words/XYZ", several with ";"), a newsletter ask, a date-changed line, or "More on … from …:" in the second half; a carried link written out over lines of its own ("https://", pieces, "…"); in a post with a link, its own long (60+) paragraph said twice; a story that is only its address's own name (`r/…`) or a short line leading to `/hub|topic|tag|category|section/<name>`.
+
+Measured. Saved list pages (58, 1,932 cards; sealed, held-out, held-back not opened): 10 cards changed, no route or count change; 24 lines gone from cards and paper stories together, all furniture, 4 community-name stories no longer printed. Saved article pages (5): one line gone ("EPA/Shutterstock"). The two papers' stored stories (410): 20 ad-slot lines, 35 credit/closing lines, 30 address lines in 8 stories, 22 badge/counter lines, 1 repeated paragraph, 5 stories no longer printed. No real text lost. The address rule was run on stored lines taken to be links (stored blocks keep none); no saved page holds that X form, so it rests on that and on invented text.
+
+Left open:
+- Bare short lines leading to an article address (apnews, 7 in one paper) are real stories under a short link text, not labels: kept.
+- "How to reach <name>": one case, and dropping the heading alone would orphan the contact line.
+- A credit that is a sentence ("Clockwise from top left: … Diptych by NPR.") or a single agency word beside a slash form the rule does not name.
+- The on-screen view still shows the written-out address over lines and the article's credits (credits there belong to the pictures).
+
+## A route that flipped on a few rows, and one post printed again (2026-12-30)
+
+A newspaper read a timeline's pages with the DOM finder: no authors, profile or card links, posts of the paper before printed again.
+
+- **Cause.** The route rule compared the posts the tree finder *kept* (adverts and reposts gone) with *all* items in the DOM finder's best container. In a hidden tab few rows are loaded: 2 posts, 2 reposts and 1 advert give 2 < 0.5 x 5, the DOM finder wins, and Load more keeps the choice. Reproduced through the real reader on an invented timeline in headless Firefox and Chromium. **Fix:** the tree finder's share counts every row it saw, the dropped ones too (not those outside the feed's column, which are no rows of that container). This was not enough: see the next section.
+- **DOM-read links.** Where a row's words name only its writer (the age "3h" is too short to be a title), the DOM finder gave the writer's page as the post's link, kind `post`, and lost the post's address. An address of one part that another of the row's links lies two parts or more under, or that the row shows as "@name", is now a place: the link becomes the address on the post's age when that lies under a place the row links to, else it is kind `author`. On the saved timeline page this also brought back one post that two posts sharing a writer's page had merged away.
+- **Same post, either way of reading.** The newspaper knows a post by its link and by its `discussion` address. On a link list that adds the item's own page beside the article; either one matching means printed. A discussion address that several posts of one read give (an archive behind each date) is left out. Writer's pages stored as printed by an earlier version are never compared with anything now.
+- **Cross-posts.** Within one paper, the same writer, the same outside link and the same headline or words on one site print once, and the copy's names are recorded with it. None of 208 Reddit stories in six saved papers had been given a headline, so a headline is the paper's title or else a first line the post's own address is spelled from: true for all three cross-post pairs in those papers, for 188 of 208 Reddit stories and for no numbered address.
+- **Saved pages** (45; sealed, held-out and held-back sets not opened; 4 give nothing before and after): no chosen route, post, link or author changed. Only the unused DOM reading of the saved timeline differs.
+- **Open** (the DOM finder's missing author and the sum of fill-ins: fixed, next section). A weekly post can still print twice. Posts already stored by a card link or a writer's page are not known by their status address, so a few of them can print once more in the next paper. Cross-posts whose addresses are numbers and whose words differ (Lemmy) print twice. The hidden-tab read itself and the live pages were not opened.
+
+## The two finders compared on the same rows, one way to name a post (2026-12-30)
+
+The first paper made with the build above still read a timeline with the DOM finder (no authors, the writer's name as a headline, card sets printed as posts, written-out addresses in pieces), and a link list's posts came out in another shape and 20 printed ones were printed again.
+
+- **Timeline cause.** The DOM finder never dropped rows with a Follow or Join button, so it kept promoted rows the tree finder dropped, and the rule compared sums of the fill-in: the finder that filtered less won on count. Reproduced through the real reader on an invented timeline: 197 of 300 mixes of rows wrong before.
+- **Link list cause, only partly known.** Reproduced: a tree post was known by its own page alone and a DOM post by its outside link (plus its own page where the comments link says "comments"), 75 of 80 mixes. **Not reproduced:** the paper's 20 link posts with no words and no own page. The live page that gave them answers a headless browser with a robot check, which was not worked around; another server of the same software and a saved page read normally.
+- **Fix.** Both finders take writer and addresses from one function (`rowFields`, dom-post.mjs), with the page reader's own link and author first: a post is its own page unless the row names another site's link ahead of it (a link list's title), and that list's post carries its own page as `discussion`. The DOM finder applies the Follow/Join rule from the same code. The finders are compared only on the rows both read (same own page or link); a tie goes to the DOM finder unless it missed most of the tree finder's posts, or the page labels its posts and names a writer on each. Rows only the DOM finder kept that say neither who nor when, among rows that all name a writer, do not count against the tree finder's coverage. A link that writes its address out is kept whole, so the paper's existing rule removes it.
+- **Under 4 rows** the DOM finder calls nothing a list, so the tree finder's posts stand; both name them alike.
+- **Saved pages** (45 in the script, sealed and held-out not opened): no route changed. LinkedIn: one company post with a Follow button gone; its "Start a post" box now shows (with one row fewer, the odd-one-out rule no longer has the four dated posts it needs). Tumblr: 27 to 23, the four were the same post twice; several links that pointed into the text now point at the post. Bluesky: two posts link to themselves, not their card. Mastodon: four profile links written out in full where "https://" stood alone. A code forge's repository list now names the owner (20). A saved post page: the writer without "u/".
+- **A line that is a web address, or the writer's name, is no text of a post** (`textLines`, quality.mjs; the address pattern is the DOM finder's, now in filters.mjs): the self-check and the route's text point both use it. The paper's odd link posts fit a reading taken before the headlines, whose only words were the site's name and so passed as text; that is inferred from the stored stories, not seen. On an invented list in headless Firefox whose headlines come 3 s late, the hidden tab was accepted at once before and is now read until they are there; with the headlines there it is accepted at the first reading.
+- **Tried live, not reproduced:** the same community on lemmy.ml and on another server, hidden and front tab, at load and seconds later, with the installed build and this one: every reading that found rows found their headlines. Two servers answered with a robot check and were left alone.
+- **Same story either way.** On a list whose headline opens its own page, the DOM finder dropped the link that names the outside site, so the paper's story carried nothing, and the tree finder took an icon's screen-reader words for text and so could carry the post's page on another server. Now the DOM finder keeps a link to another site named by that site where the post's link is its own page, and the tree finder drops a drawing's words. Headline, address, carried link and writer are equal for both finders on the saved link-list page and on lemmy.ml. Still different there: the tree story keeps a "language, age" line (it reads no time there) and has no picture where the DOM finder takes one from the row's narrow-screen copy.
+- **Open.** A later Load more still reads with the finder the first screen chose. The tree finder's post with no address of its own on the page reader's side keeps the writer's page, as before. The live pages of the two failing sites were not opened.
+
+## 2026-12-30: consent panels and menus inside articles
+
+Cause (live npr.org and apnews.com article pages, signed out): not Readability, whose own reading held none of it, but the gather step for a body cut by ad slots. It weighed Readability's text against the page's whole text, counting hidden boxes, a closed consent panel and everything outside `<main>`; when the story was under 60% of that, the box chosen was `<body>` and all of it was read as the article. The panel's text is put in the page late, so some loads show the fault and others do not. It does not depend on the tab being hidden.
+
+Fix (`article.mjs`): the copy that is read loses dialogs, boxes fixed on the screen and hidden boxes set outside the flow (closed menus), except one holding a title, article or `<main>`, or a fixed box showing most of the paragraphs. Other hidden boxes stay (tabs, "read more") but are not counted as the page's text, and the page's text is its `<main>` when the first paragraph is in one.
+
+Not covered: a first paragraph in no `<main>` on a page whose visible text outside the story outweighs it still gathers it all; a shown fixed banner with no dialog role and more paragraph text than the rest of the page is kept; the bare `<div>` split stays parked. "Brand Affiliate" lines are Reddit post labels, another cause, untouched. Saved pages (sealed, held-out, held-back and dev.to not opened): consent walls, skip links and player clocks gone; the PeerTube front, a list read as an article before and after, now shows its filter panel without the duration and view lines. On 4 live AP pages 4 to 6 gallery slide captions each are no longer read: Readability drops them itself, and only the whole-page gather had brought them in.
+
+## 2026-12-30: a followed page that loads fewer posts, and a paper that does not say so
+
+Headless Firefox 162, invented local pages; the rehearsal events of `up-gate2` and `up-0534caf`.
+
+- **A refused next page was silent** (also in v1.0.0). `followPage` returned null on an HTTP refusal, so loading ended as "nothing new" and the paper said nothing: a list answering 503 or 429 on its third page gave a 1-page paper of 12 asked with an empty note. Now the refusal is recorded, the reading carries why it ended short (`cut`: refused or unreachable next page, time cap, a failure while loading), and a source that then gives no more is named in the note. That the rehearsal's Hacker News stop was a refusal is inferred, not recorded.
+- **The script kill does not cut a reading short.** Firefox ends a long content script only when its window is being torn down, or when someone picks Stop in its slow-script bar. With the limit at 1 s, a 6 s loop finished in an open tab and was killed ("Script terminated by timeout") when the tab was closed at 3 s; `finally` did not run. So the logged lines come after a tab is given up on, not before.
+- **Bluesky 30 against 119-200 is which way the run took.** A hidden tab reads about 30 and loads no more. When the first hidden reading came back bad (10 posts, "posts missing links") the run moved that page to a window and got 119-199; when it came back good, it stayed in the tab at 30. Nothing tells the layer that the page had more, so this is still not named.
+- **`rereadUndrawn` alone would do nothing in Firefox:** a hidden tab there does get a frame (at about 1 s and 5 s), so `drawn` is true. Measured with the flag on and the `drawn` condition removed, 12 pages asked: a list that grows when drawn, 1 page before, 4 after, 3 windows; a list that simply ends, 1 window for nothing. Not changed.
+- **Longest stretches without a pause, 200 posts, quiet (4 busy processes):** Readability 320 ms (740), fields 210 (470), tree snapshot 170 (310), list finding 80 (170), drawing 29 (65). Every Load more step reads the whole page again: list finding 26 to 59 ms and the snapshot 65 to 115 ms (57 to 310 busy) from 30 to 200 posts. No pauses added: far under Firefox's 5 s, and no stretch cut a reading.
+- **Live, one run of two pages (Bluesky profile, Hacker News):** Hacker News answered 429 once on a next page, on a reading that had still grown (122 to 153) and later reached 197, so nothing was named. Bluesky stopped at 30 in its hidden tab again, unnamed; paper 2 was 1 page of 12.
+
+## A day page taken for every post's own page, and two posts merged on a headline (2026-12-31)
+
+Three ways a paper could lose real stories, all found by a review on invented pages; no followed page is known to have hit them. Two are open.
+
+- **Cause, lists with a day or archive page (open).** Rows each link to another site and every date leads to one page of the site. With the date before the story link, `rowFields` takes that page as every post's own link (6 rows, 1 post). With the date after it, the page becomes every post's `discussion`, which the paper treats as the post's own id (6 posts, 1 printable). The guard for the second (`domRoute`) covers only the DOM finder, one read at a time.
+- **A shared-address rule was tried twice and taken out (2027-01-01).** It gave nobody an address that different posts of a list claimed. Held against earlier readings, on lemmy.ca it stripped real addresses and printed posts twice: barefeed's own cards, read as the list while the next page loaded, counted as other posts. Held within one reading only, it still condemned the address of a story that stands twice on a page with different words (a section label, a cut copy), which lost its link. "Different words" does not mean "different posts".
+- **Cause, copies.** `copyNames` took the same writer and headline, or the same few words, as one post, with no link to show it.
+- **Fix, kept.** With no link to another site, two posts of one writer are copies only when their whole text is the same and long (25 letters and digits), or short with the same picture. Over a shared outside link the rule is as before. A cross-post whose two places differ in their text now prints twice.
+- **The finder read barefeed's own layer (fixed, kept).** With the list gone for a moment, the whole-page search walked into the layer's shadow root and took its cards for the list (`display: none` does not stop it). On lemmy.ca, one instrumented run each: one build picked the layer in 13 of 146 readings and added 571 cards to the reading view as new posts, another in 2 of 172 and added 261 (counts differ from run to run). No card reached a paper as an extra story. `findShape` now never looks into the layer. The layer's marks are written out in `shape.mjs`, which is sent into the page as text; a layer test fails when they part from `draw.mjs`. With the fix, on lemmy.ca (one instrumented Firefox run, two papers): the layer picked in 0 of 181 readings, 1,496 posts added by Load more, none without text; no post address twice.
+- **A side-list rule was tried and taken out (2027-01-01).** During that empty moment the search can take a side box, learn it and stay on it (open; 1.0.0 does the same; on lemmy.ca the empty moments seen found no other list). The rule refused any list that had stood beside the learned one, but it knew lists by their place in the page: once the page moved, the real list was the one refused.
+- **Lesson.** Unit tests, the full suite and the saved pages were green for both rules; only a real page, or a page built to move or repeat itself, showed what they broke.
+- **Seen in passing, older, open.** Firefox sometimes stops barefeed's script for running too long ("Script terminated by timeout"), and loading ends there: one lemmy.ca paper came out at 2 of 12 pages with no reason stored. The warning also stands in earlier builds' runs, at other lines.
+
+## 2027-01-01: branch review of the Chrome branch, two small faults left open
+
+- **A document with no `<body>`.** `setApart` (article.mjs) reads `live.body` unchecked, so Read on such a document (an XML or SVG file) says "barefeed failed on this page" with a TypeError instead of that it cannot read the page. Reproduced in headless Chromium on an invented page with its body removed, old source against this branch; no real XML or SVG file was opened.
+- **Titles shaped like addresses.** The self-check counts a line such as "v1.4.0", "Node.js" or "README.md" as a web address, so a list whose posts say only that reads as posts with no text. Shown by calling the check on invented posts; not tried on a page, and the DOM finder already dropped such lines before this branch.

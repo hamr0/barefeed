@@ -4,30 +4,33 @@
 //   "printed"   { v: 1, keys }      what was printed before: short hashes, oldest first
 // A save is one set() call, which Firefox runs as one transaction: all of it is stored, or none.
 import { monthOf, oldestMonth } from '../months.mjs';
+import { flat } from '../extract/normalize.mjs';
 
 export const KEPT = 7;                         // how many papers are kept: the newest ones, however old
 export const PRINTED_MAX = 100000;             // about 1.6 MB; past it the oldest are forgotten and could be printed again
 const VERSION = 1, INDEX = 'papers', PRINTED = 'printed';
 const paperKey = (vol) => `paper:${vol}`;
 
-// What a story is known by: its own address, its words, or (short, with no address) its author, words and picture. A post that
+// What a story is known by: its own addresses, its words, or (short, with no address) its author, words and picture. A post that
 // matches any one of them was printed. An #anchor is part of the address (the entries of a changelog or a live blog), except
 // the ones that lead to a page's comments or its top. With an address, the words are all of them: a weekly post can open the same
 // way every time. With none, only the first 120: further down stand the age and the counts, which change from reading to reading.
 const SAME_PAGE = /^#(comments?|replies|respond|disqus_thread|top)$/i;
-export function namesOf({ link, link_kind, text, author, images, videos }) {
+export function namesOf({ link, link_kind, discussion, text, author, images, videos }) {
   const names = [];
-  const url = link_kind === 'post' && URL.parse(link || '');
-  if (url) {
+  // its own page: the link that is the post's, and the page of its conversation, which is the post's own where the link is one
+  // it carries. A link said to be the author's is a person's page, which every post of theirs would share.
+  const urls = [link_kind === 'post' && link, discussion].map((u) => u && URL.parse(u)).filter(Boolean);
+  for (const url of urls) {
     for (const k of Array.from(url.searchParams, ([name]) => name)) if (/^(utm_|ref$|at_|cmpid|fbclid|smid)/i.test(k)) url.searchParams.delete(k);
     const anchor = SAME_PAGE.test(url.hash) ? '' : url.hash;
     names.push(`link ${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}${url.search}${anchor}`);
   }
-  const words = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const known = url ? words : words.slice(0, 120);
+  const words = flat(text);
+  const known = urls.length ? words : words.slice(0, 120);
   const picture = images?.[0] || videos?.[0]?.poster || '';
   if (words.length >= 25) names.push(`words ${known}`);
-  else if (!url && (words || picture)) names.push(`short ${author || ''} ${words} ${picture}`);
+  else if (!urls.length && (words || picture)) names.push(`short ${author || ''} ${words} ${picture}`);
   return names;
 }
 async function hash(name) {
@@ -38,11 +41,15 @@ const hashesOf = (story) => Promise.all(namesOf(story).map(hash));
 
 const count = (n) => Number.isInteger(n) && n >= 0;
 
+// -> run(job): jobs run one at a time, in the order asked; a failed one does not stop the next
+export function oneAtATime() {
+  let tail = Promise.resolve();
+  return (job) => { const run = tail.then(job); tail = run.catch(() => {}); return run; };
+}
+
 // area = storage.local; now() = the time as a Date.
 export function createPapers(area, now = () => new Date()) {
-  // one write at a time, so two saves cannot take the same Vol.; a failed one does not stop the next
-  let tail = Promise.resolve();
-  const inTurn = (job) => { const run = tail.then(job); tail = run.catch(() => {}); return run; };
+  const inTurn = oneAtATime();   // one write at a time, so two saves cannot take the same Vol.
 
   // what is stored under a key, or `empty`; data this version does not know is left alone, by failing here
   async function read(key, empty) {

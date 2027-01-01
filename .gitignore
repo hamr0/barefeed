@@ -14,3 +14,5 @@ poc/compare/out/
 poc/flow/out/
 .env
 .env.*
+poc/chrome-tabs/out*/
+/dist/
